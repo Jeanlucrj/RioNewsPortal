@@ -12,6 +12,7 @@ import { EventsService } from "./services/events-service.js";
 import { RSSService } from "./services/rss-service.js";
 import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from "./services/ai-editorial-service.js";
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
+import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { seoService } from "./services/seo-service.js";
 import { sendWelcomeEmail } from "./services/email-service.js";
 import { registerUserSchema, loginUserSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
@@ -54,123 +55,7 @@ let aiCategoryIndex = 0;
 // Minimum hours between AI articles for the same category
 const AI_COOLDOWN_HOURS = 6;
 
-// In-memory guard against concurrent cold-start races on Vercel serverless
-let aiGenerationRunning = false;
-let lastAiGenerationMs = 0;
-
-/**
- * Generates up to 5 original AI articles per day (America/Sao_Paulo):
- *   - Slot 1: Front-page lead (alternating cidade / geral) tagged with "destaque-capa"
- *   - Slots 2–3: Most-read sections not yet published today
- *   - Slots 4–5: Rotation across sections longest without an original article
- */
-async function runAIGeneration(trigger: "startup" | "scheduled" | "manual") {
-  if (!getAvailableAIProviders().defaultProvider) {
-    return { skipped: true, reason: "no_ai_provider" };
-  }
-
-  const now = Date.now();
-  const minGapMs = trigger === "manual" ? 65_000 : 20 * 60 * 1000;
-  if (aiGenerationRunning || now - lastAiGenerationMs < minGapMs) {
-    const waitSec = Math.max(1, Math.ceil((minGapMs - (now - lastAiGenerationMs)) / 1000));
-    console.log(`⏭️  [AI] Geração ignorada — outra em andamento ou recente (aguarde ~${waitSec}s)`);
-    return {
-      skipped: true,
-      reason: aiGenerationRunning ? "already_running" : "rate_limited",
-      waitSeconds: waitSec,
-    };
-  }
-  aiGenerationRunning = true;
-  lastAiGenerationMs = now;
-
-  let chosenCategory = "cidade";
-  try {
-    const plan = await getDailyEditorialStatus();
-    if (!plan.nextSlot || plan.remaining <= 0) {
-      console.log(`⏭️  [AI] Meta diária atingida (${plan.publishedToday}/${plan.quota}) — aguardando próximo dia`);
-      return { skipped: true, reason: "quota_reached", plan };
-    }
-
-    const slot = plan.nextSlot;
-    chosenCategory = slot.category;
-    console.log(`🤖 [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Gerando em "${chosenCategory}" (${trigger})`);
-
-    // Get source articles excluding Diário do Carioca (also includes radar-only Agência Brasil drafts)
-    let sources = await storage.getNews(chosenCategory as any, 20, 0);
-    sources = sources.filter(a => a.source !== "Diário do Carioca" && !a.isManual);
-
-    if (sources.length < 5) {
-      const adminPool = await storage.getAllNewsForAdmin(chosenCategory as any);
-      const seenIds = new Set(sources.map(s => s.id));
-      for (const item of adminPool) {
-        if (!item.isManual && item.source !== "Diário do Carioca" && !seenIds.has(item.id)) {
-          sources.push(item as NewsArticle);
-          seenIds.add(item.id);
-        }
-      }
-    }
-
-    if (sources.length < 2) {
-      const fallback = await storage.getNews(undefined, 40, 0);
-      sources = fallback
-        .filter(a => a.category === chosenCategory && a.source !== "Diário do Carioca" && !a.isManual)
-        .slice(0, 10);
-    }
-    if (sources.length === 0) {
-      const anyRecent = await storage.getNews(undefined, 20, 0);
-      sources = anyRecent.filter(a => a.source !== "Diário do Carioca" && !a.isManual).slice(0, 8);
-    }
-    if (sources.length === 0) {
-      console.log(`⚠️  [AI] Sem artigos fonte para "${chosenCategory}" — pulando`);
-      return { skipped: true, reason: "no_sources", slot };
-    }
-
-      // Include ALL existing article image URLs (both Redação & RSS) so the new photo is strictly distinct
-      const recentAllForImgs = await storage.getAllNewsForAdmin();
-      const usedImageUrls = recentAllForImgs
-        .filter((a: any) => a.imageUrl)
-        .map((a: any) => a.imageUrl as string);
-
-    const generated = await generateArticle({
-      category: chosenCategory,
-      sourceArticles: sources.slice(0, 10),
-      usedImageUrls,
-      focus: slot.focus,
-    });
-
-    const tags = Array.isArray(generated.tags) ? [...generated.tags] : [];
-    if (slot.role === "primeira-pagina" && !tags.includes("destaque-capa")) {
-      tags.push("destaque-capa");
-    }
-
-    const article = await storage.createNewsArticle({
-      title: generated.title,
-      description: generated.description,
-      content: generated.content,
-      category: generated.category,
-      tags,
-      source: "Diário do Carioca",
-      author: "Redação",
-      imageUrl: generated.imageUrl,
-      isManual: true,
-      isDraft: false,
-    });
-
-    await storage.clearCache();
-    console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);
-    return {
-      skipped: false,
-      article,
-      slot,
-      qualityScore: generated.qualityScore,
-    };
-  } catch (error: any) {
-    console.error(`❌ [AI] Falha na geração (${chosenCategory}):`, error.message);
-    return { skipped: true, reason: "error", error: error.message };
-  } finally {
-    aiGenerationRunning = false;
-  }
-}
+const runAIGeneration = runDailyEditorialSlot;
 
 // Auth middleware
 function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -181,59 +66,54 @@ function requireAuth(req: Request, res: Response, next: NextFunction) {
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Perform background tasks only in local development or when explicitly triggered
-  // Startup background tasks (RSS, events, and cleanup)
-  // We use a small delay in development to ensure the localhost link is visible first
-  const syncDelay = process.env.NODE_ENV === "production" ? 0 : 2000;
-  
-  setTimeout(() => {
-    // Auto-sync RSS feeds on server start
-    (async () => {
-      try {
-        console.log("🔄 Auto-syncing RSS feeds...");
-        const articles = await rssService.fetchAllRSSFeeds();
-        // Always populate in-memory cache
-        rssMemCache = articles;
-        rssMemCacheTime = Date.now();
-        console.log(`✅ RSS: ${articles.length} artigos carregados`);
-        // Try to persist to DB (optional)
-        try {
-          await storage.saveNews(articles);
-        } catch {
-          console.warn("⚠️  DB indisponível — usando cache em memória");
-        }
-      } catch (error) {
-        console.error("❌ Failed to auto-sync RSS feeds:", error);
-      }
-    })();
-
-    // Auto-sync and cleanup events on server start
-    (async () => {
-      try {
-        console.log("🔄 Starting startup events maintenance...");
-        await storage.cleanupOldEvents(30);
-        await eventsService.syncExternalEvents();
-      } catch (error) {
-        console.error("❌ Failed to perform startup events maintenance:", error);
-      }
-    })();
-
-    // Auto-cleanup old news on server start
-    (async () => {
-      try {
-        console.log("🗑️  Cleaning up old news articles...");
-        await storage.cleanupOldNews(15);
-      } catch (error) {
-        console.error("❌ Error cleaning up old news:", error);
-      }
-    })();
-
-    // AI auto-generation on startup (after RSS is loaded — wait 15s)
-    setTimeout(() => runAIGeneration("startup"), 15_000);
-  }, syncDelay);
-
-  // Periodic tasks — skip on Vercel serverless
+  // Periodic & startup background tasks — skip on Vercel serverless (managed by Vercel Schedules)
   if (!process.env.VERCEL) {
+    setTimeout(() => {
+      // Auto-sync RSS feeds on server start
+      (async () => {
+        try {
+          console.log("🔄 Auto-syncing RSS feeds...");
+          const articles = await rssService.fetchAllRSSFeeds();
+          // Always populate in-memory cache
+          rssMemCache = articles;
+          rssMemCacheTime = Date.now();
+          console.log(`✅ RSS: ${articles.length} artigos carregados`);
+          // Try to persist to DB (optional)
+          try {
+            await storage.saveNews(articles);
+          } catch {
+            console.warn("⚠️  DB indisponível — usando cache em memória");
+          }
+        } catch (error) {
+          console.error("❌ Failed to auto-sync RSS feeds:", error);
+        }
+      })();
+
+      // Auto-sync and cleanup events on server start
+      (async () => {
+        try {
+          console.log("🔄 Starting startup events maintenance...");
+          await storage.cleanupOldEvents(30);
+          await eventsService.syncExternalEvents();
+        } catch (error) {
+          console.error("❌ Failed to perform startup events maintenance:", error);
+        }
+      })();
+
+      // Auto-cleanup old news on server start
+      (async () => {
+        try {
+          console.log("🗑️  Cleaning up old news articles...");
+          await storage.cleanupOldNews(15);
+        } catch (error) {
+          console.error("❌ Error cleaning up old news:", error);
+        }
+      })();
+
+      // AI auto-generation on startup (after RSS is loaded — wait 15s)
+      setTimeout(() => runAIGeneration("startup"), 15_000);
+    }, 2000);
+
     // RSS sync every 30 minutes
     setInterval(async () => {
       try {

@@ -1,0 +1,252 @@
+import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
+import { storage } from "../storage.js";
+import { generateArticle, getAvailableAIProviders } from "./ai-editorial-service.js";
+import { getDailyEditorialStatus } from "./daily-editorial-planner.js";
+
+const STOPWORDS = new Set([
+  "para", "como", "mais", "pela", "pelo", "pelos", "pelas", "entre", "sobre", "apos",
+  "contra", "depois", "antes", "onde", "quando", "porque", "tambem", "pode", "podem",
+  "sera", "esta", "estao", "foram", "isso", "esse", "essa", "este", "aqui", "novo",
+  "nova", "novos", "novas", "anos", "dias", "hoje", "ontem", "amanha", "janeiro",
+  "brasil", "cidade", "disse", "fazer", "apos", "todos", "todas", "pelo", "pela",
+]);
+
+function normalizeText(input: string): string {
+  return (input || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function tokenizeTitle(title: string): Set<string> {
+  return new Set(
+    normalizeText(title)
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !STOPWORDS.has(w))
+  );
+}
+
+const RJ_SOURCES = [
+  "prefeitura do rio",
+  "veja rio",
+  "jornal o dia",
+  "agenda cultural rio de janeiro",
+  "o globo rio",
+];
+
+const RJ_TERMS_REGEX =
+  /\b(rio de janeiro|carioca|cariocas|fluminense|rj|copacabana|ipanema|leblon|barra da tijuca|tijuca|botafogo|flamengo|vasco|maracana|niteroi|duque de caxias|nova iguacu|baixada fluminense|zona sul|zona norte|zona oeste|cet-rio|cet rio|metrorio|metro rio|brt|supervia|galeao|santos dumont|lapa|santa teresa|recreio|jacarepagua|campo grande|bangu|madureira|alerj|eduardo paes|eduardo cavaliere|claudio castro|carnaval|sapucai|rock in rio|praia)\b/i;
+
+const OUT_OF_STATE_LOCAL_REGEX =
+  /\b(df|distrito federal|samambaia|ceilandia|taguatinga|aguas claras|planaltina|sobradinho|asa sul|asa norte|belo horizonte|bh|minas gerais|curitiba|porto alegre|salvador|recife|fortaleza|manaus|goiania|florianopolis|campinas|guarulhos|grande sp|zona leste de sp|zona sul de sp)\b/i;
+
+const NATIONAL_CONSUMER_REGEX =
+  /\b(salario minimo|inss|enem|stf|banco central|receita federal|bandeira tarifaria|energia|combustivel|selic|ipca|bolsa familia|sus|vacina|vacinacao|fgts|imposto de renda|pix|gov\.br)\b/i;
+
+const RIO_CLUB_REGEX =
+  /\b(flamengo|fluminense|vasco|botafogo|maracana|carioca|selecao brasileira)\b/i;
+
+export function filterAndPrioritizeRJSources(
+  sources: NewsArticle[],
+  category: NewsCategory,
+  isFrontPage: boolean,
+  recentManualTitles: string[]
+): NewsArticle[] {
+  const recentTokenSets = recentManualTitles.map((t) => tokenizeTitle(t));
+
+  // 1. Exclude stories that overlap >= 2 meaningful title tokens with recent Redação articles (72h)
+  const fresh = sources.filter((s) => {
+    const tokens = tokenizeTitle(s.title);
+    for (const prev of recentTokenSets) {
+      let overlap = 0;
+      tokens.forEach((tok) => {
+        if (prev.has(tok)) overlap++;
+      });
+      if (overlap >= 2) return false;
+    }
+    return true;
+  });
+
+  const basePool = fresh.length > 0 ? fresh : sources;
+
+  const scored = basePool.map((a) => {
+    const normSrc = normalizeText(a.source || "");
+    const normText = normalizeText(`${a.title || ""} ${a.description || ""}`);
+
+    let rjScore = 0;
+    if (RJ_SOURCES.some((rs) => normSrc.includes(rs))) rjScore += 3;
+    const rjMatches = normText.match(new RegExp(RJ_TERMS_REGEX.source, "gi"));
+    if (rjMatches) rjScore += Math.min(4, rjMatches.length * 2);
+
+    const hasOutOfState = OUT_OF_STATE_LOCAL_REGEX.test(normText);
+    const hasNationalConsumer = NATIONAL_CONSUMER_REGEX.test(normText);
+    const isOutOfStateLocal = hasOutOfState && rjScore === 0 && !hasNationalConsumer;
+
+    const clubMatches = normText.match(new RegExp(RIO_CLUB_REGEX.source, "gi"));
+    const rioClubScore = clubMatches ? Math.min(4, clubMatches.length * 2) : 0;
+
+    return { article: a, rjScore, rioClubScore, isOutOfStateLocal };
+  });
+
+  const shouldFilterOutOfState =
+    isFrontPage ||
+    ["cidade", "geral", "shows", "gastronomia", "vida-noturna", "cultura", "internacional"].includes(category);
+
+  let eligible = shouldFilterOutOfState
+    ? scored.filter((item) => !item.isOutOfStateLocal)
+    : scored;
+
+  if (eligible.length === 0) {
+    eligible = scored;
+  }
+
+  eligible.sort((a, b) => {
+    if (category === "esportes") {
+      if (b.rioClubScore !== a.rioClubScore) return b.rioClubScore - a.rioClubScore;
+    }
+    if (b.rjScore !== a.rjScore) return b.rjScore - a.rjScore;
+    return new Date(b.article.publishedAt).getTime() - new Date(a.article.publishedAt).getTime();
+  });
+
+  return eligible.map((item) => item.article);
+}
+
+let aiGenerationRunning = false;
+let lastAiGenerationMs = 0;
+
+/**
+ * Generates up to 5 original AI articles per day (America/Sao_Paulo):
+ *   - Slot 1: Front-page lead (alternating cidade / geral) tagged with "destaque-capa"
+ *   - Slots 2–3: Most-read sections not yet published today
+ *   - Slots 4–5: Rotation across sections longest without an original article
+ */
+export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "manual") {
+  if (!getAvailableAIProviders().defaultProvider) {
+    return { skipped: true, reason: "no_ai_provider" as const };
+  }
+
+  const now = Date.now();
+  const minGapMs = trigger === "manual" ? 65_000 : process.env.VERCEL ? 60_000 : 20 * 60 * 1000;
+  if (aiGenerationRunning || now - lastAiGenerationMs < minGapMs) {
+    const waitSec = Math.max(1, Math.ceil((minGapMs - (now - lastAiGenerationMs)) / 1000));
+    console.log(`⏭️  [AI] Geração ignorada — outra em andamento ou recente (aguarde ~${waitSec}s)`);
+    return {
+      skipped: true,
+      reason: (aiGenerationRunning ? "already_running" : "rate_limited") as "already_running" | "rate_limited",
+      waitSeconds: waitSec,
+    };
+  }
+  aiGenerationRunning = true;
+  lastAiGenerationMs = now;
+
+  let chosenCategory: NewsCategory = "cidade";
+  try {
+    const plan = await getDailyEditorialStatus();
+    if (!plan.nextSlot || plan.remaining <= 0) {
+      console.log(`⏭️  [AI] Meta diária atingida (${plan.publishedToday}/${plan.quota}) — aguardando próximo dia`);
+      return { skipped: true, reason: "quota_reached" as const, plan };
+    }
+
+    const slot = plan.nextSlot;
+    chosenCategory = slot.category;
+    const isFrontPage = slot.role === "primeira-pagina";
+    console.log(`🤖 [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Gerando em "${chosenCategory}" (${trigger})`);
+
+    // Load all admin rows once to extract recent manual titles (72h dedup) & all existing image URLs
+    const allAdminRows = await storage.getAllNewsForAdmin();
+    const seventyTwoHoursAgo = Date.now() - 72 * 60 * 60 * 1000;
+    const recentManualTitles = allAdminRows
+      .filter((a) => a.isManual && new Date(a.publishedAt).getTime() >= seventyTwoHoursAgo)
+      .map((a) => a.title);
+
+    const usedImageUrls = allAdminRows
+      .filter((a) => a.imageUrl)
+      .map((a) => a.imageUrl as string);
+
+    // Get candidate sources excluding Diário do Carioca (also includes radar-only Agência Brasil drafts)
+    let sources = await storage.getNews(chosenCategory, 25, 0);
+    sources = sources.filter((a) => a.source !== "Diário do Carioca" && !a.isManual);
+
+    if (sources.length < 10) {
+      const seenIds = new Set(sources.map((s) => s.id));
+      for (const item of allAdminRows) {
+        if (item.category === chosenCategory && !item.isManual && item.source !== "Diário do Carioca" && !seenIds.has(item.id)) {
+          sources.push(item);
+          seenIds.add(item.id);
+        }
+      }
+    }
+
+    // For front-page leads, enrich pool with cidade + geral RJ items so RJ always leads
+    if (isFrontPage) {
+      const seenIds = new Set(sources.map((s) => s.id));
+      for (const item of allAdminRows) {
+        if (
+          (item.category === "cidade" || item.category === "geral") &&
+          !item.isManual &&
+          item.source !== "Diário do Carioca" &&
+          !seenIds.has(item.id)
+        ) {
+          sources.push(item);
+          seenIds.add(item.id);
+        }
+      }
+    }
+
+    if (sources.length === 0) {
+      const anyRecent = await storage.getNews(undefined, 25, 0);
+      sources = anyRecent.filter((a) => a.source !== "Diário do Carioca" && !a.isManual);
+    }
+    if (sources.length === 0) {
+      console.log(`⚠️  [AI] Sem artigos fonte para "${chosenCategory}" — pulando`);
+      return { skipped: true, reason: "no_sources" as const, slot };
+    }
+
+    const prioritizedSources = filterAndPrioritizeRJSources(
+      sources,
+      chosenCategory,
+      isFrontPage,
+      recentManualTitles
+    );
+
+    const generated = await generateArticle({
+      category: chosenCategory,
+      sourceArticles: prioritizedSources.slice(0, 10),
+      usedImageUrls,
+      focus: slot.focus,
+    });
+
+    const tags = Array.isArray(generated.tags) ? [...generated.tags] : [];
+    if (isFrontPage && !tags.includes("destaque-capa")) {
+      tags.push("destaque-capa");
+    }
+
+    const article = await storage.createNewsArticle({
+      title: generated.title,
+      description: generated.description,
+      content: generated.content,
+      category: generated.category,
+      tags,
+      source: "Diário do Carioca",
+      author: "Redação",
+      imageUrl: generated.imageUrl,
+      isManual: true,
+      isDraft: false,
+    });
+
+    await storage.clearCache();
+    console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);
+    return {
+      skipped: false,
+      article,
+      slot,
+      qualityScore: generated.qualityScore,
+    };
+  } catch (error: any) {
+    console.error(`❌ [AI] Falha na geração (${chosenCategory}):`, error.message);
+    return { skipped: true, reason: "error" as const, error: error.message };
+  } finally {
+    aiGenerationRunning = false;
+  }
+}

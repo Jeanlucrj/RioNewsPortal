@@ -1,31 +1,52 @@
 {
-    "outputDirectory": "dist",
-    "functions": {
-        "api/index.ts": {
-            "maxDuration": 60,
-            "includeFiles": "dist/index.html"
-        }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.ts": {
+      "maxDuration": 60,
+      "includeFiles": "dist/index.html"
     },
-    "rewrites": [
-        {
-            "source": "/api/:path*",
-            "destination": "/api/index.ts"
-        },
-        {
-            "source": "/sitemap:path*",
-            "destination": "/api/index.ts"
-        },
-        {
-            "source": "/rss.xml",
-            "destination": "/api/index.ts"
-        },
-        {
-            "source": "/noticia/:path*",
-            "destination": "/api/index.ts"
-        },
-        {
-            "source": "/:path*",
-            "destination": "/index.html"
-        }
-    ]
+    "api/schedules/rss-sync.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
+    "api/schedules/daily-editorial.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "rss-sync-hourly": {
+      "schedule": "0 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "function": "api/schedules/rss-sync"
+    },
+    "daily-editorial-5x": {
+      "schedule": "0 7,10,13,16,19 * * *",
+      "timezone": "America/Sao_Paulo",
+      "function": "api/schedules/daily-editorial"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/((?!schedules/).*)",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/sitemap:path*",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/rss.xml",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/noticia/:path*",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/:path*",
+      "destination": "/index.html"
+    }
+  ]
 }
