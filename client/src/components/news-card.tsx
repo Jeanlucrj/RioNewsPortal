@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import type { NewsArticle } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { getDefaultImage } from "@/lib/image-service";
+import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
 
 interface NewsCardProps {
   article: NewsArticle;
@@ -59,11 +59,20 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
           alt={article.title}
           className="w-full h-full object-cover"
           data-testid={`img-article-${article.id}`}
-          onError={(e) => {
-            const fallback = `https://loremflickr.com/800/450/rio,brazil,city?lock=${article.id.charCodeAt(0)}`;
-            if ((e.target as HTMLImageElement).src !== fallback) {
-              (e.target as HTMLImageElement).src = fallback;
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
+              img.dataset.fallbackApplied = "1";
+              const fallback = getDefaultImage(article.category, article.title, article.description);
+              img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
             }
+          }}
+          onError={(e) => {
+            const img = e.currentTarget;
+            if (img.dataset.fallbackApplied) return;
+            img.dataset.fallbackApplied = "1";
+            const fallback = getDefaultImage(article.category, article.title, article.description);
+            img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
           }}
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
@@ -103,7 +112,7 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
   );
 
   return (
-    <Link href={`/noticia/${encodeURIComponent(article.id)}`} onClick={onClick} data-testid={`link-article-${article.id}`}>
+    <Link href={`/noticia/${encodeURIComponent(article.slug || article.id)}`} onClick={onClick} data-testid={`link-article-${article.id}`}>
       {content}
     </Link>
   );

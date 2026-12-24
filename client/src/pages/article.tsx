@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
+import { AdSlot } from "@/components/ad-slot";
 import type { NewsArticle } from "@shared/schema";
-import { getDefaultImage } from "@/lib/image-service";
+import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
+import { sanitizeHtml } from "@/lib/sanitize";
 import { Calendar, ExternalLink, Share2, Copy, Check, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +21,7 @@ const categoryLabels: Record<string, string> = {
   gastronomia: "Gastronomia",
   internacional: "Internacional",
   "vida-noturna": "Vida Noturna",
+  cidade: "Cidade",
   geral: "Geral",
 };
 
@@ -29,8 +32,14 @@ const categoryColors: Record<string, string> = {
   gastronomia: "bg-orange-500 text-white",
   internacional: "bg-blue-500 text-white",
   "vida-noturna": "bg-indigo-500 text-white",
+  cidade: "bg-teal-500 text-white",
   geral: "bg-primary text-primary-foreground",
 };
+
+function splitHtmlParagraphs(html: string): string[] {
+  const parts = html.split(/(?<=<\/p>)/i).map(p => p.trim()).filter(Boolean);
+  return parts.length > 0 ? parts : [html];
+}
 
 interface NewsPage {
   news: NewsArticle[];
@@ -75,6 +84,32 @@ export default function Article() {
       window.scrollTo(0, 0);
     }
   }, [articleId]);
+
+  const isOriginalArticle = Boolean(
+    article?.isManual && article?.content && article.content.trim().length >= 300
+  );
+
+  useEffect(() => {
+    if (!article) return;
+    const prevTitle = document.title;
+    document.title = `${article.title} — Diário do Carioca`;
+
+    let robotsMeta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+    const prevRobots = robotsMeta?.content;
+    if (!robotsMeta) {
+      robotsMeta = document.createElement("meta");
+      robotsMeta.name = "robots";
+      document.head.appendChild(robotsMeta);
+    }
+    robotsMeta.content = isOriginalArticle ? "index, follow, max-image-preview:large" : "noindex, follow";
+
+    return () => {
+      document.title = prevTitle;
+      if (robotsMeta) {
+        robotsMeta.content = prevRobots || "index, follow, max-image-preview:large";
+      }
+    };
+  }, [article, isOriginalArticle]);
 
   const handleShare = (platform: "facebook" | "twitter" | "whatsapp" | "copy") => {
     if (!article) return;
@@ -136,25 +171,49 @@ export default function Article() {
   const hideDescription = cleanContent.length > 0 && cleanDesc.length > 0 && 
     (cleanContent.includes(cleanDesc) || cleanContent.startsWith(cleanDesc.substring(0, 50)));
 
+  const heroImage = article.imageUrl || getDefaultImage(article.category, article.title, article.description);
+  const publishedIso = new Date(article.publishedAt).toISOString();
+  const pageUrl = typeof window !== "undefined" ? window.location.href : "";
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
     "headline": article.title,
-    "image": [article.imageUrl || getDefaultImage(article.category, article.title, article.description)],
-    "datePublished": new Date(article.publishedAt).toISOString(),
+    "description": cleanDesc.slice(0, 200),
+    "image": {
+      "@type": "ImageObject",
+      "url": heroImage,
+      "width": 1200,
+      "height": 675,
+    },
+    "datePublished": publishedIso,
+    "dateModified": publishedIso,
+    "mainEntityOfPage": {
+      "@type": "WebPage",
+      "@id": pageUrl,
+    },
     "author": [{
-        "@type": "Person",
-        "name": article.author || "Redação"
+      "@type": "Person",
+      "name": article.author || "Redação Diário do Carioca",
     }],
     "publisher": {
       "@type": "Organization",
-      "name": "Diário do Carioca"
-    }
+      "name": "Diário do Carioca",
+      "logo": {
+        "@type": "ImageObject",
+        "url": `${typeof window !== "undefined" ? window.location.origin : "https://odiariocarioca.com.br"}/favicon.svg`,
+      },
+    },
   };
+
+  const contentChunks = article.content ? splitHtmlParagraphs(article.content) : [];
+  const adSlot1 = import.meta.env.VITE_ADSENSE_SLOT_IN_ARTICLE_1 as string | undefined;
+  const adSlot2 = import.meta.env.VITE_ADSENSE_SLOT_IN_ARTICLE_2 as string | undefined;
+  const adSlotEnd = import.meta.env.VITE_ADSENSE_SLOT_END as string | undefined;
 
   return (
     <div className="min-h-screen flex flex-col">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <Header />
       <main className="flex-1">
         <article className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -193,14 +252,18 @@ export default function Article() {
 
           <div className="mb-8 rounded-lg overflow-hidden">
             <img
-              src={article.imageUrl || getDefaultImage(article.category, article.title, article.description)}
+              src={heroImage}
               alt={article.title}
+              width={1200}
+              height={675}
               className="w-full h-auto max-h-96 object-cover"
               data-testid="img-article-hero"
               onError={(e) => {
-                const fallback = `https://loremflickr.com/800/450/rio,brazil,city?lock=${article.id?.charCodeAt(0) ?? 1}`;
-                if ((e.target as HTMLImageElement).src !== fallback)
-                  (e.target as HTMLImageElement).src = fallback;
+                const img = e.currentTarget;
+                if (img.dataset.fallbackApplied) return;
+                img.dataset.fallbackApplied = "1";
+                const fallback = getDefaultImage(article.category, article.title, article.description);
+                img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
               }}
             />
           </div>
@@ -256,11 +319,27 @@ export default function Article() {
                 {article.description}
               </p>
             )}
-            {article.content && (
-              <div className="mt-6 leading-relaxed text-foreground [&_p]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_strong]:text-foreground [&_li]:text-foreground" data-testid="text-article-content"
-                dangerouslySetInnerHTML={{ __html: article.content }} />
+            {contentChunks.length > 0 && (
+              <div
+                className="mt-6 leading-relaxed text-foreground [&_p]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_strong]:text-foreground [&_li]:text-foreground"
+                data-testid="text-article-content"
+              >
+                {contentChunks.map((chunk, idx) => (
+                  <div key={idx}>
+                    <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(chunk) }} />
+                    {idx === 1 && contentChunks.length >= 3 && (
+                      <AdSlot format="in-article" slot={adSlot1} />
+                    )}
+                    {idx === 4 && contentChunks.length >= 6 && (
+                      <AdSlot format="in-article" slot={adSlot2} />
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
           </div>
+
+          <AdSlot format="rectangle" slot={adSlotEnd} />
 
           {article.url && article.url.startsWith("http") && (
             <div className="mt-8 p-6 bg-muted rounded-lg">

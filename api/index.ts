@@ -6,6 +6,7 @@ import MemoryStore from "memorystore";
 import passport from "../server/passport-config.js";
 
 const app = express();
+app.set("trust proxy", 1);
 const SessionStore = MemoryStore(session);
 
 app.use(express.json());

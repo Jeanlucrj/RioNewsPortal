@@ -51,14 +51,17 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) {
   (async () => {
     const server = await routesPromise;
-    setupVite(app, server);
+    await setupVite(app, server);
 
     const preferredPort = Number(process.env.PORT) || 5000;
 
     const startServer = (port: number) => {
       const onListening = () => {
-        console.log(`\n🚀 Servidor pronto!`);
-        console.log(`🔗 Acesse: http://localhost:${port}\n`);
+        console.log(`\n========================================`);
+        console.log(`🚀 Servidor pronto!`);
+        console.log(`🔗 Local: http://localhost:${port}`);
+        console.log(`🩺 Health: http://localhost:${port}/api/health`);
+        console.log(`========================================\n`);
       };
 
       const onError = (err: any) => {

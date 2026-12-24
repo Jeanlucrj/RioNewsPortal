@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Newspaper } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -27,14 +27,15 @@ export default function Login() {
   async function onSubmit(data: LoginUser) {
     setIsLoading(true);
     try {
-      await apiRequest("POST", "/api/auth/login", data);
+      const res = await apiRequest("POST", "/api/auth/login", data);
+      const user = await res.json();
 
-      // Invalidate user query to refetch
-      await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      // Set user immediately in cache so ProtectedRoute doesn't redirect on stale null
+      queryClient.setQueryData(["/api/auth/me"], user);
 
       toast({
-        title: "Success",
-        description: "Welcome back!",
+        title: "Login realizado",
+        description: "Bem-vindo de volta!",
       });
 
       setLocation("/admin");
@@ -54,13 +55,11 @@ export default function Login() {
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-3 text-center">
           <div className="flex justify-center">
-            <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-              <Newspaper className="w-6 h-6 text-primary" />
-            </div>
+            <BrandLogo size="md" />
           </div>
-          <CardTitle className="text-2xl">Diário do Carioca - Admin</CardTitle>
+          <CardTitle className="text-lg font-medium text-muted-foreground">Acesso da Redação</CardTitle>
           <CardDescription>
-            Enter your credentials to access the admin panel
+            Entre com suas credenciais para acessar o painel editorial
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -10,3 +10,7 @@ vite.config.ts.*
 .env.local
 .env.*.local
 .vercel
+
+# Local database
+.local
+.env*

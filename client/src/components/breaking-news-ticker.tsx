@@ -55,7 +55,7 @@ export function BreakingNewsTicker({ category, excludeCategory, label = "Última
             {items.map((article, i) => (
               <Link
                 key={`${article.id}-${i}`}
-                href={`/noticia/${encodeURIComponent(article.id)}`}
+                href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}
                 className="inline-flex items-center gap-2 px-6 py-1.5 text-xs hover:underline shrink-0"
               >
                 <span className="w-1 h-1 rounded-full bg-primary-foreground/60 shrink-0" />

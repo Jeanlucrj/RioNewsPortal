@@ -10,7 +10,9 @@ import { NewsService } from "./services/news-service.js";
 import { SportsService } from "./services/sports-service.js";
 import { EventsService } from "./services/events-service.js";
 import { RSSService } from "./services/rss-service.js";
-import { generateArticle } from "./services/ai-editorial-service.js";
+import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from "./services/ai-editorial-service.js";
+import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
+import { seoService } from "./services/seo-service.js";
 import { sendWelcomeEmail } from "./services/email-service.js";
 import { registerUserSchema, loginUserSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
 
@@ -45,8 +47,8 @@ async function getNewsFromRSSCache(category?: NewsCategory): Promise<NewsArticle
   return filtered.filter(a => a.category === category);
 }
 
-// Categories to rotate through for AI generation
-const AI_CATEGORIES = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade"];
+// Categories to rotate through for AI generation (prioritizing high-Discover RJ topics)
+const AI_CATEGORIES = ["cidade", "geral", "esportes", "shows", "gastronomia", "cultura", "vida-noturna", "internacional"];
 let aiCategoryIndex = 0;
 
 // Minimum hours between AI articles for the same category
@@ -57,81 +59,96 @@ let aiGenerationRunning = false;
 let lastAiGenerationMs = 0;
 
 /**
- * Automatically generates one AI article per run, rotating through categories.
- * Guards against duplicate runs (Vercel multi-instance cold starts) via:
- *   1. In-process flag (same instance)
- *   2. DB check: skip if a Diário do Carioca article for this category exists
- *      within the last AI_COOLDOWN_HOURS hours
+ * Generates up to 5 original AI articles per day (America/Sao_Paulo):
+ *   - Slot 1: Front-page lead (alternating cidade / geral) tagged with "destaque-capa"
+ *   - Slots 2–3: Most-read sections not yet published today
+ *   - Slots 4–5: Rotation across sections longest without an original article
  */
-async function runAIGeneration(trigger: "startup" | "scheduled") {
-  if (!process.env.GEMINI_API_KEY) return;
+async function runAIGeneration(trigger: "startup" | "scheduled" | "manual") {
+  if (!getAvailableAIProviders().defaultProvider) {
+    return { skipped: true, reason: "no_ai_provider" };
+  }
 
-  // In-process rate limit: at most once every 30 min per process
   const now = Date.now();
-  if (aiGenerationRunning || now - lastAiGenerationMs < 30 * 60 * 1000) {
-    console.log(`⏭️  [AI] Geração ignorada — outra já em andamento ou recente`);
-    return;
+  const minGapMs = trigger === "manual" ? 65_000 : 20 * 60 * 1000;
+  if (aiGenerationRunning || now - lastAiGenerationMs < minGapMs) {
+    const waitSec = Math.max(1, Math.ceil((minGapMs - (now - lastAiGenerationMs)) / 1000));
+    console.log(`⏭️  [AI] Geração ignorada — outra em andamento ou recente (aguarde ~${waitSec}s)`);
+    return {
+      skipped: true,
+      reason: aiGenerationRunning ? "already_running" : "rate_limited",
+      waitSeconds: waitSec,
+    };
   }
   aiGenerationRunning = true;
   lastAiGenerationMs = now;
 
-  const category = AI_CATEGORIES[aiCategoryIndex % AI_CATEGORIES.length];
-  aiCategoryIndex++;
-
+  let chosenCategory = "cidade";
   try {
-    // DB cooldown: skip if AI already generated an article for this category recently
-    const cooldownCutoff = new Date(now - AI_COOLDOWN_HOURS * 60 * 60 * 1000);
-    const recentAll = await storage.getNews(category as any, 10, 0);
-    const recentAI = recentAll.filter(
-      a => a.source === "Diário do Carioca" && new Date(a.publishedAt) > cooldownCutoff
-    );
-    if (recentAI.length > 0) {
-      console.log(`⏭️  [AI] Artigo recente para "${category}" (${recentAI[0].title.slice(0, 40)}...) — cooldown ativo`);
-      return;
+    const plan = await getDailyEditorialStatus();
+    if (!plan.nextSlot || plan.remaining <= 0) {
+      console.log(`⏭️  [AI] Meta diária atingida (${plan.publishedToday}/${plan.quota}) — aguardando próximo dia`);
+      return { skipped: true, reason: "quota_reached", plan };
     }
 
-    console.log(`🤖 [AI] Gerando artigo — categoria: ${category} (${trigger})`);
+    const slot = plan.nextSlot;
+    chosenCategory = slot.category;
+    console.log(`🤖 [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Gerando em "${chosenCategory}" (${trigger})`);
 
-    // Get source articles excluding Diário do Carioca (avoid self-referencing)
-    let sources = await storage.getNews(category as any, 20, 0);
-    sources = sources.filter(a => a.source !== "Diário do Carioca");
+    // Get source articles excluding Diário do Carioca (also includes radar-only Agência Brasil drafts)
+    let sources = await storage.getNews(chosenCategory as any, 20, 0);
+    sources = sources.filter(a => a.source !== "Diário do Carioca" && !a.isManual);
+
+    if (sources.length < 5) {
+      const adminPool = await storage.getAllNewsForAdmin(chosenCategory as any);
+      const seenIds = new Set(sources.map(s => s.id));
+      for (const item of adminPool) {
+        if (!item.isManual && item.source !== "Diário do Carioca" && !seenIds.has(item.id)) {
+          sources.push(item as NewsArticle);
+          seenIds.add(item.id);
+        }
+      }
+    }
 
     if (sources.length < 2) {
-      const fallback = await storage.getNews(undefined, 30, 0);
+      const fallback = await storage.getNews(undefined, 40, 0);
       sources = fallback
-        .filter(a => a.category === category && a.source !== "Diário do Carioca")
+        .filter(a => a.category === chosenCategory && a.source !== "Diário do Carioca" && !a.isManual)
         .slice(0, 10);
     }
     if (sources.length === 0) {
-      console.log(`⚠️  [AI] Sem artigos fonte para "${category}" — pulando`);
-      return;
+      const anyRecent = await storage.getNews(undefined, 20, 0);
+      sources = anyRecent.filter(a => a.source !== "Diário do Carioca" && !a.isManual).slice(0, 8);
+    }
+    if (sources.length === 0) {
+      console.log(`⚠️  [AI] Sem artigos fonte para "${chosenCategory}" — pulando`);
+      return { skipped: true, reason: "no_sources", slot };
     }
 
-    // Shuffle sources so each run uses a different subset
-    for (let i = sources.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [sources[i], sources[j]] = [sources[j], sources[i]];
-    }
-    const selectedSources = sources.slice(0, 8);
-
-    // Collect images already used by recent AI articles to avoid duplicates
-    const recentAIAll = await storage.getNews(undefined, 30, 0);
-    const usedImageUrls = recentAIAll
-      .filter(a => a.source === "Diário do Carioca" && a.imageUrl)
-      .map(a => a.imageUrl as string);
+      // Include ALL existing article image URLs (both Redação & RSS) so the new photo is strictly distinct
+      const recentAllForImgs = await storage.getAllNewsForAdmin();
+      const usedImageUrls = recentAllForImgs
+        .filter((a: any) => a.imageUrl)
+        .map((a: any) => a.imageUrl as string);
 
     const generated = await generateArticle({
-      category,
-      sourceArticles: selectedSources,
+      category: chosenCategory,
+      sourceArticles: sources.slice(0, 10),
       usedImageUrls,
+      focus: slot.focus,
     });
 
-    await storage.createNewsArticle({
+    const tags = Array.isArray(generated.tags) ? [...generated.tags] : [];
+    if (slot.role === "primeira-pagina" && !tags.includes("destaque-capa")) {
+      tags.push("destaque-capa");
+    }
+
+    const article = await storage.createNewsArticle({
       title: generated.title,
       description: generated.description,
       content: generated.content,
       category: generated.category,
-      tags: generated.tags,
+      tags,
       source: "Diário do Carioca",
       author: "Redação",
       imageUrl: generated.imageUrl,
@@ -140,9 +157,16 @@ async function runAIGeneration(trigger: "startup" | "scheduled") {
     });
 
     await storage.clearCache();
-    console.log(`✅ [AI] Artigo publicado: "${generated.title}"`);
+    console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);
+    return {
+      skipped: false,
+      article,
+      slot,
+      qualityScore: generated.qualityScore,
+    };
   } catch (error: any) {
-    console.error(`❌ [AI] Falha na geração (${category}):`, error.message);
+    console.error(`❌ [AI] Falha na geração (${chosenCategory}):`, error.message);
+    return { skipped: true, reason: "error", error: error.message };
   } finally {
     aiGenerationRunning = false;
   }
@@ -187,7 +211,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     (async () => {
       try {
         console.log("🔄 Starting startup events maintenance...");
-        await storage.cleanupOldEvents(1);
+        await storage.cleanupOldEvents(30);
         await eventsService.syncExternalEvents();
       } catch (error) {
         console.error("❌ Failed to perform startup events maintenance:", error);
@@ -228,14 +252,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     setInterval(async () => {
       try {
         await storage.cleanupOldNews(15);
-        await storage.cleanupOldEvents(2);
+        await storage.cleanupOldEvents(30);
       } catch (error) {
         console.error("❌ Failed to perform periodic cleanup:", error);
       }
     }, 12 * 60 * 60 * 1000);
 
-    // AI auto-generation every 1 hour (was 4 hours)
-    setInterval(() => runAIGeneration("scheduled"), 1 * 60 * 60 * 1000);
+    // AI auto-generation every 3 hours (capped at 5 articles/day by daily-editorial-planner)
+    setInterval(() => runAIGeneration("scheduled"), 3 * 60 * 60 * 1000);
   }
 
   // Note: Mock events disabled - Use POST /api/events/sync to fetch real events from Sympla/Eventbrite
@@ -250,8 +274,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const twoDaysAgo = new Date();
       twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
 
-      let articles = await storage.getNews(undefined, 100, 0);
-      articles = articles.filter(a => new Date(a.publishedAt) >= twoDaysAgo);
+      const articles = await storage.getOriginalArticles(1000, twoDaysAgo);
 
       const escape = (s: string) =>
         s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -260,7 +283,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
 ${articles.map(article => `  <url>
-    <loc>${baseUrl}/noticia/${encodeURIComponent(article.id)}</loc>
+    <loc>${baseUrl}/noticia/${encodeURIComponent(article.slug || article.id)}</loc>
     <news:news>
       <news:publication>
         <news:name>O Diário Carioca</news:name>
@@ -307,63 +330,14 @@ ${articles.map(article => `  <url>
       const deleted = await storage.cleanupOldNews(15);
       if (deleted > 0) log.push(`🗑️  Cleanup: ${deleted} artigos antigos removidos`);
   
-      // 3. AI article generation (one per cron run)
-      if (process.env.GEMINI_API_KEY) {
-        let category = AI_CATEGORIES[0];
-        let oldestTime = Date.now();
-        
-        for (const cat of AI_CATEGORIES) {
-          // Busca os últimos 50 artigos desta categoria específica para achar o da IA
-          const catNews = await storage.getNews(cat as any, 50, 0);
-          const aiArticles = catNews.filter(a => a.source === "Diário do Carioca" || a.isManual);
-          
-          const lastTime = aiArticles.length > 0 ? new Date(aiArticles[0].publishedAt).getTime() : 0;
-          if (lastTime < oldestTime) {
-            oldestTime = lastTime;
-            category = cat;
-          }
+      // 3. AI article generation (follows 5/day planner: 1 front page + most read + rotation)
+      if (getAvailableAIProviders().defaultProvider) {
+        const aiResult = await runAIGeneration("scheduled");
+        if (aiResult && !aiResult.skipped && aiResult.article && aiResult.slot) {
+          log.push(`✅ AI [${aiResult.slot.slotNumber}/5 · ${aiResult.slot.roleLabel}]: "${aiResult.article.title.slice(0, 60)}"`);
+        } else {
+          log.push(`⏭️ AI: ${aiResult?.reason || "ignorado"}`);
         }
-        
-        log.push(`🤖 AI gerando artigo — categoria: ${category}`);
-        let sources = await storage.getNews(category as any, 20, 0);
-        sources = sources.filter(a => a.source !== "Diário do Carioca");
-        if (sources.length < 2) {
-          const all = await storage.getNews(undefined, 40, 0);
-          sources = all.filter(a => a.source !== "Diário do Carioca").slice(0, 10);
-        }
-  
-          if (sources.length === 0) {
-            log.push(`⚠️  AI "${category}": sem fontes disponíveis`);
-          } else {
-            for (let i = sources.length - 1; i > 0; i--) {
-              const j = Math.floor(Math.random() * (i + 1));
-              [sources[i], sources[j]] = [sources[j], sources[i]];
-            }
-            const recentAll = await storage.getNews(undefined, 30, 0);
-            const usedImageUrls = recentAll
-              .filter(a => a.source === "Diário do Carioca" && a.imageUrl)
-              .map(a => a.imageUrl as string);
-  
-            const generated = await generateArticle({
-              category,
-              sourceArticles: sources.slice(0, 8),
-              usedImageUrls,
-            });
-  
-            await storage.createNewsArticle({
-              title: generated.title,
-              description: generated.description,
-              content: generated.content,
-              category: generated.category,
-              tags: generated.tags,
-              source: "Diário do Carioca",
-              author: "Redação",
-              imageUrl: generated.imageUrl,
-              isManual: true,
-              isDraft: false,
-            });
-            log.push(`✅ AI: "${generated.title.slice(0, 60)}"`);
-          }
       }
       await storage.clearCache();
       const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
@@ -613,11 +587,9 @@ ${articles.map(article => `  <url>
       const dbTimeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("DB timeout")), 8000)
       );
-      const all = await Promise.race([storage.getNews(), dbTimeout]) as NewsArticle[];
-      if (all.length === 0) throw new Error("empty");
-      const total = all.length;
-      const paginated = all.slice(offset, offset + limit);
-      res.json({ news: paginated, total, page, limit });
+      const { news, total } = await Promise.race([storage.getNewsPage({ limit, offset }), dbTimeout]);
+      if (total === 0) throw new Error("empty");
+      res.json({ news, total, page, limit });
     } catch (err) {
       console.warn("⚠️ DB falhou para /api/news, tentando RSS:", err);
       try {
@@ -645,11 +617,12 @@ ${articles.map(article => `  <url>
       const dbTimeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("DB timeout")), 5000)
       );
-      let all = await Promise.race([storage.getNews(category), dbTimeout]) as NewsArticle[];
-      if (all.length === 0) throw new Error("empty");
-      if (sortBy === "popular") all = all.sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
-      const total = all.length;
-      res.json({ news: all.slice(offset, offset + limit), total, page, limit });
+      const { news, total } = await Promise.race([
+        storage.getNewsPage({ category, limit, offset, sort: sortBy }),
+        dbTimeout,
+      ]);
+      if (total === 0) throw new Error("empty");
+      res.json({ news, total, page, limit });
     } catch {
       let all = await getNewsFromRSSCache(category);
       const total = all.length;
@@ -758,7 +731,7 @@ ${articles.map(article => `  <url>
       if (article) return res.json(article);
 
       // 2. Try in-memory RSS cache
-      const fromCache = rssMemCache.find(a => a.id === id || a.url === id);
+      const fromCache = rssMemCache.find(a => a.id === id || a.slug === id || a.url === id);
       if (fromCache) return res.json(fromCache);
 
       // 3. Try fetching RSS live (covers cold-start on Vercel where cache is empty)
@@ -766,7 +739,7 @@ ${articles.map(article => `  <url>
         const liveArticles = await rssService.fetchAllRSSFeeds();
         rssMemCache = liveArticles;
         rssMemCacheTime = Date.now();
-        const fromLive = liveArticles.find(a => a.id === id || a.url === id);
+        const fromLive = liveArticles.find(a => a.id === id || a.slug === id || a.url === id);
         if (fromLive) return res.json(fromLive);
       } catch { /* continue to 404 */ }
 
@@ -849,35 +822,135 @@ ${articles.map(article => `  <url>
     }
   });
 
-  // AI article generation
-  app.post("/api/admin/ai/generate", requireAuth, async (req, res) => {
+  // Admin newsroom stats
+  app.get("/api/admin/stats", requireAuth, async (req, res) => {
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(503).json({ error: "GEMINI_API_KEY não configurada no servidor" });
+      const all = await storage.getAllNewsForAdmin();
+      const [eventsCount, subscribersCount, dailyPlan] = await Promise.all([
+        storage.getEventsCount(),
+        storage.getNewsletterSubscriberCount(),
+        getDailyEditorialStatus(),
+      ]);
+
+      const manuals = all.filter((a: any) => a.isManual);
+      const originalsPublished = manuals.filter((a: any) => !a.isDraft).length;
+      const draftsCount = manuals.filter((a: any) => a.isDraft).length;
+      const discoverReadyCount = manuals.filter(
+        (a: any) => !a.isDraft && a.content && a.content.trim().length >= 300
+      ).length;
+      const rssCount = all.filter((a: any) => !a.isManual).length;
+      const totalViews = all.reduce((sum: number, a: any) => sum + (a.views || 0), 0);
+
+      const catMap = new Map<string, { category: string; originals: number; rss: number; views: number }>();
+      for (const a of all) {
+        const cur = catMap.get(a.category) || { category: a.category, originals: 0, rss: 0, views: 0 };
+        if (a.isManual) cur.originals++;
+        else cur.rss++;
+        cur.views += a.views || 0;
+        catMap.set(a.category, cur);
       }
 
-      const { category, tone, focus, articleIds } = req.body as {
-        category: string;
+      res.json({
+        originalsPublished,
+        draftsCount,
+        discoverReadyCount,
+        rssCount,
+        eventsCount,
+        subscribersCount,
+        totalViews,
+        byCategory: Array.from(catMap.values()).sort((a, b) => b.views - a.views),
+        aiProviders: getAvailableAIProviders(),
+        dailyPlan,
+      });
+    } catch (error) {
+      console.error("Error fetching admin stats:", error);
+      res.status(500).json({ error: "Failed to fetch admin stats" });
+    }
+  });
+
+  // Trigger next planned daily AI slot on demand
+  app.post("/api/admin/ai/run-daily-slot", requireAuth, async (req, res) => {
+    try {
+      const result = await runAIGeneration("manual");
+      if (result.skipped) {
+        const status = result.reason === "no_ai_provider" ? 503 : result.reason === "error" ? 500 : 409;
+        return res.status(status).json(result);
+      }
+      res.status(201).json(result);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Falha ao executar pauta diária" });
+    }
+  });
+
+  // Manual Google Indexing API reindex trigger
+  app.post("/api/admin/seo/reindex", requireAuth, async (req, res) => {
+    try {
+      const { id } = req.body as { id?: string };
+      if (!id) return res.status(400).json({ error: "ID do artigo é obrigatório" });
+      const article = await storage.getNewsById(id, true);
+      if (!article) return res.status(404).json({ error: "Artigo não encontrado" });
+      if (article.isDraft || !article.isManual) {
+        return res.status(400).json({ error: "Apenas matérias originais publicadas podem ser reindexadas." });
+      }
+      const baseUrl = (process.env.SITE_URL || "https://odiariocarioca.com.br").replace(/\/$/, "");
+      const slugOrId = article.slug || article.id;
+      const url = `${baseUrl}/noticia/${encodeURIComponent(slugOrId)}`;
+      const sent = await seoService.notifyGoogle(url, "URL_UPDATED");
+      res.json({ ok: true, url, sent });
+    } catch (error: any) {
+      console.error("Reindex error:", error);
+      res.status(500).json({ error: error.message || "Falha ao reindexar" });
+    }
+  });
+
+  // AI article generation (2-step: Redator -> Editor Chefe)
+  app.post("/api/admin/ai/generate", requireAuth, async (req, res) => {
+    try {
+      if (!getAvailableAIProviders().defaultProvider) {
+        return res.status(503).json({
+          error: "Nenhuma chave de IA configurada. Defina GROQ_API_KEY (grátis), GEMINI_API_KEY (grátis) ou ANTHROPIC_API_KEY no .env.",
+        });
+      }
+
+      const { category, tone, focus, articleIds, provider } = req.body as {
+        category?: string;
         tone?: string;
         focus?: string;
         articleIds?: string[];
+        provider?: "auto" | "anthropic" | "gemini" | "groq";
       };
 
-      if (!category) {
-        return res.status(400).json({ error: "Categoria é obrigatória" });
-      }
+      const targetCategory = category || "cidade";
 
       // Fetch source articles from DB
       let sourceArticles: NewsArticle[];
+      let primaryArticleId: string | undefined;
       if (articleIds && articleIds.length > 0) {
         const fetched = await Promise.all(articleIds.map((id) => storage.getNewsById(id)));
         sourceArticles = fetched.filter(Boolean) as NewsArticle[];
+        primaryArticleId = sourceArticles[0]?.id;
+        // Include category pool so the pipeline can find corroborating articles on the same topic
+        if (sourceArticles.length === 1) {
+          const pool = await storage.getNews(sourceArticles[0].category as NewsCategory, 20, 0);
+          const extras = pool.filter((p) => !p.isManual && p.id !== sourceArticles[0].id);
+          sourceArticles = [...sourceArticles, ...extras];
+        }
       } else {
-        sourceArticles = await storage.getNews(category as NewsCategory, 10, 0);
+        sourceArticles = await storage.getNews(targetCategory as NewsCategory, 20, 0);
+        sourceArticles = sourceArticles.filter((a) => !a.isManual);
+        if (sourceArticles.length < 5) {
+          const adminPool = await storage.getAllNewsForAdmin(targetCategory as NewsCategory);
+          const seenIds = new Set(sourceArticles.map((s) => s.id));
+          for (const item of adminPool) {
+            if (!item.isManual && !seenIds.has(item.id)) {
+              sourceArticles.push(item as NewsArticle);
+              seenIds.add(item.id);
+            }
+          }
+        }
         if (sourceArticles.length < 2) {
-          // Fallback: get from RSS cache
-          sourceArticles = await storage.getNews(undefined, 15, 0);
-          sourceArticles = sourceArticles.filter((a) => a.category === category).slice(0, 8);
+          const fallback = await storage.getNews(undefined, 30, 0);
+          sourceArticles = fallback.filter((a) => a.category === targetCategory && !a.isManual);
         }
       }
 
@@ -885,17 +958,57 @@ ${articles.map(article => `  <url>
         return res.status(400).json({ error: "Nenhum artigo disponível para a categoria selecionada" });
       }
 
+      const allForImgs = await storage.getAllNewsForAdmin();
+      const usedImageUrls = allForImgs
+        .filter((a: any) => a.imageUrl)
+        .map((a: any) => a.imageUrl as string);
+
       const generated = await generateArticle({
-        category,
+        category: targetCategory,
         sourceArticles,
         tone: tone as any,
         focus,
+        provider,
+        primaryArticleId,
+        usedImageUrls,
       });
 
       res.json(generated);
     } catch (error: any) {
       console.error("AI generation error:", error);
       res.status(500).json({ error: error.message || "Falha na geração com IA" });
+    }
+  });
+
+  // AI Editor Chefe review for existing draft/manual article
+  app.post("/api/admin/ai/review", requireAuth, async (req, res) => {
+    try {
+      if (!getAvailableAIProviders().defaultProvider) {
+        return res.status(503).json({
+          error: "Nenhuma chave de IA configurada. Defina GROQ_API_KEY (grátis), GEMINI_API_KEY (grátis) ou ANTHROPIC_API_KEY no .env.",
+        });
+      }
+      const { title, description, content, category, provider } = req.body as {
+        title: string;
+        description: string;
+        content: string;
+        category: string;
+        provider?: "auto" | "anthropic" | "gemini" | "groq";
+      };
+      if (!title || !content) {
+        return res.status(400).json({ error: "Título e conteúdo são obrigatórios para revisão." });
+      }
+      const reviewed = await reviewArticleWithAI({
+        title,
+        description: description || "",
+        content,
+        category: category || "geral",
+        provider,
+      });
+      res.json(reviewed);
+    } catch (error: any) {
+      console.error("AI review error:", error);
+      res.status(500).json({ error: error.message || "Falha na revisão editorial" });
     }
   });
 
@@ -918,7 +1031,7 @@ ${articles.map(article => `  <url>
         author: (req.user as any)?.name || "Redação",
         imageUrl,
         isManual: true,
-        isDraft: isDraft ?? true,
+        isDraft: isDraft ?? false,
       });
 
       await storage.clearCache();
@@ -1104,6 +1217,12 @@ ${articles.map(article => `  <url>
     const diagnostics: any = {
       timestamp: new Date().toISOString(),
       apis: {
+        database: {
+          name: "PostgreSQL",
+          configured: !!process.env.DATABASE_URL,
+          status: "unknown",
+          message: "",
+        },
         newsdata: {
           name: "NewsData.io",
           configured: !!process.env.NEWSDATA_API_KEY,
@@ -1111,7 +1230,7 @@ ${articles.map(article => `  <url>
           message: "",
         },
         thesportsdb: {
-          name: "TheSportsDB",
+          name: "ESPN Sports API",
           configured: true,
           status: "unknown",
           message: "",
@@ -1129,10 +1248,16 @@ ${articles.map(article => `  <url>
           message: process.env.EVENTBRITE_API_KEY ? "API key configured" : "API key not configured",
         },
         rss_feeds: {
-          name: "RSS Feeds (6 portais do Rio)",
+          name: "RSS Feeds (Portais ativos)",
           configured: true,
           status: "active",
-          message: "RSS feeds available - G1 Rio, O Globo, O Dia, Extra, Diário do Rio, Veja Rio",
+          message: "Agência Brasil, CNN Brasil, Metrópoles, Jornal O Dia, GloboEsporte, Veja Rio, Gazeta do Povo, BBC Brasil, Prefeitura do Rio",
+        },
+        events_feeds: {
+          name: "Eventos RJ (Veja Rio Programe-se + Blogger)",
+          configured: true,
+          status: "active",
+          message: "Fontes gratuitas de eventos culturais no Rio ativas",
         },
         gemini: {
           name: "Google Gemini AI",
@@ -1140,9 +1265,47 @@ ${articles.map(article => `  <url>
           status: "unknown",
           message: "",
         },
+        groq: {
+          name: "Groq AI (GPT-OSS 120B — Grátis)",
+          configured: !!process.env.GROQ_API_KEY,
+          status: process.env.GROQ_API_KEY ? "active" : "not_configured",
+          message: process.env.GROQ_API_KEY
+            ? `GROQ_API_KEY configurada (${process.env.GROQ_MODEL || "openai/gpt-oss-120b"})`
+            : "Opcional (grátis) — adicione GROQ_API_KEY no .env",
+        },
+        anthropic: {
+          name: "Anthropic Claude (Editor Chefe)",
+          configured: !!process.env.ANTHROPIC_API_KEY,
+          status: process.env.ANTHROPIC_API_KEY ? "active" : "not_configured",
+          message: process.env.ANTHROPIC_API_KEY
+            ? "ANTHROPIC_API_KEY configurada"
+            : "Opcional — adicione ANTHROPIC_API_KEY no .env para revisão com Claude",
+        },
+        pexels: {
+          name: "Pexels Stock Photos",
+          configured: !!process.env.PEXELS_API_KEY,
+          status: "unknown",
+          message: "",
+        },
+        pixabay: {
+          name: "Pixabay Stock Photos",
+          configured: !!process.env.PIXABAY_API_KEY,
+          status: "unknown",
+          message: "",
+        },
       },
       cache: cacheStatus,
     };
+
+    // Test Database
+    try {
+      await storage.getNews(undefined, 1, 0);
+      diagnostics.apis.database.status = "active";
+      diagnostics.apis.database.message = "PostgreSQL conectado";
+    } catch (error: any) {
+      diagnostics.apis.database.status = "error";
+      diagnostics.apis.database.message = `Error: ${error.message}`;
+    }
 
     // Test NewsData.io
     try {
@@ -1175,16 +1338,16 @@ ${articles.map(article => `  <url>
       }
     }
 
-    // Test TheSportsDB
+    // Test ESPN Sports API (used by SportsService)
     try {
       const axios = (await import("axios")).default;
-      const response = await axios.get("https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=Flamengo", {
+      const response = await axios.get("https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/teams/819", {
         timeout: 5000,
       });
 
-      if (response.status === 200 && response.data?.teams) {
+      if (response.status === 200 && response.data?.team) {
         diagnostics.apis.thesportsdb.status = "active";
-        diagnostics.apis.thesportsdb.message = "API working - free tier active";
+        diagnostics.apis.thesportsdb.message = "ESPN API working - free public tier active";
       }
     } catch (error: any) {
       diagnostics.apis.thesportsdb.status = "error";
@@ -1196,7 +1359,7 @@ ${articles.map(article => `  <url>
       if (process.env.GEMINI_API_KEY) {
         const { GoogleGenerativeAI } = await import("@google/generative-ai");
         const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+        const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
         const result = await model.generateContent("ping");
         const text = result.response.text();
         
@@ -1213,20 +1376,84 @@ ${articles.map(article => `  <url>
       diagnostics.apis.gemini.message = `Error: ${error.message}`;
     }
 
+    // Test Pexels Stock Photos
+    try {
+      if (process.env.PEXELS_API_KEY) {
+        const axios = (await import("axios")).default;
+        const response = await axios.get(
+          "https://api.pexels.com/v1/search?query=Rio&per_page=1&orientation=landscape",
+          {
+            headers: { Authorization: process.env.PEXELS_API_KEY },
+            timeout: 5000,
+          }
+        );
+
+        if (response.status === 200 && Array.isArray(response.data?.photos)) {
+          diagnostics.apis.pexels.status = "active";
+          diagnostics.apis.pexels.message = "Pexels API ativa (fotos HD >= 1200px)";
+        } else {
+          diagnostics.apis.pexels.status = "error";
+          diagnostics.apis.pexels.message = `HTTP ${response.status} ou resposta inesperada`;
+        }
+      } else {
+        diagnostics.apis.pexels.status = "not_configured";
+        diagnostics.apis.pexels.message = "PEXELS_API_KEY não configurada";
+      }
+    } catch (error: any) {
+      diagnostics.apis.pexels.status = "error";
+      diagnostics.apis.pexels.message = error?.response?.status
+        ? `HTTP ${error.response.status} ao validar Pexels`
+        : "Falha de rede ao validar Pexels";
+    }
+
+    // Test Pixabay Stock Photos
+    try {
+      if (process.env.PIXABAY_API_KEY) {
+        const axios = (await import("axios")).default;
+        const response = await axios.get("https://pixabay.com/api/", {
+          params: {
+            key: process.env.PIXABAY_API_KEY,
+            q: "Rio",
+            per_page: 3,
+            image_type: "photo",
+          },
+          timeout: 5000,
+        });
+
+        if (response.status === 200 && Array.isArray(response.data?.hits)) {
+          diagnostics.apis.pixabay.status = "active";
+          diagnostics.apis.pixabay.message = "Pixabay API ativa (fotos HD >= 1200px)";
+        } else {
+          diagnostics.apis.pixabay.status = "error";
+          diagnostics.apis.pixabay.message = `HTTP ${response.status} ou resposta inesperada`;
+        }
+      } else {
+        diagnostics.apis.pixabay.status = "not_configured";
+        diagnostics.apis.pixabay.message = "PIXABAY_API_KEY não configurada";
+      }
+    } catch (error: any) {
+      diagnostics.apis.pixabay.status = "error";
+      diagnostics.apis.pixabay.message = error?.response?.status
+        ? `HTTP ${error.response.status} ao validar Pixabay`
+        : "Falha de rede ao validar Pixabay";
+    }
+
     res.json(diagnostics);
   });
 
   // ========== RSS FEED ==========
   app.get("/rss.xml", async (req, res) => {
     try {
-      const articles = await storage.getNews(undefined, 50, 0);
-      const baseUrl = process.env.SITE_URL || `${req.protocol}://${req.get("host")}`;
+      const originalArticles = await storage.getOriginalArticles(50);
+      const articles = originalArticles.length > 0 ? originalArticles : await storage.getNews(undefined, 50, 0);
+      const baseUrl = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
       const items = articles.map(a => {
         const pubDate = new Date(a.publishedAt).toUTCString();
-        const link = `${baseUrl}/noticia/${encodeURIComponent(a.id)}`;
+        const link = `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`;
         const desc = (a.description || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
         const title = a.title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const safeImg = a.imageUrl ? a.imageUrl.replace(/&/g, "&amp;").replace(/"/g, "&quot;") : "";
         return `
     <item>
       <title>${title}</title>
@@ -1236,16 +1463,16 @@ ${articles.map(article => `  <url>
       <guid isPermaLink="true">${link}</guid>
       <category>${a.category}</category>
       ${a.author ? `<author>${a.author}</author>` : ""}
-      ${a.imageUrl ? `<enclosure url="${a.imageUrl}" type="image/jpeg"/>` : ""}
+      ${safeImg ? `<enclosure url="${safeImg}" type="image/jpeg"/>\n      <media:content url="${safeImg}" medium="image" width="1200" height="675"/>` : ""}
     </item>`;
       }).join("");
 
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
     <title>Diário do Carioca</title>
     <link>${baseUrl}</link>
-    <description>Portal de Notícias do Rio de Janeiro — Cultura, Esportes, Shows e mais.</description>
+    <description>Portal de Notícias do Rio de Janeiro — Cidade, Esportes, Cultura, Shows e Gastronomia.</description>
     <language>pt-BR</language>
     <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
     <atom:link href="${baseUrl}/rss.xml" rel="self" type="application/rss+xml"/>
@@ -1268,25 +1495,28 @@ ${articles.map(article => `  <url>
   // ========== SITEMAP ==========
   app.get("/sitemap.xml", async (req, res) => {
     try {
-      const articles = await storage.getNews(undefined, 500, 0);
-      const baseUrl = process.env.SITE_URL || "https://odiariocarioca.com.br";
+      const articles = await storage.getOriginalArticles(5000);
+      const baseUrl = (process.env.SITE_URL || "https://odiariocarioca.com.br").replace(/\/$/, "");
 
       const categories = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade"];
 
       type SitemapUrl = { loc: string; priority: string; changefreq: string; lastmod?: string };
 
       const staticUrls: SitemapUrl[] = [
-        { loc: baseUrl,              priority: "1.0", changefreq: "hourly" },
-        { loc: `${baseUrl}/eventos`, priority: "0.7", changefreq: "hourly" },
+        { loc: baseUrl, priority: "1.0", changefreq: "hourly" },
         ...categories.map(c => ({
           loc: `${baseUrl}/categoria/${c}`,
           priority: "0.8",
           changefreq: "hourly",
         })),
+        { loc: `${baseUrl}/sobre`, priority: "0.4", changefreq: "monthly" },
+        { loc: `${baseUrl}/contato`, priority: "0.4", changefreq: "monthly" },
+        { loc: `${baseUrl}/privacidade`, priority: "0.4", changefreq: "monthly" },
+        { loc: `${baseUrl}/termos`, priority: "0.4", changefreq: "monthly" },
       ];
 
       const articleUrls: SitemapUrl[] = articles.map(a => ({
-        loc:        `${baseUrl}/noticia/${encodeURIComponent(a.id)}`,
+        loc:        `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
         lastmod:    new Date(a.publishedAt).toISOString().split("T")[0],
         priority:   "0.9",
         changefreq: "weekly",
@@ -1311,26 +1541,28 @@ ${urlEntries}
     }
   });
 
-  // Serve article pages with injected canonical + OG tags (Vercel production)
-  app.get("/noticia/:slug(*)", async (req: Request, res: Response) => {
-    try {
-      const { injectArticleOG } = await import("./vite.js");
-      const articleId = decodeURIComponent(req.params.slug);
-      const candidates = [
-        path.resolve(process.cwd(), "dist", "index.html"),
-        path.resolve(fileURLToPath(import.meta.url), "..", "..", "dist", "index.html"),
-      ];
-      let html = "";
-      for (const p of candidates) {
-        if (fs.existsSync(p)) { html = await fs.promises.readFile(p, "utf-8"); break; }
+  // Serve article pages with injected canonical + OG tags (Vercel / production)
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    app.get("/noticia/:slug(*)", async (req: Request, res: Response) => {
+      try {
+        const { injectArticleOG } = await import("./vite.js");
+        const articleId = decodeURIComponent(req.params.slug);
+        const candidates = [
+          path.resolve(process.cwd(), "dist", "index.html"),
+          path.resolve(fileURLToPath(import.meta.url), "..", "..", "dist", "index.html"),
+        ];
+        let html = "";
+        for (const p of candidates) {
+          if (fs.existsSync(p)) { html = await fs.promises.readFile(p, "utf-8"); break; }
+        }
+        if (!html) return res.status(404).send("Not found");
+        html = await injectArticleOG(html, articleId, req);
+        res.status(200).set({ "Content-Type": "text/html" }).send(html);
+      } catch {
+        res.status(500).send("Error");
       }
-      if (!html) return res.status(404).send("Not found");
-      html = await injectArticleOG(html, articleId, req);
-      res.status(200).set({ "Content-Type": "text/html" }).send(html);
-    } catch {
-      res.status(500).send("Error");
-    }
-  });
+    });
+  }
 
   const httpServer = createServer(app);
 

@@ -1,9 +1,55 @@
-import { type User, type InsertUser, type NewsArticle, type Event, type NewsCategory, type EventDB, type InsertEvent } from "../shared/schema.js";
+import { type User, type InsertUser, type NewsArticle, type Event, type NewsCategory, type EventDB, type InsertEvent, slugifyTitle } from "../shared/schema.js";
 import { randomUUID } from "crypto";
 import { db } from "../db/index.js";
 import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers } from "../shared/schema.js";
-import { eq, desc, sql, and, gte } from "drizzle-orm";
+import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
+import { fetchStockImage, normalizeImageKey } from "./services/stock-image-service.js";
+
+const SITE_URL = (process.env.SITE_URL || "https://odiariocarioca.com.br").replace(/\/$/, "");
+
+function normalizeTitleKey(title: string): string {
+  return (title || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function stripUrlFragment(raw?: string | null): string {
+  if (!raw) return "";
+  const trimmed = String(raw).trim();
+  if (!trimmed.startsWith("http")) return trimmed.replace(/#.*$/, "").trim();
+  try {
+    const parsed = new URL(trimmed);
+    parsed.hash = "";
+    const dropParams = ["fbclid", "gclid", "ref", "ocid"];
+    for (const key of Array.from(parsed.searchParams.keys())) {
+      if (/^(utm_|at_)/i.test(key) || dropParams.includes(key.toLowerCase())) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
+      parsed.pathname = parsed.pathname.slice(0, -1);
+    }
+    return parsed.toString();
+  } catch {
+    return trimmed.replace(/#.*$/, "").trim();
+  }
+}
+
+function deduplicateByTitle(articles: NewsArticle[]): NewsArticle[] {
+  const seen = new Set<string>();
+  const unique: NewsArticle[] = [];
+  for (const a of articles) {
+    const key = normalizeTitleKey(a.title);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    unique.push(a);
+  }
+  return unique;
+}
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -23,6 +69,8 @@ export interface IStorage {
 
   saveNews(articles: NewsArticle[]): Promise<number>;
   getNews(category?: NewsCategory, limit?: number, offset?: number): Promise<NewsArticle[]>;
+  getNewsPage(options: { category?: NewsCategory; limit: number; offset: number; sort?: "recentes" | "popular" }): Promise<{ news: NewsArticle[]; total: number }>;
+  getOriginalArticles(limit: number, since?: Date): Promise<NewsArticle[]>;
   getNewsById(id: string, includeDrafts?: boolean): Promise<NewsArticle | undefined>;
   getAllNewsForAdmin(category?: NewsCategory): Promise<NewsArticle[]>;
   createNewsArticle(article: any): Promise<NewsArticle>;
@@ -38,6 +86,7 @@ function mapArticle(article: any): NewsArticle {
   return {
     id: article.id,
     title: article.title,
+    slug: article.slug || undefined,
     description: article.description,
     content: article.isManual ? (article.content || undefined) : undefined,
     imageUrl: article.imageUrl || undefined,
@@ -49,7 +98,27 @@ function mapArticle(article: any): NewsArticle {
     views: article.views ?? 0,
     tags: Array.isArray(article.tags) ? article.tags : [],
     isManual: article.isManual,
+    isDraft: article.isDraft,
   };
+}
+
+// Public listings only cover published articles from the last 7 days
+function recentNewsFilter(category?: NewsCategory) {
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+  return and(
+    eq(newsArticlesTable.isDraft, false),
+    gte(newsArticlesTable.publishedAt, sevenDaysAgo),
+    category ? eq(newsArticlesTable.category, category) : undefined
+  );
+}
+
+// The general feed shows articles with an image first; id breaks ties so pages never overlap
+function recentNewsOrder(category?: NewsCategory) {
+  const byDate = [desc(newsArticlesTable.publishedAt), newsArticlesTable.id];
+  return category
+    ? byDate
+    : [sql`(coalesce(${newsArticlesTable.imageUrl}, '') = '')`, ...byDate];
 }
 
 export class MemStorage implements IStorage {
@@ -142,7 +211,8 @@ export class MemStorage implements IStorage {
         ticketUrl: event.ticketUrl,
         price: event.price,
         source: event.id.startsWith('sympla-') ? 'sympla' :
-          event.id.startsWith('eventbrite-') ? 'eventbrite' : 'manual',
+          event.id.startsWith('eventbrite-') ? 'eventbrite' :
+            event.id.startsWith('vejario-') ? 'vejario' : 'manual',
         isManual: false,
       };
 
@@ -178,9 +248,17 @@ export class MemStorage implements IStorage {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const allEvents = await db.select().from(eventsTable)
+    let allEvents = await db.select().from(eventsTable)
       .where(sql`${eventsTable.date} >= ${today.toISOString()}`)
       .orderBy(eventsTable.date);
+
+    if (allEvents.length === 0) {
+      const thirtyDaysAgo = new Date(today);
+      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+      allEvents = await db.select().from(eventsTable)
+        .where(sql`${eventsTable.date} >= ${thirtyDaysAgo.toISOString()}`)
+        .orderBy(desc(eventsTable.date));
+    }
 
     const mappedEvents: Event[] = allEvents.map((event: EventDB) => ({
       id: event.id,
@@ -232,20 +310,115 @@ export class MemStorage implements IStorage {
   async saveNews(articles: NewsArticle[]): Promise<number> {
     let savedCount = 0;
 
+    // Build lookup maps across existing Redação + recent RSS rows to prevent title/URL AND image collisions
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const existingRows = await db
+      .select({
+        id: newsArticlesTable.id,
+        title: newsArticlesTable.title,
+        url: newsArticlesTable.url,
+        imageUrl: newsArticlesTable.imageUrl,
+        isManual: newsArticlesTable.isManual,
+      })
+      .from(newsArticlesTable)
+      .where(or(eq(newsArticlesTable.isManual, true), gte(newsArticlesTable.publishedAt, thirtyDaysAgo)));
+
+    const existingById = new Map<string, { imageUrl: string | null; isManual: boolean }>();
+    const byTitle = new Map<string, string>();
+    const byUrl = new Map<string, string>();
+    const usedImageOwner = new Map<string, string>();
+    const allUsedUrls = new Set<string>();
+
+    // Register Redação (manual) image ownership FIRST so Redação ALWAYS wins any collision
+    const sortedRows = [...existingRows].sort((a, b) => (a.isManual === b.isManual ? 0 : a.isManual ? -1 : 1));
+    for (const row of sortedRows) {
+      existingById.set(row.id, { imageUrl: row.imageUrl || null, isManual: Boolean(row.isManual) });
+      if (!row.isManual) {
+        const tk = normalizeTitleKey(row.title);
+        if (tk && !byTitle.has(tk)) byTitle.set(tk, row.id);
+        const uk = stripUrlFragment(row.url);
+        if (uk && !byUrl.has(uk)) byUrl.set(uk, row.id);
+      }
+      if (row.imageUrl) {
+        allUsedUrls.add(row.imageUrl);
+        const ik = normalizeImageKey(row.imageUrl);
+        if (ik && !usedImageOwner.has(ik)) {
+          usedImageOwner.set(ik, row.id);
+        }
+      }
+    }
+
+    const isStockUrl = (u?: string | null) =>
+      Boolean(u && /images\.pexels\.com|pixabay\.com\/get|cdn\.pixabay\.com/i.test(u));
+    const isBadPlaceholder = (u?: string | null) =>
+      !u || /\.svg(\?|$)|ebc\.png|[?&]o=rss|pixel|1x1|logo|assets-ebc/i.test(u);
+
     for (const article of articles) {
+      const titleKey = normalizeTitleKey(article.title);
+      const cleanUrl = stripUrlFragment(article.url);
+      const existingId = (titleKey ? byTitle.get(titleKey) : undefined) || (cleanUrl ? byUrl.get(cleanUrl) : undefined);
+      const targetId = existingId || article.id;
+      const existingRow = existingById.get(targetId);
+
+      // Keep stable non-colliding stock image on updates instead of churning every 30 min
+      let finalImageUrl: string | undefined = article.imageUrl;
+      let finalIsDraft = Boolean(article.isDraft);
+
+      if (existingRow?.imageUrl && !isBadPlaceholder(existingRow.imageUrl)) {
+        const existingKey = normalizeImageKey(existingRow.imageUrl);
+        const existingOwner = existingKey ? usedImageOwner.get(existingKey) : undefined;
+        if (existingOwner === targetId && (!finalImageUrl || isStockUrl(finalImageUrl) || isStockUrl(existingRow.imageUrl))) {
+          finalImageUrl = existingRow.imageUrl;
+        }
+      }
+
+      // Hard anti-collision guard: never let an RSS row share an image URL with Redação or another article
+      if (finalImageUrl) {
+        const imgKey = normalizeImageKey(finalImageUrl);
+        const owner = imgKey ? usedImageOwner.get(imgKey) : undefined;
+        if (owner && owner !== targetId) {
+          const fallbackExisting = existingRow?.imageUrl;
+          const fbKey = normalizeImageKey(fallbackExisting);
+          if (fallbackExisting && !isBadPlaceholder(fallbackExisting) && fbKey && usedImageOwner.get(fbKey) === targetId) {
+            finalImageUrl = fallbackExisting;
+          } else {
+            const replacement = await fetchStockImage(
+              article.category,
+              article.tags ?? [],
+              article.title,
+              allUsedUrls,
+              article.source,
+              { allowFreeSearch: false }
+            );
+            const repKey = normalizeImageKey(replacement);
+            if (replacement && repKey && (!usedImageOwner.has(repKey) || usedImageOwner.get(repKey) === targetId)) {
+              finalImageUrl = replacement;
+            } else if (article.source.startsWith("Agência Brasil")) {
+              finalImageUrl = undefined;
+              finalIsDraft = true;
+            } else {
+              // Skip saving duplicate-image RSS item rather than showing a duplicate card
+              console.warn(`⏭️  [RSS] Pulando imagem duplicada para "${article.title.slice(0, 50)}"`);
+              continue;
+            }
+          }
+        }
+      }
+
       const newsData = {
-        id: article.id,
+        id: targetId,
         title: article.title,
         description: article.description,
         content: article.content || null,
-        imageUrl: article.imageUrl,
+        imageUrl: finalImageUrl,
         category: article.category,
         source: article.source,
         publishedAt: new Date(article.publishedAt),
-        url: article.url,
+        url: cleanUrl || article.url,
         author: article.author || null,
         isManual: false,
-        isDraft: false,
+        isDraft: finalIsDraft,
         tags: article.tags ?? [],
       };
 
@@ -264,12 +437,21 @@ export class MemStorage implements IStorage {
               publishedAt: newsData.publishedAt,
               url: newsData.url,
               author: newsData.author,
+              isDraft: newsData.isDraft,
               tags: newsData.tags,
             },
           });
+        existingById.set(targetId, { imageUrl: finalImageUrl || null, isManual: false });
+        if (titleKey) byTitle.set(titleKey, targetId);
+        if (cleanUrl) byUrl.set(cleanUrl, targetId);
+        if (finalImageUrl) {
+          allUsedUrls.add(finalImageUrl);
+          const ik = normalizeImageKey(finalImageUrl);
+          if (ik) usedImageOwner.set(ik, targetId);
+        }
         savedCount++;
       } catch (error) {
-        console.error(`Error saving news article ${article.id}:`, error);
+        console.error(`Error saving news article ${targetId}:`, error);
       }
     }
 
@@ -277,37 +459,59 @@ export class MemStorage implements IStorage {
   }
 
   async getNews(category?: NewsCategory, limit?: number, offset?: number): Promise<NewsArticle[]> {
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    const query = db.select().from(newsArticlesTable)
+      .where(recentNewsFilter(category))
+      .orderBy(...recentNewsOrder(category));
 
-    const allNews = await db.select().from(newsArticlesTable)
+    const rows = limit !== undefined
+      ? await query.limit(limit).offset(offset ?? 0)
+      : await query;
+
+    return deduplicateByTitle(rows.map((article: any) => mapArticle(article)));
+  }
+
+  async getNewsPage({ category, limit, offset, sort = "recentes" }: {
+    category?: NewsCategory;
+    limit: number;
+    offset: number;
+    sort?: "recentes" | "popular";
+  }): Promise<{ news: NewsArticle[]; total: number }> {
+    const where = recentNewsFilter(category);
+    const order = recentNewsOrder(category);
+
+    const [rows, [{ total }]] = await Promise.all([
+      db.select().from(newsArticlesTable)
+        .where(where)
+        .orderBy(...(sort === "popular" ? [desc(newsArticlesTable.views), ...order] : order))
+        .limit(limit)
+        .offset(offset),
+      db.select({ total: sql<number>`count(*)::int` }).from(newsArticlesTable).where(where),
+    ]);
+
+    return { news: deduplicateByTitle(rows.map((article: any) => mapArticle(article))), total };
+  }
+
+  // Published originals with a full body, without the 7-day window (sitemaps and RSS)
+  async getOriginalArticles(limit: number, since?: Date): Promise<NewsArticle[]> {
+    const rows = await db.select().from(newsArticlesTable)
       .where(
         and(
           eq(newsArticlesTable.isDraft, false),
-          gte(newsArticlesTable.publishedAt, sevenDaysAgo)
+          eq(newsArticlesTable.isManual, true),
+          sql`length(trim(${newsArticlesTable.content})) >= 300`,
+          since ? gte(newsArticlesTable.publishedAt, since) : undefined
         )
       )
-      .orderBy(desc(newsArticlesTable.publishedAt));
+      .orderBy(desc(newsArticlesTable.publishedAt))
+      .limit(limit);
 
-    const filtered = category
-      ? allNews.filter((a: any) => a.category === category)
-      : allNews.sort((a: any, b: any) => {
-          if (a.imageUrl && !b.imageUrl) return -1;
-          if (!a.imageUrl && b.imageUrl) return 1;
-          return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
-        });
-
-    const paginated = (limit !== undefined)
-      ? filtered.slice(offset ?? 0, (offset ?? 0) + limit)
-      : filtered;
-
-    return paginated.map((article: any) => mapArticle(article));
+    return rows.map((article: any) => mapArticle(article));
   }
 
   async incrementViews(id: string): Promise<void> {
     await db.update(newsArticlesTable)
       .set({ views: sql`${newsArticlesTable.views} + 1` })
-      .where(eq(newsArticlesTable.id, id));
+      .where(or(eq(newsArticlesTable.id, id), eq(newsArticlesTable.slug, id)));
   }
 
   async getMostRead(limit: number = 5): Promise<NewsArticle[]> {
@@ -328,7 +532,7 @@ export class MemStorage implements IStorage {
   }
 
   async getNewsById(id: string, includeDrafts: boolean = false): Promise<NewsArticle | undefined> {
-    let query = db.select().from(newsArticlesTable).where(eq(newsArticlesTable.id, id));
+    let query = db.select().from(newsArticlesTable).where(or(eq(newsArticlesTable.id, id), eq(newsArticlesTable.slug, id)));
 
     const result = await query;
     if (result.length === 0) return undefined;
@@ -344,31 +548,41 @@ export class MemStorage implements IStorage {
 
   async createNewsArticle(articleData: any): Promise<NewsArticle> {
     const id = randomUUID();
+    const baseSlug = slugifyTitle(articleData.slug || articleData.title);
+    const existingSlug = await db.select({ id: newsArticlesTable.id })
+      .from(newsArticlesTable)
+      .where(eq(newsArticlesTable.slug, baseSlug))
+      .limit(1);
+    const slug = existingSlug.length > 0 ? `${baseSlug}-${id.slice(0, 6)}` : baseSlug;
+
     const newsData = {
       id,
       title: articleData.title,
+      slug,
       description: articleData.description,
       content: articleData.content || null,
       imageUrl: articleData.imageUrl || null,
       category: articleData.category,
-      source: articleData.source || 'Rio Notícias',
+      source: articleData.source || 'Diário do Carioca',
       publishedAt: articleData.publishedAt ? new Date(articleData.publishedAt) : new Date(),
       url: articleData.url || '',
       author: articleData.author || null,
       isManual: true,
       isDraft: articleData.isDraft || false,
+      tags: Array.isArray(articleData.tags) ? articleData.tags : [],
     };
 
     await db.insert(newsArticlesTable).values(newsData);
 
     if (!newsData.isDraft) {
       // Notifica o Google em background (fire and forget)
-      seoService.notifyGoogle(`https://rionews.com.br/noticia/${encodeURIComponent(newsData.id)}`, "URL_UPDATED").catch(console.error);
+      seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(newsData.slug || newsData.id)}`, "URL_UPDATED").catch(console.error);
     }
 
     return {
       id: newsData.id,
       title: newsData.title,
+      slug: newsData.slug,
       description: newsData.description,
       content: newsData.content || undefined,
       imageUrl: newsData.imageUrl || undefined,
@@ -377,6 +591,9 @@ export class MemStorage implements IStorage {
       publishedAt: newsData.publishedAt.toISOString(),
       url: newsData.url,
       author: newsData.author || undefined,
+      tags: newsData.tags,
+      isManual: true,
+      isDraft: newsData.isDraft,
     };
   }
 
@@ -387,6 +604,7 @@ export class MemStorage implements IStorage {
     const mappedNews = allNews.map((article: any) => ({
       id: article.id,
       title: article.title,
+      slug: article.slug || undefined,
       description: article.description,
       content: article.content || undefined,
       imageUrl: article.imageUrl || undefined,
@@ -396,6 +614,7 @@ export class MemStorage implements IStorage {
       url: article.url,
       author: article.author || undefined,
       views: article.views ?? 0,
+      tags: Array.isArray(article.tags) ? article.tags : [],
       isDraft: article.isDraft,
       isManual: article.isManual,
     }));
@@ -426,6 +645,15 @@ export class MemStorage implements IStorage {
     if (articleData.author !== undefined) updateData.author = articleData.author || null;
     if (articleData.isDraft !== undefined) updateData.isDraft = articleData.isDraft;
     if (articleData.publishedAt !== undefined) updateData.publishedAt = new Date(articleData.publishedAt);
+    if (articleData.tags !== undefined) updateData.tags = Array.isArray(articleData.tags) ? articleData.tags : [];
+    if (articleData.slug !== undefined && String(articleData.slug).trim()) {
+      const cleanSlug = slugifyTitle(String(articleData.slug));
+      const conflict = await db.select({ id: newsArticlesTable.id })
+        .from(newsArticlesTable)
+        .where(and(eq(newsArticlesTable.slug, cleanSlug), sql`${newsArticlesTable.id} <> ${id}`))
+        .limit(1);
+      updateData.slug = conflict.length > 0 ? `${cleanSlug}-${id.slice(0, 6)}` : cleanSlug;
+    }
 
     if (Object.keys(updateData).length === 0) {
       return this.getNewsById(id, true) as Promise<NewsArticle>;
@@ -441,9 +669,9 @@ export class MemStorage implements IStorage {
     }
 
     if (!updated.isDraft) {
-      seoService.notifyGoogle(`https://rionews.com.br/noticia/${encodeURIComponent(id)}`, "URL_UPDATED").catch(console.error);
+      seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(updated.slug || updated.id)}`, "URL_UPDATED").catch(console.error);
     } else if (current.isDraft === false && updated.isDraft === true) {
-      seoService.notifyGoogle(`https://rionews.com.br/noticia/${encodeURIComponent(id)}`, "URL_DELETED").catch(console.error);
+      seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(updated.slug || updated.id)}`, "URL_DELETED").catch(console.error);
     }
 
     return updated;
@@ -454,7 +682,7 @@ export class MemStorage implements IStorage {
     const result = await db.delete(newsArticlesTable).where(eq(newsArticlesTable.id, id));
     
     if (article && !article.isDraft) {
-      seoService.notifyGoogle(`https://rionews.com.br/noticia/${encodeURIComponent(id)}`, "URL_DELETED").catch(console.error);
+      seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(article.slug || id)}`, "URL_DELETED").catch(console.error);
     }
     
     return true;
@@ -486,6 +714,16 @@ export class MemStorage implements IStorage {
     await db.insert(newsletterSubscribers)
       .values({ email })
       .onConflictDoNothing();
+  }
+
+  async getNewsletterSubscriberCount(): Promise<number> {
+    const rows = await db.select({ count: sql<number>`count(*)::int` }).from(newsletterSubscribers);
+    return rows[0]?.count ?? 0;
+  }
+
+  async getEventsCount(): Promise<number> {
+    const rows = await db.select({ count: sql<number>`count(*)::int` }).from(eventsTable);
+    return rows[0]?.count ?? 0;
   }
 }
 

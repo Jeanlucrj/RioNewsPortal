@@ -69,5 +69,5 @@ export function extractTags(title: string, description: string): string[] {
     }
   }
 
-  return [...found].slice(0, 6); // max 6 tags per article
+  return Array.from(found).slice(0, 6); // max 6 tags per article
 }

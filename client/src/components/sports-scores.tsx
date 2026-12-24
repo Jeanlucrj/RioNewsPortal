@@ -10,7 +10,7 @@ const RIO_TEAMS = new Set([
 ]);
 
 function isRioTeam(name: string) {
-  return [...RIO_TEAMS].some(t => name.includes(t));
+  return Array.from(RIO_TEAMS).some(t => name.includes(t));
 }
 
 function TeamName({ name }: { name: string }) {

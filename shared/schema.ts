@@ -43,6 +43,7 @@ export type LoginUser = z.infer<typeof loginUserSchema>;
 export const newsArticles = pgTable("news_articles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   title: text("title").notNull(),
+  slug: text("slug").unique(),
   description: text("description").notNull(),
   content: text("content"),
   imageUrl: text("image_url"),
@@ -65,6 +66,7 @@ export const insertNewsArticleSchema = createInsertSchema(newsArticles).omit({
 
 export const createNewsArticleSchema = z.object({
   title: z.string().min(1, "Title is required"),
+  slug: z.string().optional(),
   description: z.string().min(1, "Description is required"),
   content: z.string().optional(),
   imageUrl: z.string().url("Invalid image URL").optional().or(z.literal('')),
@@ -74,6 +76,7 @@ export const createNewsArticleSchema = z.object({
   url: z.string().optional(),
   publishedAt: z.string().optional(),
   isDraft: z.boolean().optional(),
+  tags: z.array(z.string()).optional(),
 });
 
 export const updateNewsArticleSchema = createNewsArticleSchema.partial();
@@ -146,6 +149,7 @@ export type NewsCategory = 'cultura' | 'esportes' | 'shows' | 'gastronomia' | 'i
 export interface NewsArticle {
   id: string;
   title: string;
+  slug?: string;
   description: string;
   content?: string;
   imageUrl?: string;
@@ -204,6 +208,17 @@ export const newsArticleSchema = z.object({
   url: z.string(),
   author: z.string().optional(),
 });
+
+export function slugifyTitle(title: string): string {
+  const base = title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 90);
+  return base || "noticia";
+}
 
 export const eventSchema = z.object({
   id: z.string(),

@@ -127,7 +127,7 @@ export class SportsService {
 
       for (const { espnId } of Object.values(RIO_TEAMS)) {
         try {
-          const res = await axios.get(`${ESPN_BASE}/teams/${espnId}/schedule`, { timeout: 8000 });
+          const res = await axios.get(`${ESPN_BASE}/teams/${espnId}/schedule?fixture=true`, { timeout: 8000 });
           const events: any[] = res.data?.events ?? [];
 
           const upcoming = events

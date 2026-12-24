@@ -45,10 +45,11 @@ export default function Home() {
   const total = newsPage?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
-  // Hero pool: articles from our newsroom first, then RSS — only on page 1
+  // Hero pool: front-page leads first, then other originals, then RSS — only on page 1
   const heroPool = page === 1
     ? [
-        ...news.filter(a => a.source === "Diário do Carioca" || a.isManual),
+        ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
+        ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
         ...news.filter(a => a.source !== "Diário do Carioca" && !a.isManual),
       ].slice(0, 5)
     : [];
@@ -101,7 +102,7 @@ export default function Home() {
                         {featuredNews.description}
                       </p>
                       <Link
-                        href={`/noticia/${encodeURIComponent(featuredNews.id)}`}
+                        href={`/noticia/${encodeURIComponent(featuredNews.slug || featuredNews.id)}`}
                         className="inline-flex items-center px-4 py-2 sm:px-5 sm:py-2.5 md:px-6 md:py-3 bg-primary text-primary-foreground rounded-md text-sm sm:text-base font-semibold hover:bg-primary/90 transition-colors"
                       >
                         Ler Notícia
@@ -181,7 +182,7 @@ export default function Home() {
                         {mostRead.map((article, idx) => (
                           <Link
                             key={article.id}
-                            href={`/noticia/${encodeURIComponent(article.id)}`}
+                            href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}
                             className="flex gap-3 group"
                           >
                             <span className="text-3xl font-bold text-muted-foreground/30 leading-none w-8 shrink-0 mt-1">

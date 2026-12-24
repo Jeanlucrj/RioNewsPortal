@@ -8,11 +8,16 @@ if (!connectionString) {
   console.warn("⚠️ DATABASE_URL is not set. Database features will be unavailable.");
 }
 
+const isLocalDb = !connectionString || /@(localhost|127\.0\.0\.1|::1)(:|\/)/i.test(connectionString);
+const forceSsl = connectionString ? /[?&]sslmode=(require|verify-ca|verify-full)\b/i.test(connectionString) : false;
+const isPooled = connectionString ? /-pooler\.|pgbouncer=true/i.test(connectionString) : false;
+
 const client = postgres(connectionString || "postgresql://stub:stub@localhost:5432/stub", {
   max: 3,
-  ssl: 'require',
+  ssl: isLocalDb && !forceSsl ? false : "require",
+  prepare: !isPooled,
   onnotice: () => { },
-  connect_timeout: 5,
+  connect_timeout: 15,
   idle_timeout: 10,
   max_lifetime: 60,
 });

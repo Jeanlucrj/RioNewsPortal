@@ -4,16 +4,17 @@
  * Usage: npx tsx server/scripts/create-admin.ts
  */
 
-import { db } from "db";
-import { users } from "@shared/schema";
+import "dotenv/config";
+import { db } from "../../db/index.js";
+import { users } from "../../shared/schema.js";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 
 async function createAdmin() {
   const username = process.env.ADMIN_USERNAME || "admin";
-  const email = process.env.ADMIN_EMAIL || "admin@rionoticias.com";
+  const email = process.env.ADMIN_EMAIL || "admin@odiariocarioca.com.br";
   const password = process.env.ADMIN_PASSWORD || "admin123";
-  const name = process.env.ADMIN_NAME || "Administrator";
+  const name = process.env.ADMIN_NAME || "Redação Diário do Carioca";
 
   try {
     // Check if admin already exists

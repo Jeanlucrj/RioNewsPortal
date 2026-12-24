@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { sanitizeHtml } from "@/lib/sanitize";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -13,21 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -35,803 +21,1284 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Plus, Edit, Trash2, Eye, EyeOff, LogOut, Sparkles, Loader2, ChevronDown, ChevronUp } from "lucide-react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { BrandLogo } from "@/components/brand-logo";
+import {
+  ArticleEditorDialog,
+  type AdminArticleItem,
+  type ArticleFormValues,
+} from "@/components/admin/article-editor-dialog";
+import {
+  Plus,
+  Edit,
+  Trash2,
+  Eye,
+  EyeOff,
+  LogOut,
+  Sparkles,
+  Loader2,
+  ExternalLink,
+  RefreshCw,
+  Search,
+  CheckCircle2,
+  AlertCircle,
+  Send,
+  Newspaper,
+  Radar,
+  BarChart3,
+  Activity,
+  FileEdit,
+  Users,
+  Check,
+  Database,
+  Trash,
+} from "lucide-react";
 import { useLocation } from "wouter";
-
-const articleSchema = z.object({
-  title: z.string().min(1, "Título é obrigatório"),
-  description: z.string().min(1, "Descrição é obrigatória"),
-  content: z.string().optional(),
-  imageUrl: z.string().url("URL inválida").optional().or(z.literal("")),
-  category: z.enum(["cultura", "esportes", "shows", "vida-noturna", "geral"]),
-  author: z.string().optional(),
-  source: z.string().optional(),
-  url: z.string().optional(),
-  isDraft: z.boolean().optional(),
-});
-
-type ArticleFormData = z.infer<typeof articleSchema>;
-
-interface NewsArticle {
-  id: string;
-  title: string;
-  description: string;
-  content?: string;
-  imageUrl?: string;
-  category: string;
-  source: string;
-  publishedAt: string;
-  url?: string;
-  author?: string;
-  isDraft?: boolean;
-  isManual?: boolean;
-  views?: number;
-}
 
 interface GeneratedArticle {
   title: string;
+  titleOptions: string[];
   description: string;
   content: string;
   category: string;
   tags: string[];
   sources: string[];
+  sourceUrls: string[];
   imageUrl?: string;
+  qualityScore: number;
+  reviewNotes: string[];
+  wordCount: number;
+  providerUsed: "anthropic" | "gemini" | "groq";
+}
+
+interface AdminStats {
+  originalsPublished: number;
+  draftsCount: number;
+  discoverReadyCount: number;
+  rssCount: number;
+  eventsCount: number;
+  subscribersCount: number;
+  totalViews: number;
+  byCategory: Array<{ category: string; originals: number; rss: number; views: number }>;
+  aiProviders: {
+    anthropic: boolean;
+    gemini: boolean;
+    groq: boolean;
+    defaultProvider: "anthropic" | "gemini" | "groq" | null;
+  };
+  dailyPlan?: {
+    quota: number;
+    publishedToday: number;
+    remaining: number;
+    todayArticles: Array<{
+      id: string;
+      title: string;
+      slug: string | null;
+      category: string;
+      publishedAt: string;
+      isFrontPage: boolean;
+    }>;
+    mostReadRanking: Array<{
+      category: string;
+      views: number;
+      originalsCount: number;
+      lastOriginalAt: string | null;
+      publishedToday: boolean;
+    }>;
+    nextSlot: {
+      slotNumber: number;
+      role: string;
+      roleLabel: string;
+      category: string;
+      focus?: string;
+    } | null;
+  };
+}
+
+const CATEGORIES = [
+  { value: "cidade", label: "Cidade" },
+  { value: "geral", label: "Geral" },
+  { value: "esportes", label: "Esportes" },
+  { value: "cultura", label: "Cultura" },
+  { value: "shows", label: "Shows" },
+  { value: "gastronomia", label: "Gastronomia" },
+  { value: "internacional", label: "Internacional" },
+  { value: "vida-noturna", label: "Vida Noturna" },
+];
+
+const CATEGORY_COLORS: Record<string, string> = {
+  cidade: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30",
+  geral: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
+  esportes: "bg-green-500/15 text-green-700 dark:text-green-300 border-green-500/30",
+  cultura: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30",
+  shows: "bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-500/30",
+  gastronomia: "bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30",
+  internacional: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30",
+  "vida-noturna": "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
+};
+
+function isDiscoverOk(a: AdminArticleItem): boolean {
+  return Boolean(a.isManual && !a.isDraft && a.content && a.content.trim().length >= 300);
 }
 
 export default function Admin() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingArticle, setEditingArticle] = useState<NewsArticle | null>(null);
+  const [activeTab, setActiveTab] = useState("redacao");
 
-  // AI generation state
-  const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
-  const [aiCategory, setAiCategory] = useState("geral");
+  // Editor dialog state
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingArticle, setEditingArticle] = useState<AdminArticleItem | null>(null);
+  const [editorInitialValues, setEditorInitialValues] = useState<Partial<ArticleFormValues> | null>(null);
+
+  // Redação filters
+  const [redacaoSearch, setRedacaoSearch] = useState("");
+  const [redacaoStatus, setRedacaoStatus] = useState("todos");
+  const [redacaoCat, setRedacaoCat] = useState("todas");
+
+  // Radar filters & selection
+  const [radarSearch, setRadarSearch] = useState("");
+  const [radarCat, setRadarCat] = useState("todas");
+  const [radarSource, setRadarSource] = useState("todas");
+  const [selectedRssIds, setSelectedRssIds] = useState<string[]>([]);
+
+  // AI Studio state
+  const [aiCategory, setAiCategory] = useState("cidade");
   const [aiTone, setAiTone] = useState("jornalistico");
+  const [aiProvider, setAiProvider] = useState<"auto" | "anthropic" | "gemini" | "groq">("auto");
   const [aiFocus, setAiFocus] = useState("");
   const [generatedArticle, setGeneratedArticle] = useState<GeneratedArticle | null>(null);
+  const [selectedTitle, setSelectedTitle] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
 
-  const { data: user } = useQuery<any>({
-    queryKey: ["/api/auth/me"],
-  });
-
-  const { data: articles = [], isLoading } = useQuery<NewsArticle[]>({
+  const { data: user } = useQuery<any>({ queryKey: ["/api/auth/me"] });
+  const { data: articles = [], isLoading } = useQuery<AdminArticleItem[]>({
     queryKey: ["/api/admin/news"],
   });
-
-  const form = useForm<ArticleFormData>({
-    resolver: zodResolver(articleSchema),
-    defaultValues: {
-      title: "",
-      description: "",
-      content: "",
-      imageUrl: "",
-      category: "geral",
-      author: user?.name || "",
-      source: "Diário do Carioca",
-      url: "",
-      isDraft: false,
-    },
+  const { data: stats } = useQuery<AdminStats>({
+    queryKey: ["/api/admin/stats"],
+  });
+  const { data: health, refetch: refetchHealth, isFetching: healthLoading } = useQuery<any>({
+    queryKey: ["/api/health"],
+    enabled: activeTab === "saude",
+  });
+  const { data: debugInfo, refetch: refetchDebug } = useQuery<any>({
+    queryKey: ["/api/debug"],
+    enabled: activeTab === "saude",
   });
 
+  const aiAvailable = Boolean(stats?.aiProviders?.defaultProvider);
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/news"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/news"] });
+  };
+
+  // Filtered lists
+  const originals = useMemo(() => {
+    return articles
+      .filter((a) => a.isManual)
+      .filter((a) => {
+        if (redacaoStatus === "publicados" && a.isDraft) return false;
+        if (redacaoStatus === "rascunhos" && !a.isDraft) return false;
+        if (redacaoCat !== "todas" && a.category !== redacaoCat) return false;
+        if (redacaoSearch.trim()) {
+          const q = redacaoSearch.toLowerCase();
+          return a.title.toLowerCase().includes(q) || (a.slug || "").toLowerCase().includes(q);
+        }
+        return true;
+      });
+  }, [articles, redacaoSearch, redacaoStatus, redacaoCat]);
+
+  const rssList = useMemo(() => {
+    return articles
+      .filter((a) => !a.isManual)
+      .filter((a) => {
+        if (radarCat !== "todas" && a.category !== radarCat) return false;
+        if (radarSource !== "todas" && a.source !== radarSource) return false;
+        if (radarSearch.trim()) {
+          const q = radarSearch.toLowerCase();
+          return a.title.toLowerCase().includes(q) || a.source.toLowerCase().includes(q);
+        }
+        return true;
+      });
+  }, [articles, radarSearch, radarCat, radarSource]);
+
+  const rssSources = useMemo(() => {
+    const set = new Set<string>();
+    articles.filter((a) => !a.isManual).forEach((a) => set.add(a.source));
+    return Array.from(set).sort();
+  }, [articles]);
+
+  const topArticles = useMemo(
+    () => [...articles].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10),
+    [articles]
+  );
+
+  // Mutations
   const createMutation = useMutation({
-    mutationFn: (data: ArticleFormData) =>
-      apiRequest("POST", "/api/admin/news", data),
+    mutationFn: (data: any) => apiRequest("POST", "/api/admin/news", data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/news"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/news"] });
-      toast({
-        title: "Sucesso!",
-        description: "Artigo criado com sucesso",
-      });
-      setIsDialogOpen(false);
-      form.reset();
+      invalidateAll();
+      toast({ title: "Matéria salva!", description: "Registro criado com sucesso." });
+      setEditorOpen(false);
+      setEditorInitialValues(null);
     },
-    onError: () => {
-      toast({
-        title: "Erro",
-        description: "Falha ao criar artigo",
-        variant: "destructive",
-      });
+    onError: (err: any) => {
+      toast({ title: "Erro ao salvar", description: err.message, variant: "destructive" });
     },
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<ArticleFormData> }) =>
-      apiRequest("PUT", `/api/admin/news/${id}`, data),
+    mutationFn: ({ id, data }: { id: string; data: any }) =>
+      apiRequest("PUT", `/api/admin/news/${encodeURIComponent(id)}`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/news"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/news"] });
-      toast({
-        title: "Sucesso!",
-        description: "Artigo atualizado com sucesso",
-      });
-      setIsDialogOpen(false);
+      invalidateAll();
+      toast({ title: "Atualizado!", description: "Alterações salvas com sucesso." });
+      setEditorOpen(false);
       setEditingArticle(null);
-      form.reset();
     },
-    onError: () => {
-      toast({
-        title: "Erro",
-        description: "Falha ao atualizar artigo",
-        variant: "destructive",
-      });
+    onError: (err: any) => {
+      toast({ title: "Erro ao atualizar", description: err.message, variant: "destructive" });
     },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiRequest("DELETE", `/api/admin/news/${id}`),
+    mutationFn: (id: string) => apiRequest("DELETE", `/api/admin/news/${encodeURIComponent(id)}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/news"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/news"] });
-      toast({
-        title: "Sucesso!",
-        description: "Artigo deletado com sucesso",
-      });
+      invalidateAll();
+      toast({ title: "Removida", description: "Matéria excluída com sucesso." });
     },
     onError: () => {
+      toast({ title: "Erro", description: "Falha ao excluir matéria.", variant: "destructive" });
+    },
+  });
+
+  const reindexMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", "/api/admin/seo/reindex", { id });
+      return res.json();
+    },
+    onSuccess: (data) => {
       toast({
-        title: "Erro",
-        description: "Falha ao deletar artigo",
-        variant: "destructive",
+        title: data.sent ? "Google notificado!" : "Indexing API desabilitada",
+        description: data.sent
+          ? data.url
+          : "Configure GOOGLE_SERVICE_ACCOUNT_JSON em produção para notificar automaticamente.",
       });
+    },
+    onError: (err: any) => {
+      toast({ title: "Erro ao reindexar", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const syncRssMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/news/sync-rss");
+      return res.json();
+    },
+    onSuccess: (data) => {
+      invalidateAll();
+      toast({ title: "RSS sincronizado", description: `${data.saved} artigos atualizados no radar.` });
+    },
+    onError: (err: any) => {
+      toast({ title: "Erro no RSS", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const syncEventsMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/events/sync");
+      return res.json();
+    },
+    onSuccess: () => {
+      invalidateAll();
+      toast({ title: "Eventos sincronizados", description: "Agenda atualizada no banco local." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Erro nos eventos", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const clearCacheMutation = useMutation({
+    mutationFn: async () => apiRequest("POST", "/api/cache/clear"),
+    onSuccess: () => {
+      toast({ title: "Cache limpo", description: "As próximas requisições buscarão dados frescos." });
+    },
+  });
+
+  const runDailySlotMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/admin/ai/run-daily-slot");
+      return res.json();
+    },
+    onSuccess: (data) => {
+      invalidateAll();
+      toast({
+        title: `Publicado [${data.slot?.slotNumber}/5]`,
+        description: data.article?.title || "Matéria publicada com sucesso.",
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: "Aviso da Pauta Diária", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const saveAIMutation = useMutation({
+    mutationFn: async (asDraft: boolean) => {
+      if (!generatedArticle) throw new Error("Nenhuma matéria gerada");
+      const res = await apiRequest("POST", "/api/admin/ai/save", {
+        title: selectedTitle || generatedArticle.title,
+        description: generatedArticle.description,
+        content: generatedArticle.content,
+        category: generatedArticle.category,
+        tags: generatedArticle.tags,
+        imageUrl: generatedArticle.imageUrl,
+        isDraft: asDraft,
+      });
+      return res.json();
+    },
+    onSuccess: (_, asDraft) => {
+      invalidateAll();
+      toast({
+        title: asDraft ? "Salvo como rascunho" : "Matéria publicada!",
+        description: asDraft ? "Você pode revisar na aba Redação." : "Já disponível no portal e sitemaps.",
+      });
+      setGeneratedArticle(null);
+      setSelectedRssIds([]);
+      setActiveTab("redacao");
+    },
+    onError: (err: any) => {
+      toast({ title: "Erro ao salvar", description: err.message, variant: "destructive" });
     },
   });
 
   const logoutMutation = useMutation({
     mutationFn: () => apiRequest("POST", "/api/auth/logout"),
     onSuccess: () => {
+      queryClient.setQueryData(["/api/auth/me"], null);
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       setLocation("/login");
     },
   });
 
-  const handleGenerateAI = async () => {
+  // Handlers
+  const handleSaveEditor = (payload: any) => {
+    if (editingArticle) {
+      updateMutation.mutate({ id: editingArticle.id, data: payload });
+    } else {
+      createMutation.mutate(payload);
+    }
+  };
+
+  const openNewEditor = () => {
+    setEditingArticle(null);
+    setEditorInitialValues(null);
+    setEditorOpen(true);
+  };
+
+  const openEditArticle = (article: AdminArticleItem) => {
+    setEditingArticle(article);
+    setEditorInitialValues(null);
+    setEditorOpen(true);
+  };
+
+  const openGeneratedInEditor = () => {
+    if (!generatedArticle) return;
+    setEditingArticle(null);
+    setEditorInitialValues({
+      title: selectedTitle || generatedArticle.title,
+      description: generatedArticle.description,
+      content: generatedArticle.content,
+      imageUrl: generatedArticle.imageUrl || "",
+      category: generatedArticle.category as ArticleFormValues["category"],
+      author: user?.name || "Redação Diário do Carioca",
+      source: "Diário do Carioca",
+      tagsText: generatedArticle.tags.join(", "),
+      isDraft: true,
+    });
+    setEditorOpen(true);
+  };
+
+  const handleGenerateAI = async (overrideIds?: string[], overrideCategory?: string) => {
+    const ids = overrideIds ?? selectedRssIds;
+    const cat = overrideCategory ?? aiCategory;
+    if (overrideCategory) setAiCategory(overrideCategory);
+    setActiveTab("estudio");
     setIsGenerating(true);
     setGeneratedArticle(null);
     try {
       const res = await apiRequest("POST", "/api/admin/ai/generate", {
-        category: aiCategory,
+        category: cat,
         tone: aiTone,
+        provider: aiProvider,
         focus: aiFocus || undefined,
+        articleIds: ids.length > 0 ? ids : undefined,
       });
-      const data = await res.json();
+      const data = (await res.json()) as GeneratedArticle;
       setGeneratedArticle(data);
+      setSelectedTitle(data.title);
     } catch (err: any) {
-      toast({ title: "Erro na IA", description: err.message, variant: "destructive" });
+      toast({ title: "Erro na geração IA", description: err.message, variant: "destructive" });
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const saveAIMutation = useMutation({
-    mutationFn: async (asDraft: boolean) => {
-      const res = await apiRequest("POST", "/api/admin/ai/save", {
-        ...generatedArticle,
-        imageUrl: generatedArticle?.imageUrl,
-        isDraft: asDraft,
-      });
-      return res.json();
-    },
-    onSuccess: (_, asDraft) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/news"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/news"] });
-      toast({
-        title: "Artigo salvo!",
-        description: asDraft ? "Salvo como rascunho" : "Publicado com sucesso",
-      });
-      setGeneratedArticle(null);
-      setIsAIPanelOpen(false);
-    },
-    onError: () => {
-      toast({ title: "Erro", description: "Falha ao salvar artigo", variant: "destructive" });
-    },
-  });
-
-  const handleSubmit = (data: ArticleFormData) => {
-    if (editingArticle) {
-      updateMutation.mutate({ id: editingArticle.id, data });
-    } else {
-      createMutation.mutate(data);
-    }
-  };
-
-  const handleEdit = (article: NewsArticle) => {
-    setEditingArticle(article);
-    const isDraft = article.isDraft || false;
-    form.reset({
-      title: article.title,
-      description: article.description,
-      content: article.content || "",
-      imageUrl: article.imageUrl || "",
-      category: article.category as any,
-      author: article.author || "",
-      source: article.source,
-      url: article.url || "",
-      isDraft: isDraft,
-    });
-    setIsDialogOpen(true);
+  const toggleRssSelection = (id: string) => {
+    setSelectedRssIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 5 ? [...prev, id] : prev
+    );
   };
 
   const handleDelete = (id: string) => {
-    if (confirm("Tem certeza que deseja deletar este artigo?")) {
+    if (confirm("Tem certeza que deseja excluir esta matéria?")) {
       deleteMutation.mutate(id);
     }
   };
 
-  const toggleDraft = (article: NewsArticle, isDraft: boolean) => {
-    updateMutation.mutate({
-      id: article.id,
-      data: { isDraft },
-    });
-  };
-
-  const handleNewArticle = () => {
-    setEditingArticle(null);
-    form.reset({
-      title: "",
-      description: "",
-      content: "",
-      imageUrl: "",
-      category: "geral",
-      author: user?.name || "",
-      source: "Diário do Carioca",
-      url: "",
-      isDraft: false,
-    });
-    setIsDialogOpen(true);
-  };
-
-  const getCategoryBadgeColor = (category: string) => {
-    const colors: Record<string, string> = {
-      cultura: "bg-purple-500/20 text-purple-700 dark:text-purple-300",
-      esportes: "bg-green-500/20 text-green-700 dark:text-green-300",
-      shows: "bg-pink-500/20 text-pink-700 dark:text-pink-300",
-      "vida-noturna": "bg-blue-500/20 text-blue-700 dark:text-blue-300",
-      geral: "bg-gray-500/20 text-gray-700 dark:text-gray-300",
-    };
-    return colors[category] || colors.geral;
-  };
-
-  const topArticles = [...articles]
-    .sort((a, b) => (b.views || 0) - (a.views || 0))
-    .slice(0, 10)
-    .map(article => ({
-      title: article.title.length > 30 ? article.title.substring(0, 30) + "..." : article.title,
-      fullTitle: article.title,
-      views: article.views || 0,
-      category: article.category,
-    }));
-
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-16 items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold" data-testid="text-admin-title">
-              Painel Administrativo
+      {/* Header */}
+      <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur">
+        <div className="container mx-auto flex h-16 items-center justify-between gap-4 px-4">
+          <div className="min-w-0 flex items-center gap-3">
+            <h1 className="sr-only" data-testid="text-admin-title">
+              Redação — Diário do Carioca
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Bem-vindo, {user?.name}
+            <BrandLogo size="sm" showSubline={false} />
+            <Badge variant="outline" className="hidden sm:inline-flex border-red-600/40 text-red-600 dark:text-red-400 text-[10px] uppercase tracking-wider font-bold">
+              Redação
+            </Badge>
+            <p className="hidden md:block text-xs text-muted-foreground truncate border-l pl-3">
+              {user?.name || "Editor"} · Painel Editorial & Discover
             </p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 shrink-0">
+            <Button variant="outline" size="sm" asChild>
+              <a href="/" target="_blank" rel="noopener noreferrer">
+                <ExternalLink className="w-4 h-4 sm:mr-2" />
+                <span className="hidden sm:inline">Ver Portal</span>
+              </a>
+            </Button>
             <ThemeToggle />
-            <Button
-              variant="outline"
-              onClick={() => logoutMutation.mutate()}
-              data-testid="button-logout"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
-              Sair
+            <Button variant="outline" size="sm" onClick={() => logoutMutation.mutate()} data-testid="button-logout">
+              <LogOut className="w-4 h-4 sm:mr-2" />
+              <span className="hidden sm:inline">Sair</span>
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="container py-8">
-        <Tabs defaultValue="conteudo" className="w-full">
-          <TabsList className="mb-6">
-            <TabsTrigger value="conteudo">Gerenciar Conteúdo</TabsTrigger>
-            <TabsTrigger value="metricas">Métricas e Análises</TabsTrigger>
-          </TabsList>
-          
-          <TabsContent value="conteudo" className="space-y-6">
-            {/* AI Generation Panel */}
-            <Card className="mb-6 border-purple-200 dark:border-purple-800">
-          <div
-            className="flex items-center justify-between p-4 cursor-pointer select-none"
-            onClick={() => setIsAIPanelOpen((v) => !v)}
-          >
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-purple-500" />
-              <h2 className="text-lg font-semibold">Gerar Artigo com IA</h2>
-              <span className="text-xs bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300 px-2 py-0.5 rounded-full font-medium">
-                Gemini 2.5 Flash
+      <main className="container mx-auto px-4 py-6 space-y-6">
+        {/* Top KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+          <Card className="p-4">
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Newspaper className="h-3.5 w-3.5 text-green-600" /> Originais Publicadas
+            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.originalsPublished ?? 0}</p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <FileEdit className="h-3.5 w-3.5 text-amber-500" /> Rascunhos
+            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.draftsCount ?? 0}</p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 text-blue-500" /> Prontas p/ Discover
+            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.discoverReadyCount ?? 0}</p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Radar className="h-3.5 w-3.5 text-purple-500" /> Radar RSS
+            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.rssCount ?? 0}</p>
+          </Card>
+          <Card className="p-4 col-span-2 lg:col-span-1">
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <Eye className="h-3.5 w-3.5 text-primary" /> Leituras Totais
+            </p>
+            <div className="flex items-baseline justify-between mt-1">
+              <p className="text-2xl font-bold tabular-nums">{(stats?.totalViews ?? 0).toLocaleString("pt-BR")}</p>
+              <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                <Users className="h-3 w-3" /> {stats?.subscribersCount ?? 0}
               </span>
             </div>
-            {isAIPanelOpen ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-          </div>
-
-          {isAIPanelOpen && (
-            <div className="px-4 pb-4 space-y-4 border-t pt-4">
-              <p className="text-sm text-muted-foreground">
-                A IA lê as notícias recentes da categoria selecionada e cria um artigo original para o portal.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Categoria</label>
-                  <Select value={aiCategory} onValueChange={setAiCategory}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="geral">Geral</SelectItem>
-                      <SelectItem value="cultura">Cultura</SelectItem>
-                      <SelectItem value="esportes">Esportes</SelectItem>
-                      <SelectItem value="shows">Shows</SelectItem>
-                      <SelectItem value="gastronomia">Gastronomia</SelectItem>
-                      <SelectItem value="internacional">Internacional</SelectItem>
-                      <SelectItem value="vida-noturna">Vida Noturna</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Tom editorial</label>
-                  <Select value={aiTone} onValueChange={setAiTone}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="jornalistico">Jornalístico</SelectItem>
-                      <SelectItem value="descontraido">Descontraído</SelectItem>
-                      <SelectItem value="analitico">Analítico</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Foco temático (opcional)</label>
-                  <Input
-                    value={aiFocus}
-                    onChange={(e) => setAiFocus(e.target.value)}
-                    placeholder="Ex: Flamengo, Carnaval, Lapa..."
-                  />
-                </div>
-              </div>
-
-              <Button
-                onClick={handleGenerateAI}
-                disabled={isGenerating}
-                className="bg-purple-600 hover:bg-purple-700 text-white"
-              >
-                {isGenerating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Gerando artigo...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4 mr-2" />
-                    Gerar Artigo
-                  </>
-                )}
-              </Button>
-
-              {generatedArticle && (
-                <div className="border rounded-lg p-4 space-y-3 bg-muted/40">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-bold text-lg leading-tight">{generatedArticle.title}</h3>
-                    <Badge className="bg-purple-100 text-purple-700 shrink-0">Gerado pela IA</Badge>
-                  </div>
-
-                  <p className="text-sm text-muted-foreground">{generatedArticle.description}</p>
-
-                  <div
-                    className="text-sm prose prose-sm max-w-none border-t pt-3"
-                    dangerouslySetInnerHTML={{ __html: generatedArticle.content }}
-                  />
-
-                  {generatedArticle.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1 border-t pt-3">
-                      {generatedArticle.tags.map((tag) => (
-                        <span key={tag} className="text-xs bg-muted px-2 py-0.5 rounded-full">
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {generatedArticle.sources.length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      Baseado em: {generatedArticle.sources.join(", ")}
-                    </p>
-                  )}
-
-                  <div className="flex gap-2 border-t pt-3">
-                    <Button
-                      size="sm"
-                      onClick={() => saveAIMutation.mutate(false)}
-                      disabled={saveAIMutation.isPending}
-                      className="bg-green-600 hover:bg-green-700 text-white"
-                    >
-                      Publicar agora
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => saveAIMutation.mutate(true)}
-                      disabled={saveAIMutation.isPending}
-                    >
-                      Salvar como rascunho
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setGeneratedArticle(null)}
-                    >
-                      Descartar
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </Card>
-
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-3xl font-bold" data-testid="text-news-heading">
-            Gerenciar Notícias
-          </h2>
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger asChild>
-              <Button onClick={handleNewArticle} data-testid="button-new-article">
-                <Plus className="w-4 h-4 mr-2" />
-                Novo Artigo
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle data-testid="text-dialog-title">
-                  {editingArticle ? "Editar Artigo" : "Novo Artigo"}
-                </DialogTitle>
-                {editingArticle && (
-                  <div className="flex gap-2 mt-2">
-                    <Badge
-                      variant={form.watch("isDraft") ? "outline" : "default"}
-                      className={
-                        form.watch("isDraft")
-                          ? ""
-                          : "bg-green-500/20 text-green-700 dark:text-green-300"
-                      }
-                    >
-                      {form.watch("isDraft") ? "Rascunho" : "Publicado"}
-                    </Badge>
-                  </div>
-                )}
-              </DialogHeader>
-              <Form {...form}>
-                <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4">
-                  <FormField
-                    control={form.control}
-                    name="title"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Título</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            placeholder="Digite o título"
-                            data-testid="input-title"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="description"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Descrição</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            {...field}
-                            placeholder="Resumo do artigo"
-                            rows={3}
-                            data-testid="input-description"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="content"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Conteúdo</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            {...field}
-                            placeholder="Conteúdo completo do artigo"
-                            rows={6}
-                            data-testid="input-content"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="imageUrl"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>URL da Imagem</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            placeholder="https://example.com/image.jpg"
-                            data-testid="input-imageurl"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <FormField
-                      control={form.control}
-                      name="category"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Categoria</FormLabel>
-                          <Select
-                            onValueChange={field.onChange}
-                            value={field.value}
-                          >
-                            <FormControl>
-                              <SelectTrigger data-testid="select-category">
-                                <SelectValue placeholder="Selecione" />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              <SelectItem value="cultura" data-testid="option-cultura">Cultura</SelectItem>
-                              <SelectItem value="esportes" data-testid="option-esportes">Esportes</SelectItem>
-                              <SelectItem value="shows" data-testid="option-shows">Shows</SelectItem>
-                              <SelectItem value="vida-noturna" data-testid="option-vida-noturna">
-                                Vida Noturna
-                              </SelectItem>
-                              <SelectItem value="geral" data-testid="option-geral">Geral</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    <FormField
-                      control={form.control}
-                      name="author"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Autor</FormLabel>
-                          <FormControl>
-                            <Input
-                              {...field}
-                              placeholder="Nome do autor"
-                              data-testid="input-author"
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-
-                  <FormField
-                    control={form.control}
-                    name="source"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Fonte</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            placeholder="Rio Notícias"
-                            data-testid="input-source"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <div className="flex gap-2">
-                    <Button
-                      type="submit"
-                      onClick={() => form.setValue("isDraft", false)}
-                      disabled={createMutation.isPending || updateMutation.isPending}
-                      data-testid="button-publish"
-                    >
-                      {editingArticle ? "Atualizar e Publicar" : "Publicar"}
-                    </Button>
-                    <Button
-                      type="submit"
-                      variant="outline"
-                      onClick={() => form.setValue("isDraft", true)}
-                      disabled={createMutation.isPending || updateMutation.isPending}
-                      data-testid="button-save-draft"
-                    >
-                      Salvar como Rascunho
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        setIsDialogOpen(false);
-                        setEditingArticle(null);
-                        form.reset();
-                      }}
-                      data-testid="button-cancel"
-                    >
-                      Cancelar
-                    </Button>
-                  </div>
-                </form>
-              </Form>
-            </DialogContent>
-          </Dialog>
+          </Card>
         </div>
 
-        <Card>
-          {isLoading ? (
-            <div className="p-8 text-center">
-              <p>Carregando...</p>
+        {/* Main Newsroom Tabs */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="flex flex-wrap h-auto gap-1 mb-4">
+            <TabsTrigger value="redacao" className="gap-1.5">
+              <Newspaper className="h-4 w-4" /> Redação
+            </TabsTrigger>
+            <TabsTrigger value="radar" className="gap-1.5">
+              <Radar className="h-4 w-4" /> Radar RSS ({stats?.rssCount ?? 0})
+            </TabsTrigger>
+            <TabsTrigger value="estudio" className="gap-1.5">
+              <Sparkles className="h-4 w-4" /> Estúdio IA
+            </TabsTrigger>
+            <TabsTrigger value="metricas" className="gap-1.5">
+              <BarChart3 className="h-4 w-4" /> Audiência
+            </TabsTrigger>
+            <TabsTrigger value="saude" className="gap-1.5">
+              <Activity className="h-4 w-4" /> Saúde & SEO
+            </TabsTrigger>
+          </TabsList>
+
+          {/* ── TAB 1: REDAÇÃO (Matérias Originais) ───────────────────────── */}
+          <TabsContent value="redacao" className="space-y-4">
+            <div className="flex flex-col md:flex-row gap-3 md:items-center justify-between">
+              <div className="flex flex-wrap gap-2 flex-1">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={redacaoSearch}
+                    onChange={(e) => setRedacaoSearch(e.target.value)}
+                    placeholder="Buscar por título ou slug..."
+                    className="pl-8"
+                  />
+                </div>
+                <Select value={redacaoStatus} onValueChange={setRedacaoStatus}>
+                  <SelectTrigger className="w-[140px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todos">Todos status</SelectItem>
+                    <SelectItem value="publicados">Publicados</SelectItem>
+                    <SelectItem value="rascunhos">Rascunhos</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={redacaoCat} onValueChange={setRedacaoCat}>
+                  <SelectTrigger className="w-[155px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todas">Todas editorias</SelectItem>
+                    {CATEGORIES.map((c) => (
+                      <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button onClick={openNewEditor} data-testid="button-new-article">
+                <Plus className="w-4 h-4 mr-2" /> Nova Matéria
+              </Button>
             </div>
-          ) : articles.length === 0 ? (
-            <div className="p-8 text-center text-muted-foreground">
-              <p>Nenhum artigo encontrado</p>
-            </div>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Título</TableHead>
-                  <TableHead>Categoria</TableHead>
-                  <TableHead>Fonte</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Visualizações</TableHead>
-                  <TableHead>Data</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {articles.map((article) => {
-                  const isDraft = article.isDraft || false;
-                  const isManual = article.isManual || false;
-                  
-                  return (
-                    <TableRow key={article.id} data-testid={`row-article-${article.id}`}>
-                      <TableCell className="font-medium max-w-md truncate" data-testid="text-title">
-                        {article.title}
-                      </TableCell>
-                      <TableCell>
-                        <Badge className={getCategoryBadgeColor(article.category)}>
-                          {article.category}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {article.source}
-                      </TableCell>
-                      <TableCell>
-                        {isDraft ? (
-                          <Badge variant="outline" data-testid="badge-draft">Rascunho</Badge>
-                        ) : (
-                          <Badge className="bg-green-500/20 text-green-700 dark:text-green-300" data-testid="badge-published">
-                            Publicado
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm font-medium">
-                        {article.views || 0}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {new Date(article.publishedAt).toLocaleDateString("pt-BR")}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                          {isManual && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleEdit(article)}
-                                data-testid="button-edit"
-                              >
+
+            <Card className="overflow-x-auto">
+              {isLoading ? (
+                <div className="p-8 text-center text-muted-foreground">Carregando matérias...</div>
+              ) : originals.length === 0 ? (
+                <div className="p-10 text-center space-y-3">
+                  <Newspaper className="h-10 w-10 mx-auto text-muted-foreground/50" />
+                  <div>
+                    <p className="font-semibold">Nenhuma matéria original encontrada ainda</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      Crie uma matéria própria ou transforme uma pauta quente na aba <strong>Radar RSS</strong>.
+                    </p>
+                  </div>
+                  <div className="flex justify-center gap-2">
+                    <Button onClick={openNewEditor} size="sm">
+                      <Plus className="h-4 w-4 mr-1" /> Escrever Matéria
+                    </Button>
+                    <Button onClick={() => setActiveTab("radar")} variant="outline" size="sm">
+                      <Radar className="h-4 w-4 mr-1" /> Abrir Radar RSS
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Matéria</TableHead>
+                      <TableHead>Editoria</TableHead>
+                      <TableHead>Status / Discover</TableHead>
+                      <TableHead className="text-right">Leituras</TableHead>
+                      <TableHead>Data</TableHead>
+                      <TableHead className="text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {originals.map((article) => {
+                      const discoverOk = isDiscoverOk(article);
+                      return (
+                        <TableRow key={article.id} data-testid={`row-article-${article.id}`}>
+                          <TableCell className="min-w-[260px] max-w-md">
+                            <div className="flex items-center gap-3">
+                              {article.imageUrl ? (
+                                <img
+                                  src={article.imageUrl}
+                                  alt=""
+                                  className="h-10 w-16 rounded object-cover shrink-0 bg-muted"
+                                />
+                              ) : (
+                                <div className="h-10 w-16 rounded bg-muted shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-medium text-sm truncate" data-testid="text-title">{article.title}</p>
+                                <p className="text-[11px] text-muted-foreground font-mono truncate">
+                                  /noticia/{article.slug || article.id}
+                                </p>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={CATEGORY_COLORS[article.category] || ""}>
+                              {article.category}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              {article.isDraft ? (
+                                <Badge variant="outline" data-testid="badge-draft">Rascunho</Badge>
+                              ) : (
+                                <Badge className="bg-green-500/20 text-green-700 dark:text-green-300 border-0" data-testid="badge-published">
+                                  Publicado
+                                </Badge>
+                              )}
+                              {discoverOk && (
+                                <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-0">
+                                  Discover OK
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right font-medium tabular-nums">
+                            {article.views || 0}
+                          </TableCell>
+                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                            {new Date(article.publishedAt).toLocaleDateString("pt-BR")}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              <Button variant="ghost" size="icon" title="Editar" onClick={() => openEditArticle(article)} data-testid="button-edit">
                                 <Edit className="w-4 h-4" />
                               </Button>
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                onClick={() => toggleDraft(article, !isDraft)}
+                                title={article.isDraft ? "Publicar" : "Voltar p/ rascunho"}
+                                onClick={() => updateMutation.mutate({ id: article.id, data: { isDraft: !article.isDraft } })}
                                 data-testid="button-toggle-draft"
                               >
-                                {isDraft ? (
-                                  <Eye className="w-4 h-4" />
-                                ) : (
-                                  <EyeOff className="w-4 h-4" />
-                                )}
+                                {article.isDraft ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                               </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleDelete(article.id)}
-                                disabled={deleteMutation.isPending}
-                                data-testid="button-delete"
-                              >
-                                <Trash2 className="w-4 h-4" />
+                              <Button variant="ghost" size="icon" title="Abrir no site" asChild>
+                                <a href={`/noticia/${encodeURIComponent(article.slug || article.id)}`} target="_blank" rel="noopener noreferrer">
+                                  <ExternalLink className="w-4 h-4" />
+                                </a>
                               </Button>
-                            </>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </Card>
+                              {!article.isDraft && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  title="Reenviar p/ Google"
+                                  onClick={() => reindexMutation.mutate(article.id)}
+                                  disabled={reindexMutation.isPending}
+                                >
+                                  <Send className="w-4 h-4" />
+                                </Button>
+                              )}
+                              <Button variant="ghost" size="icon" title="Excluir" onClick={() => handleDelete(article.id)} data-testid="button-delete">
+                                <Trash2 className="w-4 h-4 text-red-500" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </Card>
           </TabsContent>
 
-          <TabsContent value="metricas">
-            <Card className="p-6">
-              <h3 className="text-xl font-bold mb-6">Top 10 Artigos Mais Acessados</h3>
-              <div className="space-y-3 mt-4">
-                {topArticles.length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">Nenhum dado de acesso disponível ainda.</p>
+          {/* ── TAB 2: RADAR DE PAUTAS (RSS) ──────────────────────────────── */}
+          <TabsContent value="radar" className="space-y-4">
+            <div className="flex flex-col lg:flex-row gap-3 lg:items-center justify-between">
+              <div className="flex flex-wrap gap-2 flex-1">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={radarSearch}
+                    onChange={(e) => setRadarSearch(e.target.value)}
+                    placeholder="Filtrar pautas do Rio..."
+                    className="pl-8"
+                  />
+                </div>
+                <Select value={radarCat} onValueChange={setRadarCat}>
+                  <SelectTrigger className="w-[150px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todas">Todas editorias</SelectItem>
+                    {CATEGORIES.map((c) => (
+                      <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={radarSource} onValueChange={setRadarSource}>
+                  <SelectTrigger className="w-[190px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todas">Todas as fontes</SelectItem>
+                    {rssSources.map((src) => (
+                      <SelectItem key={src} value={src}>{src}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {selectedRssIds.length > 0 && (
+                  <Button
+                    size="sm"
+                    className="bg-purple-600 hover:bg-purple-700 text-white"
+                    onClick={() => handleGenerateAI(selectedRssIds)}
+                  >
+                    <Sparkles className="h-4 w-4 mr-1.5" />
+                    Gerar Matéria ({selectedRssIds.length})
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => syncRssMutation.mutate()}
+                  disabled={syncRssMutation.isPending}
+                >
+                  <RefreshCw className={`h-4 w-4 mr-1.5 ${syncRssMutation.isPending ? "animate-spin" : ""}`} />
+                  Sincronizar RSS
+                </Button>
+              </div>
+            </div>
+
+            <Card className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10"></TableHead>
+                    <TableHead>Pauta</TableHead>
+                    <TableHead>Editoria</TableHead>
+                    <TableHead>Fonte</TableHead>
+                    <TableHead>Data</TableHead>
+                    <TableHead className="text-right">Ação</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rssList.slice(0, 60).map((item) => {
+                    const checked = selectedRssIds.includes(item.id);
+                    return (
+                      <TableRow key={item.id}>
+                        <TableCell>
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleRssSelection(item.id)}
+                            aria-label={`Selecionar ${item.title}`}
+                          />
+                        </TableCell>
+                        <TableCell className="min-w-[260px] max-w-md">
+                          <a
+                            href={item.url || `/noticia/${encodeURIComponent(item.id)}`}
+                            target="_blank"
+                            rel="noopener noreferrer nofollow"
+                            className="font-medium text-sm hover:underline line-clamp-2"
+                          >
+                            {item.title}
+                          </a>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className={CATEGORY_COLORS[item.category] || ""}>
+                            {item.category}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                          {item.source}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                          {new Date(item.publishedAt).toLocaleDateString("pt-BR")}
+                        </TableCell>
+                        <TableCell className="text-right whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs border-purple-300 text-purple-700 hover:bg-purple-50 dark:border-purple-700 dark:text-purple-300"
+                            onClick={() => handleGenerateAI([item.id], item.category)}
+                          >
+                            <Sparkles className="h-3.5 w-3.5 mr-1" /> Virar Matéria
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </Card>
+          </TabsContent>
+
+          {/* ── TAB 3: ESTÚDIO IA (Redator → Editor Chefe) ────────────────── */}
+          <TabsContent value="estudio" className="space-y-4">
+            {stats?.dailyPlan && (
+              <Card className="p-4 border-primary/30 bg-primary/5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold flex items-center gap-2">
+                      Meta Diária Automática ({stats.dailyPlan.publishedToday} / {stats.dailyPlan.quota} hoje)
+                      {stats.dailyPlan.remaining === 0 && (
+                        <Badge className="bg-green-600 text-white">Meta cumprida</Badge>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Slot 1: Primeira página (alterna <strong>cidade</strong> / <strong>geral</strong>) · Slots 2–3: seções mais lidas · Slots 4–5: alternância entre seções. Publica automaticamente a cada 3h.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => runDailySlotMutation.mutate()}
+                    disabled={!aiAvailable || stats.dailyPlan.remaining === 0 || runDailySlotMutation.isPending}
+                  >
+                    {runDailySlotMutation.isPending ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                        Publicando slot...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4 mr-1.5" />
+                        Publicar Próximo Slot Agora
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {stats.dailyPlan.nextSlot ? (
+                    <Badge variant="outline" className="border-primary/50 text-primary">
+                      Próximo: Slot #{stats.dailyPlan.nextSlot.slotNumber} · {stats.dailyPlan.nextSlot.roleLabel} · Editoria: {stats.dailyPlan.nextSlot.category}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="border-green-500 text-green-700 dark:text-green-300">
+                      Todos os {stats.dailyPlan.quota} artigos de hoje já foram publicados
+                    </Badge>
+                  )}
+                  <span className="text-muted-foreground">Mais lidas:</span>
+                  {stats.dailyPlan.mostReadRanking.slice(0, 4).map((r) => (
+                    <Badge key={r.category} variant="secondary" className="capitalize">
+                      {r.category} ({r.views})
+                      {r.publishedToday ? " ✓" : ""}
+                    </Badge>
+                  ))}
+                </div>
+              </Card>
+            )}
+
+            {!aiAvailable && (
+              <Card className="p-4 border-amber-300 bg-amber-50/70 dark:border-amber-700 dark:bg-amber-950/30 flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="text-sm">
+                  <p className="font-semibold text-amber-900 dark:text-amber-200">
+                    Nenhuma chave de IA configurada no servidor
+                  </p>
+                  <p className="text-amber-800 dark:text-amber-300 text-xs mt-1">
+                    Adicione <code>GROQ_API_KEY</code> (grátis), <code>GEMINI_API_KEY</code> (grátis) ou{" "}
+                    <code>ANTHROPIC_API_KEY</code> (Claude — recomendado para Editor Chefe) no arquivo <code>.env</code> e reinicie o servidor para liberar a geração em 2 etapas.
+                  </p>
+                </div>
+              </Card>
+            )}
+
+            <Card className="p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold flex items-center gap-2">
+                    <Sparkles className="h-5 w-5 text-purple-500" />
+                    Estúdio Editorial IA (Redator → Editor Chefe)
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Lê o texto real da fonte selecionada, redige sem clichês, revisa os fatos, sugere 3 títulos Discover e dá nota de 0 a 10.
+                  </p>
+                </div>
+                <div className="flex gap-1.5">
+                  <Badge variant="outline" className={stats?.aiProviders?.anthropic ? "border-green-500 text-green-700 dark:text-green-300" : "opacity-50"}>
+                    Claude {stats?.aiProviders?.anthropic ? "OK" : "Off"}
+                  </Badge>
+                  <Badge variant="outline" className={stats?.aiProviders?.gemini ? "border-green-500 text-green-700 dark:text-green-300" : "opacity-50"}>
+                    Gemini {stats?.aiProviders?.gemini ? "OK" : "Off"}
+                  </Badge>
+                  <Badge variant="outline" className={stats?.aiProviders?.groq ? "border-green-500 text-green-700 dark:text-green-300" : "opacity-50"}>
+                    Groq {stats?.aiProviders?.groq ? "OK" : "Off"}
+                  </Badge>
+                </div>
+              </div>
+
+              {selectedRssIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 rounded px-3 py-2">
+                  <span className="font-medium text-purple-700 dark:text-purple-300">
+                    {selectedRssIds.length} pauta(s) selecionada(s) do Radar RSS
+                  </span>
+                  <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setSelectedRssIds([])}>
+                    Limpar seleção
+                  </Button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Editoria</label>
+                  <Select value={aiCategory} onValueChange={setAiCategory}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {CATEGORIES.map((c) => (
+                        <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Tom editorial</label>
+                  <Select value={aiTone} onValueChange={setAiTone}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="jornalistico">Jornalístico (G1/O Globo)</SelectItem>
+                      <SelectItem value="descontraido">Descontraído Carioca</SelectItem>
+                      <SelectItem value="analitico">Analítico</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Motor de IA</label>
+                  <Select value={aiProvider} onValueChange={(v) => setAiProvider(v as any)}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Automático (melhor ativo)</SelectItem>
+                      <SelectItem value="anthropic">Claude (Anthropic)</SelectItem>
+                      <SelectItem value="gemini">Gemini (Google)</SelectItem>
+                      <SelectItem value="groq">Groq (GPT-OSS 120B — Grátis)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Foco / palavra-chave (opcional)</label>
+                  <Input
+                    value={aiFocus}
+                    onChange={(e) => setAiFocus(e.target.value)}
+                    placeholder="Ex: CET-Rio, Copacabana, Flamengo"
+                  />
+                </div>
+              </div>
+
+              <Button
+                onClick={() => handleGenerateAI()}
+                disabled={isGenerating || !aiAvailable}
+                className="bg-purple-600 hover:bg-purple-700 text-white"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Redator e Editor Chefe trabalhando...
+                  </>
                 ) : (
-                  topArticles.map((article, index) => (
-                    <div key={index} className="flex justify-between items-center p-4 border rounded-lg bg-card hover:bg-muted/30 transition-colors">
-                      <div className="flex gap-4 items-center overflow-hidden pr-4">
-                        <span className="text-lg font-bold text-muted-foreground w-6 text-center">{index + 1}º</span>
-                        <div className="truncate">
-                          <p className="font-semibold truncate" title={article.fullTitle}>{article.fullTitle}</p>
-                          <p className="text-sm text-muted-foreground capitalize">{article.category}</p>
+                  <>
+                    <Sparkles className="h-4 w-4 mr-2" />
+                    Gerar Matéria Completa (2 Etapas)
+                  </>
+                )}
+              </Button>
+            </Card>
+
+            {generatedArticle && (
+              <Card className="p-5 space-y-4 border-purple-300 dark:border-purple-700">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      className={
+                        generatedArticle.qualityScore >= 8
+                          ? "bg-green-600 text-white"
+                          : generatedArticle.qualityScore >= 7.5
+                            ? "bg-amber-500 text-white"
+                            : "bg-red-500 text-white"
+                      }
+                    >
+                      Nota Editor Chefe: {generatedArticle.qualityScore}/10
+                    </Badge>
+                    <Badge variant="outline">{generatedArticle.wordCount} palavras</Badge>
+                    <Badge variant="outline" className="capitalize">
+                      {generatedArticle.providerUsed === "anthropic"
+                        ? "Claude"
+                        : generatedArticle.providerUsed === "groq"
+                          ? "Groq (GPT-OSS 120B)"
+                          : "Gemini"}
+                    </Badge>
+                  </div>
+                </div>
+
+                {/* Headline options */}
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    Escolha o título Discover ({generatedArticle.titleOptions.length} sugestões):
+                  </p>
+                  {generatedArticle.titleOptions.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setSelectedTitle(opt)}
+                      className={`w-full text-left text-sm rounded-md border px-3 py-2 transition-colors flex items-center justify-between gap-2 ${
+                        selectedTitle === opt
+                          ? "border-purple-500 bg-purple-50 dark:bg-purple-950/40 font-semibold"
+                          : "hover:bg-muted"
+                      }`}
+                    >
+                      <span>{opt}</span>
+                      {selectedTitle === opt && <Check className="h-4 w-4 text-purple-600 shrink-0" />}
+                    </button>
+                  ))}
+                </div>
+
+                {generatedArticle.reviewNotes.length > 0 && (
+                  <div className="rounded-md bg-muted/50 p-3 text-xs space-y-1">
+                    <p className="font-semibold">Observações do Editor Chefe:</p>
+                    <ul className="list-disc pl-4 text-muted-foreground space-y-0.5">
+                      {generatedArticle.reviewNotes.map((note, idx) => (
+                        <li key={idx}>{note}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t pt-4">
+                  <div className="md:col-span-2 space-y-2">
+                    <p className="text-sm font-medium text-muted-foreground">{generatedArticle.description}</p>
+                    <div
+                      className="prose prose-sm dark:prose-invert max-w-none"
+                      dangerouslySetInnerHTML={{ __html: sanitizeHtml(generatedArticle.content) }}
+                    />
+                  </div>
+                  <div className="space-y-3">
+                    {generatedArticle.imageUrl && (
+                      <div className="overflow-hidden rounded-lg border">
+                        <img src={generatedArticle.imageUrl} alt="" className="w-full aspect-[16/9] object-cover" />
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-1">
+                      {generatedArticle.tags.map((t) => (
+                        <span key={t} className="text-[11px] bg-muted px-2 py-0.5 rounded-full">#{t}</span>
+                      ))}
+                    </div>
+                    {generatedArticle.sources.length > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        <strong>Fontes:</strong> {generatedArticle.sources.join(", ")}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 border-t pt-4">
+                  <Button
+                    onClick={() => saveAIMutation.mutate(false)}
+                    disabled={saveAIMutation.isPending}
+                    className="bg-green-600 hover:bg-green-700 text-white"
+                  >
+                    Publicar agora
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => saveAIMutation.mutate(true)}
+                    disabled={saveAIMutation.isPending}
+                  >
+                    Salvar como rascunho
+                  </Button>
+                  <Button variant="secondary" onClick={openGeneratedInEditor}>
+                    <Edit className="h-4 w-4 mr-1.5" /> Abrir no Editor para ajustar
+                  </Button>
+                  <Button variant="ghost" onClick={() => setGeneratedArticle(null)}>
+                    Descartar
+                  </Button>
+                </div>
+              </Card>
+            )}
+          </TabsContent>
+
+          {/* ── TAB 4: AUDIÊNCIA & MÉTRICAS ───────────────────────────────── */}
+          <TabsContent value="metricas" className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Card className="p-5">
+                <h3 className="text-base font-bold mb-4">Leituras por Editoria</h3>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={stats?.byCategory ?? []}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                      <XAxis dataKey="category" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="views" name="Leituras" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+
+              <Card className="p-5">
+                <h3 className="text-base font-bold mb-4">Originais vs Radar RSS por Editoria</h3>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={stats?.byCategory ?? []}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                      <XAxis dataKey="category" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="originals" name="Originais" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="rss" name="RSS" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+            </div>
+
+            <Card className="p-5">
+              <h3 className="text-base font-bold mb-4">Top 10 Artigos Mais Acessados</h3>
+              <div className="space-y-2">
+                {topArticles.length === 0 ? (
+                  <p className="text-sm text-muted-foreground text-center py-6">Nenhum dado de acesso ainda.</p>
+                ) : (
+                  topArticles.map((article, idx) => (
+                    <div
+                      key={article.id}
+                      className="flex justify-between items-center p-3 border rounded-lg hover:bg-muted/30 transition-colors gap-4"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="text-lg font-bold text-muted-foreground w-6 text-center shrink-0">{idx + 1}º</span>
+                        <div className="min-w-0">
+                          <a
+                            href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-sm hover:underline truncate block"
+                          >
+                            {article.title}
+                          </a>
+                          <p className="text-xs text-muted-foreground capitalize">
+                            {article.category} · {article.isManual ? "Original" : article.source}
+                          </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 bg-primary/10 text-primary px-3 py-1.5 rounded-full font-bold whitespace-nowrap">
-                        <Eye className="w-4 h-4" />
-                        {article.views} acessos
-                      </div>
+                      <Badge variant="secondary" className="shrink-0 tabular-nums">
+                        <Eye className="w-3.5 h-3.5 mr-1" /> {article.views || 0}
+                      </Badge>
                     </div>
                   ))
                 )}
               </div>
             </Card>
           </TabsContent>
+
+          {/* ── TAB 5: SAÚDE & SEO ────────────────────────────────────────── */}
+          <TabsContent value="saude" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">Diagnóstico de Serviços & Operação SEO</h2>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => syncRssMutation.mutate()} disabled={syncRssMutation.isPending}>
+                  <RefreshCw className={`h-4 w-4 mr-1.5 ${syncRssMutation.isPending ? "animate-spin" : ""}`} />
+                  Sincronizar RSS
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => syncEventsMutation.mutate()} disabled={syncEventsMutation.isPending}>
+                  <RefreshCw className={`h-4 w-4 mr-1.5 ${syncEventsMutation.isPending ? "animate-spin" : ""}`} />
+                  Sincronizar Eventos
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => clearCacheMutation.mutate()} disabled={clearCacheMutation.isPending}>
+                  <Trash className="h-4 w-4 mr-1.5" />
+                  Limpar Cache
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    refetchHealth();
+                    refetchDebug();
+                  }}
+                  disabled={healthLoading}
+                >
+                  <Database className="h-4 w-4 mr-1.5" />
+                  Atualizar Status
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {health?.apis &&
+                Object.entries(health.apis).map(([key, api]: [string, any]) => {
+                  const isOk = api.status === "active";
+                  const isOff = api.status === "not_configured";
+                  return (
+                    <Card key={key} className="p-4 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-sm">{api.name}</p>
+                        <Badge
+                          variant="outline"
+                          className={
+                            isOk
+                              ? "border-green-500 text-green-700 dark:text-green-300"
+                              : isOff
+                                ? "border-amber-500 text-amber-700 dark:text-amber-300"
+                                : "border-red-500 text-red-700 dark:text-red-300"
+                          }
+                        >
+                          {isOk ? "Ativo" : isOff ? "Não configurado" : "Erro"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">{api.message}</p>
+                    </Card>
+                  );
+                })}
+            </div>
+
+            <Card className="p-5 space-y-3">
+              <h3 className="text-base font-bold">Auditoria Rápida de Indexação & Monetização</h3>
+              <div className="flex flex-wrap gap-2">
+                {["/sitemap.xml", "/sitemap-news.xml", "/rss.xml", "/robots.txt", "/ads.txt"].map((path) => (
+                  <Button key={path} variant="outline" size="sm" asChild>
+                    <a href={path} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                      {path}
+                    </a>
+                  </Button>
+                ))}
+              </div>
+              {debugInfo && (
+                <p className="text-xs text-muted-foreground pt-2">
+                  Banco: <strong>{debugInfo.db?.status}</strong> · Artigos recentes: <strong>{debugInfo.db?.articleCount}</strong> · Cache RSS: <strong>{debugInfo.rssCache?.size}</strong> itens
+                </p>
+              )}
+            </Card>
+          </TabsContent>
         </Tabs>
       </main>
+
+      <ArticleEditorDialog
+        open={editorOpen}
+        onOpenChange={setEditorOpen}
+        editingArticle={editingArticle}
+        initialValues={editorInitialValues}
+        defaultAuthor={user?.name || "Redação Diário do Carioca"}
+        isSaving={createMutation.isPending || updateMutation.isPending}
+        onSave={handleSaveEditor}
+        aiAvailable={aiAvailable}
+      />
     </div>
   );
 }

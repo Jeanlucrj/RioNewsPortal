@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /login
+Disallow: /register
+Disallow: /api/
+
+Sitemap: https://odiariocarioca.com.br/sitemap.xml
+Sitemap: https://odiariocarioca.com.br/sitemap-news.xml

@@ -3,6 +3,7 @@ import { Facebook, Instagram, Twitter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BreakingNewsTicker } from "@/components/breaking-news-ticker";
+import { BrandLogo } from "@/components/brand-logo";
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -48,9 +49,9 @@ export function Footer() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
             <div>
-              <h3 className="font-serif text-2xl font-bold mb-4 text-primary">
-                Diário do Carioca
-              </h3>
+              <Link href="/" className="inline-block mb-4">
+                <BrandLogo size="md" />
+              </Link>
               <p className="text-sm text-muted-foreground">
                 Seu portal de notícias sobre cultura, esportes, shows e vida noturna no Rio de Janeiro.
               </p>
@@ -59,6 +60,9 @@ export function Footer() {
             <div>
               <h4 className="font-semibold mb-4">Categorias</h4>
               <nav className="space-y-2">
+                <Link href="/categoria/cidade" className="block text-sm text-muted-foreground hover:text-foreground" data-testid="link-footer-cidade">
+                  Cidade
+                </Link>
                 <Link href="/categoria/cultura" className="block text-sm text-muted-foreground hover:text-foreground" data-testid="link-footer-cultura">
                   Cultura
                 </Link>
@@ -67,6 +71,9 @@ export function Footer() {
                 </Link>
                 <Link href="/categoria/shows" className="block text-sm text-muted-foreground hover:text-foreground" data-testid="link-footer-shows">
                   Shows
+                </Link>
+                <Link href="/categoria/gastronomia" className="block text-sm text-muted-foreground hover:text-foreground" data-testid="link-footer-gastronomia">
+                  Gastronomia
                 </Link>
                 <Link href="/categoria/vida-noturna" className="block text-sm text-muted-foreground hover:text-foreground" data-testid="link-footer-vida-noturna">
                   Vida Noturna
@@ -117,8 +124,14 @@ export function Footer() {
             </div>
           </div>
 
-          <div className="border-t mt-8 pt-8 text-center text-sm text-muted-foreground">
+          <div className="border-t mt-8 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
             <p>&copy; {new Date().getFullYear()} Diário do Carioca. Todos os direitos reservados.</p>
+            <nav className="flex flex-wrap items-center justify-center gap-4" aria-label="Links institucionais">
+              <Link href="/sobre" className="hover:text-foreground">Sobre Nós</Link>
+              <Link href="/contato" className="hover:text-foreground">Contato</Link>
+              <Link href="/privacidade" className="hover:text-foreground">Política de Privacidade</Link>
+              <Link href="/termos" className="hover:text-foreground">Termos de Uso</Link>
+            </nav>
           </div>
         </div>
       </footer>
