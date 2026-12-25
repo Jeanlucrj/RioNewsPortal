@@ -8,7 +8,7 @@ import { EventCard } from "@/components/event-card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, Event } from "@shared/schema";
-import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye } from "lucide-react";
+import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye, Sparkles } from "lucide-react";
 import { getDefaultImage } from "@/lib/image-service";
 import { formatDistanceToNow } from "date-fns";
 import { useLanguage, withLangParam, prefetchArticle } from "@/lib/i18n";
@@ -31,6 +31,14 @@ export default function Home() {
   const { data: newsPage, isLoading: newsLoading, isFetching: newsFetching, isPlaceholderData: newsIsPlaceholder } = useQuery<NewsPage>({
     queryKey: ["/api/news", page, lang],
     queryFn: () => fetch(withLangParam(`/api/news?page=${page}&limit=${PAGE_SIZE}`, lang)).then((r) => r.json()),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 300000,
+  });
+
+  const { data: originals = [] } = useQuery<NewsArticle[]>({
+    queryKey: ["/api/news/originals", lang],
+    queryFn: () => fetch(withLangParam("/api/news/originals?limit=6", lang)).then((r) => (r.ok ? r.json() : [])),
     placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
     refetchInterval: 300000,
@@ -65,16 +73,25 @@ export default function Home() {
     }
   }, [page, totalPages, lang]);
 
-  // Hero pool: front-page leads first, then other originals, then RSS — only on page 1
+  // Hero pool: ALWAYS prioritize Redação original articles so RSS volume never hides them
   const heroPool = page === 1
-    ? [
-        ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
-        ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
-        ...news.filter(a => a.source !== "Diário do Carioca" && !a.isManual),
-      ].slice(0, 5)
+    ? (originals.length > 0
+        ? originals.slice(0, 5)
+        : [
+            ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
+            ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
+            ...news.filter(a => a.source !== "Diário do Carioca" && !a.isManual),
+          ].slice(0, 5))
     : [];
   const featuredNews = heroPool[heroIndex % Math.max(heroPool.length, 1)];
-  const gridNews = page === 1 ? news.slice(1) : news;
+  const newsroomStrip = page === 1
+    ? originals.filter(a => a.id !== featuredNews?.id).slice(0, 3)
+    : [];
+  const shownIds = new Set([
+    ...(featuredNews ? [featuredNews.id] : []),
+    ...newsroomStrip.map(a => a.id),
+  ]);
+  const gridNews = page === 1 ? news.filter(a => !shownIds.has(a.id)) : news;
 
   useEffect(() => {
     if (heroPool.length <= 1) return;
@@ -141,6 +158,25 @@ export default function Home() {
 
                 {/* News grid */}
                 <div className="flex-1 min-w-0">
+                  {page === 1 && newsroomStrip.length > 0 && (
+                    <section className="mb-10">
+                      <div className="flex items-center gap-2.5 mb-5">
+                        <Sparkles className="h-5 w-5 text-primary" />
+                        <h2 className="text-xl sm:text-2xl md:text-3xl font-bold font-serif">
+                          {t("home.newsroomSection")}
+                        </h2>
+                        <Badge className="uppercase text-[10px] tracking-wider">
+                          {t("home.newsroomBadge")}
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {newsroomStrip.map((article) => (
+                          <NewsCard key={article.id} article={article} />
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
                   <div className="flex items-center gap-3 mb-6">
                     <Newspaper className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                     <h2 className="text-xl sm:text-2xl md:text-3xl font-bold font-serif">{t("home.recent")}</h2>

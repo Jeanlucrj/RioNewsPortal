@@ -113,11 +113,12 @@ function recentNewsFilter(category?: NewsCategory) {
   );
 }
 
-// The general feed shows articles with an image first; id breaks ties so pages never overlap
+// Category listings prioritize Redação originals from the last 48h; general feed shows imaged items first
 function recentNewsOrder(category?: NewsCategory) {
   const byDate = [desc(newsArticlesTable.publishedAt), newsArticlesTable.id];
+  const recentOriginalFirst = sql`(NOT (${newsArticlesTable.isManual} = true AND ${newsArticlesTable.publishedAt} >= NOW() - INTERVAL '48 hours'))`;
   return category
-    ? byDate
+    ? [recentOriginalFirst, ...byDate]
     : [sql`(coalesce(${newsArticlesTable.imageUrl}, '') = '')`, ...byDate];
 }
 

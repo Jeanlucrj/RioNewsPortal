@@ -14,6 +14,7 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle } from "./services/translation-service.js";
+import { injectArticleOG } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
@@ -534,6 +535,28 @@ ${articles.map(article => `  <url>
       const { articles: localized, complete } = await translateArticlesList(all.slice(offset, offset + limit), lang);
       if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json({ news: localized, total, page, limit, lang });
+    }
+  });
+
+  // Redação original articles (featured on Home Hero & "Da Redação" strip)
+  app.get("/api/news/originals", async (req, res) => {
+    const limit = Math.min(20, parseInt(req.query.limit as string) || 6);
+    const lang = parseLang(req.query.lang);
+    try {
+      const originals = await storage.getOriginalArticles(limit);
+      // Float front-page leads ("destaque-capa") to the top while keeping newest order
+      const sorted = [...originals].sort((a, b) => {
+        const aLead = a.tags?.includes("destaque-capa") ? 1 : 0;
+        const bLead = b.tags?.includes("destaque-capa") ? 1 : 0;
+        if (bLead !== aLead) return bLead - aLead;
+        return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      });
+      const { articles: localized, complete } = await translateArticlesList(sorted, lang);
+      if (complete) setPublicCache(res, lang === "pt" ? 120 : 600, 1800); else setNoStoreCache(res);
+      res.json(localized);
+    } catch (error) {
+      console.error("Error fetching original articles:", error);
+      res.status(500).json({ error: "Failed to fetch original articles" });
     }
   });
 
@@ -1467,24 +1490,37 @@ ${urlEntries}
     }
   });
 
-  // Serve article pages with injected canonical + OG tags (Vercel / production)
+  // Serve article pages with injected canonical + OG tags + NewsArticle JSON-LD (Vercel / production)
   if (process.env.VERCEL || process.env.NODE_ENV === "production") {
     app.get("/noticia/:slug(*)", async (req: Request, res: Response) => {
+      let baseHtml = "";
       try {
-        const { injectArticleOG } = await import("./vite.js");
         const articleId = decodeURIComponent(req.params.slug);
         const candidates = [
           path.resolve(process.cwd(), "dist", "index.html"),
-          path.resolve(fileURLToPath(import.meta.url), "..", "..", "dist", "index.html"),
+          path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.html"),
         ];
-        let html = "";
         for (const p of candidates) {
-          if (fs.existsSync(p)) { html = await fs.promises.readFile(p, "utf-8"); break; }
+          if (fs.existsSync(p)) {
+            baseHtml = await fs.promises.readFile(p, "utf-8");
+            break;
+          }
         }
-        if (!html) return res.status(404).send("Not found");
-        html = await injectArticleOG(html, articleId, req);
-        res.status(200).set({ "Content-Type": "text/html" }).send(html);
-      } catch {
+        if (!baseHtml) {
+          const axios = (await import("axios")).default;
+          const baseUrl = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+          const r = await axios.get(`${baseUrl}/index.html`, { timeout: 5000, responseType: "text" });
+          baseHtml = typeof r.data === "string" ? r.data : "";
+        }
+        if (!baseHtml) return res.status(404).send("Not found");
+        const html = await injectArticleOG(baseHtml, articleId, req);
+        setPublicCache(res, 300, 3600);
+        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
+      } catch (err) {
+        console.error("[SSR /noticia] error:", err);
+        if (baseHtml) {
+          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
+        }
         res.status(500).send("Error");
       }
     });
