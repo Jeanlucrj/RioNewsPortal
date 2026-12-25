@@ -1,5 +1,3 @@
-import sanitizeHtml from "sanitize-html";
-
 function escAttr(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -8,10 +6,50 @@ function escAttr(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
+const ALLOWED_TAGS = new Set([
+  "p", "h2", "h3", "h4", "h5", "h6",
+  "strong", "b", "em", "i", "u",
+  "ul", "ol", "li", "br", "blockquote", "a", "img",
+]);
+
+/**
+ * Zero-dependency HTML sanitizer for SSR `<noscript><article>` output.
+ * Avoids `sanitize-html` which triggers ERR_REQUIRE_ESM on Vercel's CJS runtime.
+ */
 function cleanArticleHtml(html: string): string {
-  return sanitizeHtml(html, {
-    allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
+  if (!html) return "";
+  let out = html
+    // Remove script/style/iframe/object/embed/svg blocks completely
+    .replace(/<(script|style|iframe|object|embed|svg|noscript|form)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+
+  out = out.replace(/<\/?([a-z][a-z0-9]*)\b([^>]*)>/gi, (full, rawTag: string, rawAttrs: string) => {
+    const tag = rawTag.toLowerCase();
+    if (!ALLOWED_TAGS.has(tag)) return "";
+    if (full.startsWith("</")) {
+      return tag === "br" || tag === "img" ? "" : `</${tag}>`;
+    }
+    if (tag === "br") return "<br>";
+    if (tag === "a") {
+      const hrefMatch = rawAttrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const href = (hrefMatch?.[1] || hrefMatch?.[2] || hrefMatch?.[3] || "").trim();
+      if (/^https?:\/\//i.test(href)) {
+        return `<a href="${escAttr(href)}" rel="noopener noreferrer">`;
+      }
+      return "<a>";
+    }
+    if (tag === "img") {
+      const srcMatch = rawAttrs.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const altMatch = rawAttrs.match(/\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const src = (srcMatch?.[1] || srcMatch?.[2] || srcMatch?.[3] || "").trim();
+      if (!/^https?:\/\//i.test(src)) return "";
+      const alt = (altMatch?.[1] || altMatch?.[2] || altMatch?.[3] || "").trim();
+      return `<img src="${escAttr(src)}" alt="${escAttr(alt)}">`;
+    }
+    return `<${tag}>`;
   });
+
+  return out;
 }
 
 export async function injectArticleOG(html: string, articleId: string, req: any): Promise<string> {
