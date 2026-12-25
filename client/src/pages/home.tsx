@@ -6,6 +6,7 @@ import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { EventCard } from "@/components/event-card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, Event } from "@shared/schema";
 import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { getDefaultImage } from "@/lib/image-service";
@@ -27,7 +28,7 @@ export default function Home() {
   const [heroIndex, setHeroIndex] = useState(0);
   const { lang, t, dateLocale } = useLanguage();
 
-  const { data: newsPage, isLoading: newsLoading } = useQuery<NewsPage>({
+  const { data: newsPage, isLoading: newsLoading, isFetching: newsFetching, isPlaceholderData: newsIsPlaceholder } = useQuery<NewsPage>({
     queryKey: ["/api/news", page, lang],
     queryFn: () => fetch(withLangParam(`/api/news?page=${page}&limit=${PAGE_SIZE}`, lang)).then((r) => r.json()),
     placeholderData: keepPreviousData,
@@ -143,6 +144,11 @@ export default function Home() {
                   <div className="flex items-center gap-3 mb-6">
                     <Newspaper className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                     <h2 className="text-xl sm:text-2xl md:text-3xl font-bold font-serif">{t("home.recent")}</h2>
+                    {newsFetching && newsIsPlaceholder && lang !== "pt" && (
+                      <Badge variant="outline" className="text-xs animate-pulse">
+                        {t("art.translating")}
+                      </Badge>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {gridNews.map((article) => (

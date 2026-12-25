@@ -5,6 +5,7 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, NewsCategory } from "@shared/schema";
 import { Filter, ChevronLeft, ChevronRight } from "lucide-react";
 import { useLanguage, withLangParam } from "@/lib/i18n";
@@ -42,7 +43,7 @@ export default function Category() {
   }, [category]);
 
   const sortParam = filter === "populares" ? "popular" : "recentes";
-  const { data: newsPage, isLoading } = useQuery<NewsPage>({
+  const { data: newsPage, isLoading, isFetching, isPlaceholderData } = useQuery<NewsPage>({
     queryKey: ["/api/news/category", category, sortParam, page, lang],
     queryFn: () =>
       fetch(
@@ -73,8 +74,13 @@ export default function Category() {
       <main className="flex-1">
         <div className={`bg-gradient-to-r ${gradient} py-10`}>
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h1 className="text-4xl md:text-5xl font-bold font-serif text-white mb-2" data-testid="text-category-title">
-              {label}
+            <h1 className="text-4xl md:text-5xl font-bold font-serif text-white mb-2 flex items-center gap-3 flex-wrap" data-testid="text-category-title">
+              <span>{label}</span>
+              {isFetching && isPlaceholderData && lang !== "pt" && (
+                <Badge variant="secondary" className="text-xs font-sans font-semibold animate-pulse">
+                  {t("art.translating")}
+                </Badge>
+              )}
             </h1>
             <p className="text-white/90 text-lg">
               {t("cat.subtitle", { cat: label.toLowerCase() })}

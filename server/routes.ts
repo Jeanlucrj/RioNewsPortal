@@ -20,6 +20,11 @@ function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
   res.set("Cache-Control", `public, max-age=30, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
   res.set("CDN-Cache-Control", `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
 }
+
+function setNoStoreCache(res: Response) {
+  res.set("Cache-Control", "no-store");
+  res.set("CDN-Cache-Control", "no-store");
+}
 import { sendWelcomeEmail } from "./services/email-service.js";
 import { registerUserSchema, loginUserSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
 
@@ -476,8 +481,12 @@ ${articles.map(article => `  <url>
       );
       const { news, total } = await Promise.race([storage.getNewsPage({ limit, offset }), dbTimeout]);
       if (total === 0) throw new Error("empty");
-      const localized = await translateArticlesList(news, lang);
-      setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
+      const { articles: localized, complete } = await translateArticlesList(news, lang);
+      if (complete) {
+        setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
+      } else {
+        setNoStoreCache(res);
+      }
       res.json({ news: localized, total, page, limit, lang });
     } catch (err) {
       console.warn("⚠️ DB falhou para /api/news, tentando RSS:", err);
@@ -485,8 +494,8 @@ ${articles.map(article => `  <url>
         let all = rssMemCache.length > 0 ? rssMemCache : await rssService.fetchAllRSSFeeds();
         if (all.length > 0) { rssMemCache = all; rssMemCacheTime = Date.now(); }
         const total = all.length;
-        const paginated = await translateArticlesList(all.slice(offset, offset + limit), lang);
-        setPublicCache(res, 60, 300);
+        const { articles: paginated, complete } = await translateArticlesList(all.slice(offset, offset + limit), lang);
+        if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
         res.json({ news: paginated, total, page, limit, lang });
       } catch (rssErr) {
         console.error("❌ RSS também falhou:", rssErr);
@@ -512,14 +521,18 @@ ${articles.map(article => `  <url>
         dbTimeout,
       ]);
       if (total === 0) throw new Error("empty");
-      const localized = await translateArticlesList(news, lang);
-      setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
+      const { articles: localized, complete } = await translateArticlesList(news, lang);
+      if (complete) {
+        setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
+      } else {
+        setNoStoreCache(res);
+      }
       res.json({ news: localized, total, page, limit, lang });
     } catch {
       let all = await getNewsFromRSSCache(category);
       const total = all.length;
-      const localized = await translateArticlesList(all.slice(offset, offset + limit), lang);
-      setPublicCache(res, 60, 300);
+      const { articles: localized, complete } = await translateArticlesList(all.slice(offset, offset + limit), lang);
+      if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json({ news: localized, total, page, limit, lang });
     }
   });
@@ -530,14 +543,18 @@ ${articles.map(article => `  <url>
     const lang = parseLang(req.query.lang);
     try {
       const news = await storage.getMostRead(limit);
-      const localized = await translateArticlesList(news, lang);
-      setPublicCache(res, lang === "pt" ? 180 : 600, 1800);
+      const { articles: localized, complete } = await translateArticlesList(news, lang);
+      if (complete) {
+        setPublicCache(res, lang === "pt" ? 180 : 600, 1800);
+      } else {
+        setNoStoreCache(res);
+      }
       res.json(localized);
     } catch {
       const all = await getNewsFromRSSCache();
       const sorted = all.sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, limit);
-      const localized = await translateArticlesList(sorted, lang);
-      setPublicCache(res, 60, 300);
+      const { articles: localized, complete } = await translateArticlesList(sorted, lang);
+      if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json(localized);
     }
   });
@@ -579,14 +596,14 @@ ${articles.map(article => `  <url>
         new Promise<never>((_, r) => setTimeout(() => r(new Error("timeout")), 5000)),
       ]) as NewsArticle[];
       const filtered = all.filter(a => a.tags?.includes(tag));
-      const localized = await translateArticlesList(filtered.slice(offset, offset + limit), lang);
-      setPublicCache(res, 180, 600);
+      const { articles: localized, complete } = await translateArticlesList(filtered.slice(offset, offset + limit), lang);
+      if (complete) setPublicCache(res, 180, 600); else setNoStoreCache(res);
       res.json({ news: localized, total: filtered.length, page, limit, tag, lang });
     } catch {
       const all = await getNewsFromRSSCache();
       const filtered = all.filter(a => a.tags?.includes(tag));
-      const localized = await translateArticlesList(filtered.slice(offset, offset + limit), lang);
-      setPublicCache(res, 60, 300);
+      const { articles: localized, complete } = await translateArticlesList(filtered.slice(offset, offset + limit), lang);
+      if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json({ news: localized, total: filtered.length, page, limit, tag, lang });
     }
   });
@@ -609,8 +626,8 @@ ${articles.map(article => `  <url>
         article.description.toLowerCase().includes(searchTerm)
       ).slice(0, 15);
 
-      const localized = await translateArticlesList(results, lang);
-      setPublicCache(res, 60, 300);
+      const { articles: localized, complete } = await translateArticlesList(results, lang);
+      if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json(localized);
     } catch (error) {
       console.error("Error searching news:", error);
@@ -638,16 +655,16 @@ ${articles.map(article => `  <url>
       // 1. Try the database first
       const article = await storage.getNewsById(id);
       if (article) {
-        const localized = await translateSingleArticle(article, lang);
-        setPublicCache(res, 600, 3600);
+        const { article: localized, complete } = await translateSingleArticle(article, lang);
+        if (complete) setPublicCache(res, 600, 3600); else setNoStoreCache(res);
         return res.json(localized);
       }
 
       // 2. Try in-memory RSS cache (never refetch all 20 RSS feeds synchronously on random misses)
       const fromCache = rssMemCache.find(a => a.id === id || a.slug === id || a.url === id);
       if (fromCache) {
-        const localized = await translateSingleArticle(fromCache, lang);
-        setPublicCache(res, 300, 1200);
+        const { article: localized, complete } = await translateSingleArticle(fromCache, lang);
+        if (complete) setPublicCache(res, 300, 1200); else setNoStoreCache(res);
         return res.json(localized);
       }
 

@@ -48,7 +48,7 @@ export default function Article() {
       fetch(withLangParam(`/api/news/${encodeURIComponent(articleId || "")}`, lang)).then((r) =>
         r.ok ? r.json() : null
       ),
-    placeholderData: () => (articleId ? findCachedArticle(articleId) ?? null : null),
+    placeholderData: () => (articleId ? findCachedArticle(articleId, lang) ?? null : null),
     staleTime: 5 * 60 * 1000,
     enabled: !!articleId,
   });

@@ -248,10 +248,12 @@ export function prefetchCategory(category: NewsCategory, lang: SupportedLang): v
   });
 }
 
-export function findCachedArticle(slugOrId: string): NewsArticle | undefined {
+export function findCachedArticle(slugOrId: string, lang: SupportedLang): NewsArticle | undefined {
   if (!slugOrId) return undefined;
   const queries = queryClient.getQueryCache().getAll();
   for (const q of queries) {
+    // Only reuse cached placeholder data that matches the active language
+    if (!Array.isArray(q.queryKey) || !q.queryKey.includes(lang)) continue;
     const data: any = q.state.data;
     if (!data) continue;
     const list: NewsArticle[] | undefined = Array.isArray(data)

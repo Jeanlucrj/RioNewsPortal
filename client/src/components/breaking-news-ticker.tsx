@@ -15,8 +15,8 @@ export function BreakingNewsTicker({ category, excludeCategory, label }: Breakin
   const displayLabel = label ?? t("ticker.latest");
 
   const baseUrl = category
-    ? `/api/news/category/${category}?page=1&limit=15`
-    : `/api/news?page=1&limit=15`;
+    ? `/api/news/category/${category}?page=1&limit=8`
+    : `/api/news?page=1&limit=10`;
 
   const { data: headlines = [] } = useQuery<NewsArticle[]>({
     queryKey: ["ticker", category || "all", excludeCategory || "", lang],
