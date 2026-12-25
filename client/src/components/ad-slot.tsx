@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useLanguage } from "@/lib/i18n";
 
 const ADSENSE_CLIENT = import.meta.env.VITE_ADSENSE_CLIENT as string | undefined;
 let adsenseScriptInjected = false;
@@ -26,6 +27,7 @@ interface AdSlotProps {
 
 export function AdSlot({ slot, format = "in-article", className = "" }: AdSlotProps) {
   const pushedRef = useRef(false);
+  const { t } = useLanguage();
 
   useEffect(() => {
     if (!ADSENSE_CLIENT || !slot || pushedRef.current) return;
@@ -48,11 +50,11 @@ export function AdSlot({ slot, format = "in-article", className = "" }: AdSlotPr
 
   return (
     <aside
-      aria-label="Publicidade"
+      aria-label={t("ad.label")}
       className={`my-6 flex flex-col items-center justify-center rounded-md border border-border/50 bg-muted/20 px-2 py-3 ${minHeight} ${className}`}
     >
       <span className="mb-1.5 text-[11px] uppercase tracking-wider text-muted-foreground/70">
-        Publicidade
+        {t("ad.label")}
       </span>
       <ins
         className="adsbygoogle block w-full"

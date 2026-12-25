@@ -12,23 +12,45 @@ const SessionStore = MemoryStore(session);
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
-app.use(
-  session({
-    cookie: {
-      maxAge: 86400000,
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-    },
-    store: new SessionStore({ checkPeriod: 86400000 }),
-    resave: false,
-    saveUninitialized: false,
-    secret: process.env.SESSION_SECRET || "rio-news-portal-secret",
-  })
-);
+const sessionMiddleware = session({
+  cookie: {
+    maxAge: 86400000,
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+  },
+  store: new SessionStore({ checkPeriod: 86400000 }),
+  resave: false,
+  saveUninitialized: false,
+  secret: process.env.SESSION_SECRET || "rio-news-portal-secret",
+});
 
-app.use(passport.initialize());
-app.use(passport.session());
+const passportInit = passport.initialize();
+const passportSess = passport.session();
+
+function isPublicReadRequest(req: Request): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  const p = req.path || "";
+  return (
+    p.startsWith("/api/news") ||
+    p.startsWith("/api/events") ||
+    p.startsWith("/api/sports") ||
+    p.startsWith("/sitemap") ||
+    p === "/rss.xml" ||
+    p.startsWith("/noticia/")
+  );
+}
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (isPublicReadRequest(req)) return next();
+  sessionMiddleware(req, res, (err) => {
+    if (err) return next(err);
+    passportInit(req, res, (err2) => {
+      if (err2) return next(err2);
+      passportSess(req, res, next);
+    });
+  });
+});
 
 // Aguarda registro das rotas (evita race condition no cold start da Vercel)
 let routesReady = false;

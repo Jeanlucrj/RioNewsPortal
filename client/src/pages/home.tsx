@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { Header } from "@/components/header";
@@ -10,7 +10,8 @@ import type { NewsArticle, Event } from "@shared/schema";
 import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { getDefaultImage } from "@/lib/image-service";
 import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { useLanguage, withLangParam, prefetchArticle } from "@/lib/i18n";
+import { queryClient } from "@/lib/queryClient";
 
 const PAGE_SIZE = 9;
 
@@ -24,26 +25,44 @@ interface NewsPage {
 export default function Home() {
   const [page, setPage] = useState(1);
   const [heroIndex, setHeroIndex] = useState(0);
+  const { lang, t, dateLocale } = useLanguage();
 
   const { data: newsPage, isLoading: newsLoading } = useQuery<NewsPage>({
-    queryKey: ["/api/news", page],
-    queryFn: () => fetch(`/api/news?page=${page}&limit=${PAGE_SIZE}`).then((r) => r.json()),
+    queryKey: ["/api/news", page, lang],
+    queryFn: () => fetch(withLangParam(`/api/news?page=${page}&limit=${PAGE_SIZE}`, lang)).then((r) => r.json()),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
     refetchInterval: 300000,
   });
 
   const { data: mostRead } = useQuery<NewsArticle[]>({
-    queryKey: ["/api/news/most-read"],
-    queryFn: () => fetch("/api/news/most-read?limit=5").then((r) => r.json()),
+    queryKey: ["/api/news/most-read", lang],
+    queryFn: () => fetch(withLangParam("/api/news/most-read?limit=5", lang)).then((r) => r.json()),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
     refetchInterval: 300000,
   });
 
   const { data: events, isLoading: eventsLoading } = useQuery<Event[]>({
     queryKey: ["/api/events"],
+    staleTime: 5 * 60 * 1000,
   });
 
   const news = newsPage?.news ?? [];
   const total = newsPage?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
+
+  // Prefetch next page quietly so pagination feels instant
+  useEffect(() => {
+    if (page < totalPages && lang === "pt") {
+      const next = page + 1;
+      queryClient.prefetchQuery({
+        queryKey: ["/api/news", next, lang],
+        queryFn: () => fetch(`/api/news?page=${next}&limit=${PAGE_SIZE}`).then((r) => r.json()),
+        staleTime: 5 * 60 * 1000,
+      });
+    }
+  }, [page, totalPages, lang]);
 
   // Hero pool: front-page leads first, then other originals, then RSS — only on page 1
   const heroPool = page === 1
@@ -68,7 +87,7 @@ export default function Home() {
     <div className="min-h-screen flex flex-col">
       <Header />
       <main className="flex-1">
-        {newsLoading ? (
+        {newsLoading && news.length === 0 ? (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
             <div className="h-96 bg-muted rounded-md animate-pulse mb-8" />
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -88,12 +107,13 @@ export default function Home() {
                     alt={featuredNews.title}
                     className="absolute inset-0 w-full h-full object-cover object-center"
                     loading="eager"
+                    decoding="async"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
                   <div className="relative h-full flex items-end pb-6 sm:pb-8 md:pb-10 lg:pb-12 px-4 sm:px-6 md:px-8 lg:px-10">
                     <div className="max-w-3xl">
                       <span className="inline-block px-2 py-0.5 sm:px-3 sm:py-1 bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wide rounded mb-2 sm:mb-4">
-                        {(featuredNews.source === "Diário do Carioca" || featuredNews.isManual) ? "Nossa Redação" : "Destaque"}
+                        {(featuredNews.source === "Diário do Carioca" || featuredNews.isManual) ? t("home.ourNewsroom") : t("home.featured")}
                       </span>
                       <h2 className="text-xl sm:text-2xl md:text-4xl lg:text-5xl font-bold font-serif text-white mb-2 sm:mb-3 md:mb-4 leading-tight line-clamp-3">
                         {featuredNews.title}
@@ -103,9 +123,10 @@ export default function Home() {
                       </p>
                       <Link
                         href={`/noticia/${encodeURIComponent(featuredNews.slug || featuredNews.id)}`}
+                        onMouseEnter={() => prefetchArticle(featuredNews.slug || featuredNews.id, lang)}
                         className="inline-flex items-center px-4 py-2 sm:px-5 sm:py-2.5 md:px-6 md:py-3 bg-primary text-primary-foreground rounded-md text-sm sm:text-base font-semibold hover:bg-primary/90 transition-colors"
                       >
-                        Ler Notícia
+                        {t("home.readMore")}
                       </Link>
                     </div>
                   </div>
@@ -121,7 +142,7 @@ export default function Home() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 mb-6">
                     <Newspaper className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
-                    <h2 className="text-xl sm:text-2xl md:text-3xl font-bold font-serif">Notícias Recentes</h2>
+                    <h2 className="text-xl sm:text-2xl md:text-3xl font-bold font-serif">{t("home.recent")}</h2>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {gridNews.map((article) => (
@@ -139,7 +160,7 @@ export default function Home() {
                         disabled={page === 1}
                       >
                         <ChevronLeft className="h-4 w-4" />
-                        Anterior
+                        {t("page.prev")}
                       </Button>
                       <div className="flex gap-1">
                         {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
@@ -163,7 +184,7 @@ export default function Home() {
                         onClick={() => { setPage((p) => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}
                         disabled={page === totalPages}
                       >
-                        Próxima
+                        {t("page.next")}
                         <ChevronRight className="h-4 w-4" />
                       </Button>
                     </div>
@@ -176,13 +197,14 @@ export default function Home() {
                     <div className="sticky top-20">
                       <div className="flex items-center gap-2 mb-4">
                         <TrendingUp className="h-5 w-5 text-red-500" />
-                        <h3 className="text-xl font-bold font-serif">Mais Lidas</h3>
+                        <h3 className="text-xl font-bold font-serif">{t("home.mostRead")}</h3>
                       </div>
                       <div className="space-y-4">
                         {mostRead.map((article, idx) => (
                           <Link
                             key={article.id}
                             href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}
+                            onMouseEnter={() => prefetchArticle(article.slug || article.id, lang)}
                             className="flex gap-3 group"
                           >
                             <span className="text-3xl font-bold text-muted-foreground/30 leading-none w-8 shrink-0 mt-1">
@@ -194,9 +216,9 @@ export default function Home() {
                               </p>
                               <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                                 <Eye className="h-3 w-3" />
-                                <span>{(article.views ?? 0).toLocaleString("pt-BR")} leituras</span>
+                                <span>{(article.views ?? 0).toLocaleString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR")} {t("home.reads")}</span>
                                 <span>·</span>
-                                <span>{formatDistanceToNow(new Date(article.publishedAt), { addSuffix: true, locale: ptBR })}</span>
+                                <span>{formatDistanceToNow(new Date(article.publishedAt), { addSuffix: true, locale: dateLocale })}</span>
                               </div>
                             </div>
                           </Link>
@@ -213,7 +235,7 @@ export default function Home() {
               <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 <div className="flex items-center gap-3 mb-6">
                   <CalendarIcon className="h-6 w-6 text-primary" />
-                  <h2 className="text-3xl font-bold font-serif">Agenda de Eventos</h2>
+                  <h2 className="text-3xl font-bold font-serif">{t("home.events")}</h2>
                 </div>
                 {eventsLoading ? (
                   <div className="space-y-4">

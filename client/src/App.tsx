@@ -5,10 +5,11 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Home from "@/pages/home";
+import Category from "@/pages/category";
+import Article from "@/pages/article";
+import { LanguageProvider } from "@/lib/i18n";
 
-// Home ships in the main bundle; every other page loads on demand
-const Category = lazy(() => import("@/pages/category"));
-const Article = lazy(() => import("@/pages/article"));
+// Core reader routes (Home, Category, Article) ship in the main bundle for instant navigation
 const Login = lazy(() => import("@/pages/login"));
 const Register = lazy(() => import("@/pages/register"));
 const Admin = lazy(() => import("@/pages/admin"));
@@ -84,10 +85,12 @@ function Router() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
+      <LanguageProvider>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </LanguageProvider>
     </QueryClientProvider>
   );
 }

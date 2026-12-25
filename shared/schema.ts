@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, json } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, json, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -57,7 +57,22 @@ export const newsArticles = pgTable("news_articles", {
   views: integer("views").notNull().default(0),
   tags: json("tags").$type<string[]>().default([]),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (table) => [
+  index("idx_news_pub_recent").on(table.isDraft, table.publishedAt),
+  index("idx_news_cat_pub").on(table.isDraft, table.category, table.publishedAt),
+]);
+
+export const articleTranslations = pgTable("article_translations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  articleId: varchar("article_id").notNull(),
+  lang: varchar("lang", { length: 5 }).notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  content: text("content"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("idx_article_translations_article_lang").on(table.articleId, table.lang),
+]);
 
 export const insertNewsArticleSchema = createInsertSchema(newsArticles).omit({
   id: true,

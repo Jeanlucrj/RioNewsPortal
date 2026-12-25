@@ -4,25 +4,14 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
-import { ptBR } from "date-fns/locale";
 import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
+import { useLanguage, prefetchArticle } from "@/lib/i18n";
 
 interface NewsCardProps {
   article: NewsArticle;
   featured?: boolean;
   onClick?: () => void;
 }
-
-const categoryLabels: Record<string, string> = {
-  cultura: "CULTURA",
-  esportes: "ESPORTES",
-  shows: "SHOWS",
-  gastronomia: "GASTRONOMIA",
-  internacional: "INTERNACIONAL",
-  "vida-noturna": "VIDA NOTURNA",
-  geral: "GERAL",
-  cidade: "CIDADE",
-};
 
 const categoryColors: Record<string, string> = {
   cultura: "bg-purple-500 hover:bg-purple-600 text-white border-0",
@@ -36,17 +25,20 @@ const categoryColors: Record<string, string> = {
 };
 
 export function NewsCard({ article, featured = false, onClick }: NewsCardProps) {
+  const { lang, categoryLabel, dateLocale } = useLanguage();
+
   const timeAgo = formatDistanceToNow(new Date(article.publishedAt), {
     addSuffix: true,
-    locale: ptBR,
+    locale: dateLocale,
   });
 
-  // Get appropriate default image based on category and content
   const imageUrl = article.imageUrl || getDefaultImage(
     article.category,
     article.title,
     article.description
   );
+
+  const slugOrId = article.slug || article.id;
 
   const content = (
     <Card
@@ -57,6 +49,8 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
         <img
           src={imageUrl}
           alt={article.title}
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover"
           data-testid={`img-article-${article.id}`}
           onLoad={(e) => {
@@ -82,7 +76,7 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
           className={`mb-3 uppercase text-xs font-bold tracking-wider px-3 py-1 rounded-md ${categoryColors[article.category]}`}
           data-testid={`badge-category-${article.id}`}
         >
-          {categoryLabels[article.category]}
+          {categoryLabel(article.category)}
         </Badge>
         <h3
           className={`font-semibold mb-2 line-clamp-2 ${featured ? "text-xl sm:text-2xl md:text-3xl font-serif" : "text-base sm:text-xl"}`}
@@ -112,7 +106,13 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
   );
 
   return (
-    <Link href={`/noticia/${encodeURIComponent(article.slug || article.id)}`} onClick={onClick} data-testid={`link-article-${article.id}`}>
+    <Link
+      href={`/noticia/${encodeURIComponent(slugOrId)}`}
+      onClick={onClick}
+      onMouseEnter={() => prefetchArticle(slugOrId, lang)}
+      onFocus={() => prefetchArticle(slugOrId, lang)}
+      data-testid={`link-article-${article.id}`}
+    >
       {content}
     </Link>
   );

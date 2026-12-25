@@ -1,61 +1,61 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Zap } from "lucide-react";
 import type { NewsArticle } from "@shared/schema";
+import { useLanguage, withLangParam, prefetchArticle } from "@/lib/i18n";
 
 interface BreakingNewsTickerProps {
-  category?: string;        // if set, fetch ONLY this category
-  excludeCategory?: string; // if set, exclude this category from general feed
+  category?: string;
+  excludeCategory?: string;
   label?: string;
 }
 
-export function BreakingNewsTicker({ category, excludeCategory, label = "Últimas" }: BreakingNewsTickerProps) {
-  const [headlines, setHeadlines] = useState<NewsArticle[]>([]);
+export function BreakingNewsTicker({ category, excludeCategory, label }: BreakingNewsTickerProps) {
+  const { lang, t } = useLanguage();
+  const displayLabel = label ?? t("ticker.latest");
 
-  useEffect(() => {
-    const url = category
-      ? `/api/news/category/${category}?page=1&limit=15`
-      : `/api/news?page=1&limit=30`; // fetch more to have enough after filtering
+  const baseUrl = category
+    ? `/api/news/category/${category}?page=1&limit=15`
+    : `/api/news?page=1&limit=15`;
 
-    fetch(url)
-      .then((r) => r.json())
-      .then((data) => {
-        let articles: NewsArticle[] = data?.news ?? data ?? [];
-        if (!Array.isArray(articles)) articles = [];
-
-        // Exclude specific category if requested (e.g. exclude sports from header)
-        if (excludeCategory) {
-          articles = articles.filter(a => a.category !== excludeCategory);
-        }
-
-        if (articles.length > 0) {
-          setHeadlines(articles.slice(0, 8));
-        }
-      })
-      .catch(() => {/* fail silently */});
-  }, [category, excludeCategory]);
+  const { data: headlines = [] } = useQuery<NewsArticle[]>({
+    queryKey: ["ticker", category || "all", excludeCategory || "", lang],
+    queryFn: async () => {
+      const res = await fetch(withLangParam(baseUrl, lang));
+      const data = await res.json();
+      let articles: NewsArticle[] = Array.isArray(data?.news)
+        ? data.news
+        : Array.isArray(data)
+          ? data
+          : [];
+      if (excludeCategory) {
+        articles = articles.filter((a) => a.category !== excludeCategory);
+      }
+      return articles.slice(0, 8);
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+  });
 
   if (headlines.length === 0) return null;
 
-  // Duplicate for seamless loop
   const items = [...headlines, ...headlines];
 
   return (
     <div className="bg-primary text-primary-foreground overflow-hidden">
       <div className="max-w-7xl mx-auto flex items-stretch">
-        {/* Label */}
         <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white shrink-0 z-10 text-xs font-bold uppercase tracking-wide">
           <Zap className="h-3 w-3 fill-current" />
-          {label}
+          {displayLabel}
         </div>
 
-        {/* Scrolling track */}
         <div className="relative overflow-hidden flex-1">
           <div className="flex animate-ticker whitespace-nowrap">
             {items.map((article, i) => (
               <Link
                 key={`${article.id}-${i}`}
                 href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}
+                onMouseEnter={() => prefetchArticle(article.slug || article.id, lang)}
                 className="inline-flex items-center gap-2 px-6 py-1.5 text-xs hover:underline shrink-0"
               >
                 <span className="w-1 h-1 rounded-full bg-primary-foreground/60 shrink-0" />

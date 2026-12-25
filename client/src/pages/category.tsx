@@ -1,12 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useRoute } from "wouter";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { Button } from "@/components/ui/button";
 import type { NewsArticle, NewsCategory } from "@shared/schema";
 import { Filter, ChevronLeft, ChevronRight } from "lucide-react";
+import { useLanguage, withLangParam } from "@/lib/i18n";
 
 const PAGE_SIZE = 12;
 
@@ -17,15 +18,15 @@ interface NewsPage {
   limit: number;
 }
 
-const categoryConfig: Record<NewsCategory, { label: string; gradient: string }> = {
-  cultura: { label: "Cultura", gradient: "from-purple-600 to-purple-400" },
-  esportes: { label: "Esportes", gradient: "from-green-600 to-green-400" },
-  shows: { label: "Shows", gradient: "from-pink-600 to-pink-400" },
-  gastronomia: { label: "Gastronomia", gradient: "from-orange-600 to-orange-400" },
-  internacional: { label: "Internacional", gradient: "from-blue-600 to-blue-400" },
-  "vida-noturna": { label: "Vida Noturna", gradient: "from-purple-600 to-indigo-400" },
-  cidade: { label: "Cidade", gradient: "from-cyan-600 to-cyan-400" },
-  geral: { label: "Geral", gradient: "from-primary to-chart-2" },
+const categoryGradients: Record<NewsCategory, string> = {
+  cultura: "from-purple-600 to-purple-400",
+  esportes: "from-green-600 to-green-400",
+  shows: "from-pink-600 to-pink-400",
+  gastronomia: "from-orange-600 to-orange-400",
+  internacional: "from-blue-600 to-blue-400",
+  "vida-noturna": "from-purple-600 to-indigo-400",
+  cidade: "from-cyan-600 to-cyan-400",
+  geral: "from-primary to-chart-2",
 };
 
 export default function Category() {
@@ -33,18 +34,33 @@ export default function Category() {
   const category = params?.category as NewsCategory;
   const [filter, setFilter] = useState<"recentes" | "populares">("recentes");
   const [page, setPage] = useState(1);
+  const { lang, t, categoryLabel } = useLanguage();
 
+  // Reset pagination whenever category changes
+  useEffect(() => {
+    setPage(1);
+  }, [category]);
+
+  const sortParam = filter === "populares" ? "popular" : "recentes";
   const { data: newsPage, isLoading } = useQuery<NewsPage>({
-    queryKey: ["/api/news/category", category, filter, page],
+    queryKey: ["/api/news/category", category, sortParam, page, lang],
     queryFn: () =>
-      fetch(`/api/news/category/${category}?page=${page}&limit=${PAGE_SIZE}&sort=${filter === "populares" ? "popular" : "recentes"}`).then((r) => r.json()),
+      fetch(
+        withLangParam(
+          `/api/news/category/${category}?page=${page}&limit=${PAGE_SIZE}&sort=${sortParam}`,
+          lang
+        )
+      ).then((r) => r.json()),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
     enabled: !!category,
   });
 
   const news = newsPage?.news ?? [];
   const total = newsPage?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
-  const config = category ? categoryConfig[category] : categoryConfig.geral;
+  const gradient = (category && categoryGradients[category]) || categoryGradients.geral;
+  const label = categoryLabel(category || "geral");
 
   const handleFilter = (f: "recentes" | "populares") => {
     setFilter(f);
@@ -55,13 +71,13 @@ export default function Category() {
     <div className="min-h-screen flex flex-col">
       <Header />
       <main className="flex-1">
-        <div className={`bg-gradient-to-r ${config.gradient} py-10`}>
+        <div className={`bg-gradient-to-r ${gradient} py-10`}>
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <h1 className="text-4xl md:text-5xl font-bold font-serif text-white mb-2" data-testid="text-category-title">
-              {config.label}
+              {label}
             </h1>
             <p className="text-white/90 text-lg">
-              As últimas notícias sobre {config.label.toLowerCase()} no Rio de Janeiro
+              {t("cat.subtitle", { cat: label.toLowerCase() })}
             </p>
           </div>
         </div>
@@ -78,7 +94,7 @@ export default function Category() {
                   onClick={() => handleFilter("recentes")}
                   data-testid="button-filter-recentes"
                 >
-                  Mais Recentes
+                  {t("cat.newest")}
                 </Button>
                 <Button
                   variant={filter === "populares" ? "default" : "outline"}
@@ -86,19 +102,19 @@ export default function Category() {
                   onClick={() => handleFilter("populares")}
                   data-testid="button-filter-populares"
                 >
-                  Mais Lidas
+                  {t("cat.popular")}
                 </Button>
               </div>
             </div>
             {total > 0 && (
               <span className="text-sm text-muted-foreground">
-                {total} {total === 1 ? "notícia" : "notícias"}
+                {total} {total === 1 ? t("cat.news_one") : t("cat.news_many")}
               </span>
             )}
           </div>
 
           {/* Grid */}
-          {isLoading ? (
+          {isLoading && news.length === 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[...Array(9)].map((_, i) => (
                 <div key={i} className="h-80 bg-muted rounded-md animate-pulse" />
@@ -113,7 +129,7 @@ export default function Category() {
           ) : (
             <div className="text-center py-12">
               <p className="text-muted-foreground" data-testid="text-no-news">
-                Nenhuma notícia encontrada nesta categoria
+                {t("cat.empty")}
               </p>
             </div>
           )}
@@ -128,7 +144,7 @@ export default function Category() {
                 disabled={page === 1}
               >
                 <ChevronLeft className="h-4 w-4" />
-                Anterior
+                {t("page.prev")}
               </Button>
               <div className="flex gap-1">
                 {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
@@ -152,7 +168,7 @@ export default function Category() {
                 onClick={() => { setPage((p) => Math.min(totalPages, p + 1)); window.scrollTo({ top: 0, behavior: "smooth" }); }}
                 disabled={page === totalPages}
               >
-                Próxima
+                {t("page.next")}
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>

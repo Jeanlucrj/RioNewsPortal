@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { NewsCard } from "@/components/news-card";
 import type { NewsArticle } from "@shared/schema";
+import { useLanguage, withLangParam } from "@/lib/i18n";
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -13,10 +14,16 @@ interface SearchModalProps {
 
 export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const [searchTerm, setSearchTerm] = useState("");
+  const { lang, t } = useLanguage();
 
   const { data: results, isLoading } = useQuery<NewsArticle[]>({
-    queryKey: ["/api", "news", `search?q=${searchTerm}`],
+    queryKey: ["/api/news/search", searchTerm, lang],
+    queryFn: () =>
+      fetch(withLangParam(`/api/news/search?q=${encodeURIComponent(searchTerm)}`, lang)).then((r) =>
+        r.json()
+      ),
     enabled: searchTerm.length >= 3,
+    staleTime: 60 * 1000,
   });
 
   if (!isOpen) return null;
@@ -36,7 +43,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
             <Search className="h-6 w-6 text-muted-foreground" />
             <Input
               type="search"
-              placeholder="Buscar notícias..."
+              placeholder={t("search.placeholder")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="flex-1 text-lg border-0 focus-visible:ring-0 px-0"
@@ -55,7 +62,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
 
           {searchTerm.length > 0 && searchTerm.length < 3 && (
             <p className="text-muted-foreground text-sm">
-              Digite pelo menos 3 caracteres para buscar
+              {t("search.minChars")}
             </p>
           )}
 
@@ -80,7 +87,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
 
           {results && results.length === 0 && searchTerm.length >= 3 && (
             <p className="text-muted-foreground text-center py-12" data-testid="text-no-results">
-              Nenhum resultado encontrado
+              {t("search.noResults")}
             </p>
           )}
         </div>

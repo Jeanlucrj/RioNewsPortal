@@ -13,17 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
-
-const categoryLabels: Record<string, string> = {
-  cultura: "Cultura",
-  esportes: "Esportes",
-  shows: "Shows",
-  gastronomia: "Gastronomia",
-  internacional: "Internacional",
-  "vida-noturna": "Vida Noturna",
-  cidade: "Cidade",
-  geral: "Geral",
-};
+import { useLanguage, withLangParam, findCachedArticle } from "@/lib/i18n";
 
 const categoryColors: Record<string, string> = {
   cultura: "bg-purple-500 text-white",
@@ -50,17 +40,27 @@ export default function Article() {
   const [, params] = useRoute("/noticia/:id");
   const articleId = params?.id ? decodeURIComponent(params.id) : undefined;
   const [copied, setCopied] = useState(false);
+  const { lang, t, categoryLabel, dateLocale } = useLanguage();
 
-  const { data: article, isLoading } = useQuery<NewsArticle>({
-    queryKey: [`/api/news/${encodeURIComponent(articleId || "")}`],
+  const { data: article, isLoading, isFetching, isPlaceholderData } = useQuery<NewsArticle | null>({
+    queryKey: ["/api/news/item", articleId, lang],
+    queryFn: () =>
+      fetch(withLangParam(`/api/news/${encodeURIComponent(articleId || "")}`, lang)).then((r) =>
+        r.ok ? r.json() : null
+      ),
+    placeholderData: () => (articleId ? findCachedArticle(articleId) ?? null : null),
+    staleTime: 5 * 60 * 1000,
     enabled: !!articleId,
   });
 
   // Related articles (same category, excluding current)
   const { data: relatedPage } = useQuery<NewsPage>({
-    queryKey: ["/api/news/category", article?.category],
+    queryKey: ["/api/news/category", article?.category, "recentes", 1, lang],
     queryFn: () =>
-      fetch(`/api/news/category/${article!.category}?page=1&limit=9`).then((r) => r.json()),
+      fetch(
+        withLangParam(`/api/news/category/${article!.category}?page=1&limit=9`, lang)
+      ).then((r) => r.json()),
+    staleTime: 5 * 60 * 1000,
     enabled: !!article?.category,
   });
 
@@ -153,7 +153,7 @@ export default function Article() {
         <Header />
         <main className="flex-1 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <p className="text-center text-muted-foreground" data-testid="text-article-not-found">
-            Notícia não encontrada
+            {t("art.notFound")}
           </p>
         </main>
         <Footer />
@@ -163,7 +163,7 @@ export default function Article() {
 
   const timeAgo = formatDistanceToNow(new Date(article.publishedAt), {
     addSuffix: true,
-    locale: ptBR,
+    locale: dateLocale || ptBR,
   });
 
   const cleanDesc = article.description?.replace(/<[^>]*>?/gm, '').trim() || "";
@@ -219,16 +219,23 @@ export default function Article() {
         <article className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           {/* Breadcrumb */}
           <nav className="text-sm text-muted-foreground mb-6" data-testid="breadcrumb">
-            <Link href="/" className="hover:text-foreground">Home</Link>
+            <Link href="/" className="hover:text-foreground">{t("nav.home")}</Link>
             {" / "}
             <Link href={`/categoria/${article.category}`} className="hover:text-foreground">
-              {categoryLabels[article.category]}
+              {categoryLabel(article.category)}
             </Link>
           </nav>
 
-          <Badge className={`mb-4 uppercase text-xs font-bold tracking-wide ${categoryColors[article.category]}`} data-testid="badge-article-category">
-            {categoryLabels[article.category]}
-          </Badge>
+          <div className="flex items-center gap-2 mb-4">
+            <Badge className={`uppercase text-xs font-bold tracking-wide ${categoryColors[article.category]}`} data-testid="badge-article-category">
+              {categoryLabel(article.category)}
+            </Badge>
+            {isFetching && isPlaceholderData && lang !== "pt" && (
+              <Badge variant="outline" className="text-xs animate-pulse">
+                {t("art.translating")}
+              </Badge>
+            )}
+          </div>
 
           <h1 className="text-4xl md:text-5xl font-bold font-serif mb-6 leading-tight" data-testid="text-article-title">
             {article.title}
@@ -239,13 +246,13 @@ export default function Article() {
               <Calendar className="h-4 w-4" />
               {timeAgo}
             </span>
-            {article.source && <span data-testid="text-article-source">Fonte: {article.source}</span>}
-            {article.author && <span data-testid="text-article-author">Por {article.author}</span>}
+            {article.source && <span data-testid="text-article-source">{t("art.source")}: {article.source}</span>}
+            {article.author && <span data-testid="text-article-author">{t("art.by")} {article.author}</span>}
             {article.url && (
               <a href={article.url} target="_blank" rel="noopener noreferrer nofollow"
                 className="flex items-center gap-1 text-primary hover:underline" data-testid="link-article-source">
                 <ExternalLink className="h-4 w-4" />
-                Ver fonte original
+                {t("art.viewOriginal")}
               </a>
             )}
           </div>
@@ -271,7 +278,7 @@ export default function Article() {
           {/* Share bar */}
           <div className="flex items-center flex-wrap gap-2 mb-8 pb-8 border-b">
             <Share2 className="h-5 w-5 text-muted-foreground" />
-            <span className="text-sm text-muted-foreground mr-1">Compartilhar:</span>
+            <span className="text-sm text-muted-foreground mr-1">{t("art.share")}</span>
 
             <Button variant="outline" size="sm" onClick={() => handleShare("whatsapp")}
               className="gap-2 text-green-600 border-green-200 hover:bg-green-50 hover:text-green-700 dark:hover:bg-green-950"
@@ -292,7 +299,7 @@ export default function Article() {
 
             <Button variant="outline" size="sm" onClick={() => handleShare("copy")} data-testid="button-share-copy">
               {copied ? <Check className="h-4 w-4 mr-2 text-green-500" /> : <Copy className="h-4 w-4 mr-2" />}
-              {copied ? "Copiado!" : "Copiar link"}
+              {copied ? t("art.copied") : t("art.copyLink")}
             </Button>
           </div>
 
@@ -343,11 +350,11 @@ export default function Article() {
 
           {article.url && article.url.startsWith("http") && (
             <div className="mt-8 p-6 bg-muted rounded-lg">
-              <p className="text-sm text-muted-foreground mb-3">Leia a matéria completa na fonte original:</p>
+              <p className="text-sm text-muted-foreground mb-3">{t("art.readOriginalPrompt")}</p>
               <Button asChild data-testid="button-read-original">
                 <a href={article.url} target="_blank" rel="noopener noreferrer nofollow">
                   <ExternalLink className="h-4 w-4 mr-2" />
-                  Ver notícia original
+                  {t("art.readOriginalBtn")}
                 </a>
               </Button>
             </div>
@@ -358,7 +365,7 @@ export default function Article() {
         {relatedArticles.length > 0 && (
           <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
             <div className="border-t pt-10">
-              <h2 className="text-2xl font-bold font-serif mb-6">Veja também</h2>
+              <h2 className="text-2xl font-bold font-serif mb-6">{t("art.related")}</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {relatedArticles.map((a) => (
                   <NewsCard key={a.id} article={a} />

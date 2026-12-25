@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Search, Menu } from "lucide-react";
+import { Search, Menu, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useState } from "react";
@@ -8,25 +8,33 @@ import { BreakingNewsTicker } from "@/components/breaking-news-ticker";
 import { WeatherWidget } from "@/components/weather-widget";
 import { SportsScores } from "@/components/sports-scores";
 import { BrandLogo } from "@/components/brand-logo";
+import { useLanguage, prefetchCategory, type SupportedLang } from "@/lib/i18n";
 import type { NewsCategory } from "@shared/schema";
 
 const SHOW_SPORTS_SCORES = false;
 
-const categories: { id: NewsCategory; label: string; color: string }[] = [
-  { id: "cidade", label: "Cidade", color: "primary" },
-  { id: "cultura", label: "Cultura", color: "cultura" },
-  { id: "esportes", label: "Esportes", color: "esportes" },
-  { id: "shows", label: "Shows", color: "shows" },
-  { id: "vida-noturna", label: "Vida Noturna", color: "vida-noturna" },
-  { id: "gastronomia", label: "Gastronomia", color: "gastronomia" },
-  { id: "internacional", label: "Internacional", color: "internacional" },
-  { id: "geral", label: "Geral", color: "primary" },
+const categoryIds: { id: NewsCategory; color: string }[] = [
+  { id: "cidade", color: "primary" },
+  { id: "cultura", color: "cultura" },
+  { id: "esportes", color: "esportes" },
+  { id: "shows", color: "shows" },
+  { id: "vida-noturna", color: "vida-noturna" },
+  { id: "gastronomia", color: "gastronomia" },
+  { id: "internacional", color: "internacional" },
+  { id: "geral", color: "primary" },
+];
+
+const LANG_OPTIONS: { code: SupportedLang; label: string }[] = [
+  { code: "pt", label: "PT" },
+  { code: "en", label: "EN" },
+  { code: "es", label: "ES" },
 ];
 
 export function Header() {
   const [location] = useLocation();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const { lang, setLang, t, categoryLabel } = useLanguage();
 
   const isActive = (path: string) => location === path;
 
@@ -39,24 +47,29 @@ export function Header() {
               href="/"
               data-testid="link-home"
               className="shrink-0"
-              aria-label="Diário do Carioca — Início"
+              aria-label={`Diário do Carioca — ${t("nav.home")}`}
             >
               <BrandLogo size="md" />
             </Link>
 
             <nav className="hidden lg:flex items-center gap-0.5 min-w-0">
-              {categories.map((cat) => (
-                <Link key={cat.id} href={`/categoria/${cat.id}`}>
+              {categoryIds.map((cat) => (
+                <Link
+                  key={cat.id}
+                  href={`/categoria/${cat.id}`}
+                  onMouseEnter={() => prefetchCategory(cat.id, lang)}
+                  onFocus={() => prefetchCategory(cat.id, lang)}
+                >
                   <Button
                     variant="ghost"
                     size="sm"
-                    className={`relative px-2.5 text-sm whitespace-nowrap ${isActive(`/categoria/${cat.id}`) ? "text-foreground" : ""}`}
+                    className={`relative px-2 text-sm whitespace-nowrap ${isActive(`/categoria/${cat.id}`) ? "text-foreground" : ""}`}
                     data-testid={`link-category-${cat.id}`}
                   >
-                    {cat.label}
+                    {categoryLabel(cat.id)}
                     {isActive(`/categoria/${cat.id}`) && (
                       <span
-                        className={`absolute bottom-0 left-0 right-0 h-0.5 bg-${cat.color}`}
+                        className="absolute bottom-0 left-0 right-0 h-0.5"
                         style={{
                           backgroundColor: `hsl(var(--${cat.color}))`,
                         }}
@@ -67,14 +80,36 @@ export function Header() {
               ))}
             </nav>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
+              <div
+                className="hidden sm:flex items-center rounded-md border bg-muted/40 p-0.5"
+                role="group"
+                aria-label="Language"
+              >
+                <Globe className="h-3.5 w-3.5 text-muted-foreground mx-1 shrink-0" />
+                {LANG_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setLang(opt.code)}
+                    data-testid={`button-lang-${opt.code}`}
+                    className={`px-1.5 py-0.5 text-[11px] font-semibold rounded transition-colors ${
+                      lang === opt.code
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <WeatherWidget />
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => setIsSearchOpen(true)}
                 data-testid="button-search"
-                aria-label="Buscar"
+                aria-label={t("nav.search")}
               >
                 <Search className="h-5 w-5" />
               </Button>
@@ -86,7 +121,7 @@ export function Header() {
                 className="lg:hidden"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
                 data-testid="button-menu"
-                aria-label="Menu"
+                aria-label={t("nav.menu")}
               >
                 <Menu className="h-5 w-5" />
               </Button>
@@ -95,7 +130,24 @@ export function Header() {
 
           {isMobileMenuOpen && (
             <nav className="lg:hidden py-4 space-y-2">
-              {categories.map((cat) => (
+              <div className="flex items-center gap-1 pb-2 border-b">
+                <Globe className="h-4 w-4 text-muted-foreground mr-1" />
+                {LANG_OPTIONS.map((opt) => (
+                  <Button
+                    key={opt.code}
+                    variant={lang === opt.code ? "default" : "outline"}
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => {
+                      setLang(opt.code);
+                      setIsMobileMenuOpen(false);
+                    }}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
+              </div>
+              {categoryIds.map((cat) => (
                 <Link key={cat.id} href={`/categoria/${cat.id}`}>
                   <Button
                     variant="ghost"
@@ -103,7 +155,7 @@ export function Header() {
                     onClick={() => setIsMobileMenuOpen(false)}
                     data-testid={`link-mobile-category-${cat.id}`}
                   >
-                    {cat.label}
+                    {categoryLabel(cat.id)}
                   </Button>
                 </Link>
               ))}

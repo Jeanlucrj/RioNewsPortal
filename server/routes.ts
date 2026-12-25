@@ -13,7 +13,13 @@ import { RSSService } from "./services/rss-service.js";
 import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from "./services/ai-editorial-service.js";
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
+import { parseLang, translateArticlesList, translateSingleArticle } from "./services/translation-service.js";
 import { seoService } from "./services/seo-service.js";
+
+function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
+  res.set("Cache-Control", `public, max-age=30, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+  res.set("CDN-Cache-Control", `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+}
 import { sendWelcomeEmail } from "./services/email-service.js";
 import { registerUserSchema, loginUserSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
 
@@ -458,41 +464,45 @@ ${articles.map(article => `  <url>
     }
   });
 
-  // Get all news (with optional pagination: ?page=1&limit=12)
+  // Get all news (with optional pagination: ?page=1&limit=12&lang=pt|en|es)
   app.get("/api/news", async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(50, parseInt(req.query.limit as string) || 12);
     const offset = (page - 1) * limit;
+    const lang = parseLang(req.query.lang);
     try {
       const dbTimeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("DB timeout")), 8000)
       );
       const { news, total } = await Promise.race([storage.getNewsPage({ limit, offset }), dbTimeout]);
       if (total === 0) throw new Error("empty");
-      res.json({ news, total, page, limit });
+      const localized = await translateArticlesList(news, lang);
+      setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
+      res.json({ news: localized, total, page, limit, lang });
     } catch (err) {
       console.warn("⚠️ DB falhou para /api/news, tentando RSS:", err);
       try {
-        // Se cache em memória estiver vazio, busca RSS em tempo real
         let all = rssMemCache.length > 0 ? rssMemCache : await rssService.fetchAllRSSFeeds();
         if (all.length > 0) { rssMemCache = all; rssMemCacheTime = Date.now(); }
         const total = all.length;
-        const paginated = all.slice(offset, offset + limit);
-        res.json({ news: paginated, total, page, limit });
+        const paginated = await translateArticlesList(all.slice(offset, offset + limit), lang);
+        setPublicCache(res, 60, 300);
+        res.json({ news: paginated, total, page, limit, lang });
       } catch (rssErr) {
         console.error("❌ RSS também falhou:", rssErr);
-        res.json({ news: [], total: 0, page, limit });
+        res.json({ news: [], total: 0, page, limit, lang });
       }
     }
   });
 
-  // Get news by category (with pagination)
+  // Get news by category (with pagination & optional lang)
   app.get("/api/news/category/:category", async (req, res) => {
     const category = req.params.category as NewsCategory;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(50, parseInt(req.query.limit as string) || 12);
     const offset = (page - 1) * limit;
     const sortBy = (req.query.sort as string) === "popular" ? "popular" : "recentes";
+    const lang = parseLang(req.query.lang);
     try {
       const dbTimeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("DB timeout")), 5000)
@@ -502,23 +512,33 @@ ${articles.map(article => `  <url>
         dbTimeout,
       ]);
       if (total === 0) throw new Error("empty");
-      res.json({ news, total, page, limit });
+      const localized = await translateArticlesList(news, lang);
+      setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
+      res.json({ news: localized, total, page, limit, lang });
     } catch {
       let all = await getNewsFromRSSCache(category);
       const total = all.length;
-      res.json({ news: all.slice(offset, offset + limit), total, page, limit });
+      const localized = await translateArticlesList(all.slice(offset, offset + limit), lang);
+      setPublicCache(res, 60, 300);
+      res.json({ news: localized, total, page, limit, lang });
     }
   });
 
   // Most read articles
   app.get("/api/news/most-read", async (req, res) => {
     const limit = Math.min(10, parseInt(req.query.limit as string) || 5);
+    const lang = parseLang(req.query.lang);
     try {
       const news = await storage.getMostRead(limit);
-      res.json(news);
+      const localized = await translateArticlesList(news, lang);
+      setPublicCache(res, lang === "pt" ? 180 : 600, 1800);
+      res.json(localized);
     } catch {
       const all = await getNewsFromRSSCache();
-      res.json(all.sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, limit));
+      const sorted = all.sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, limit);
+      const localized = await translateArticlesList(sorted, lang);
+      setPublicCache(res, 60, 300);
+      res.json(localized);
     }
   });
 
@@ -552,17 +572,22 @@ ${articles.map(article => `  <url>
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(50, parseInt(req.query.limit as string) || 12);
     const offset = (page - 1) * limit;
+    const lang = parseLang(req.query.lang);
     try {
       const all = await Promise.race([
         storage.getNews(),
         new Promise<never>((_, r) => setTimeout(() => r(new Error("timeout")), 5000)),
       ]) as NewsArticle[];
       const filtered = all.filter(a => a.tags?.includes(tag));
-      res.json({ news: filtered.slice(offset, offset + limit), total: filtered.length, page, limit, tag });
+      const localized = await translateArticlesList(filtered.slice(offset, offset + limit), lang);
+      setPublicCache(res, 180, 600);
+      res.json({ news: localized, total: filtered.length, page, limit, tag, lang });
     } catch {
       const all = await getNewsFromRSSCache();
       const filtered = all.filter(a => a.tags?.includes(tag));
-      res.json({ news: filtered.slice(offset, offset + limit), total: filtered.length, page, limit, tag });
+      const localized = await translateArticlesList(filtered.slice(offset, offset + limit), lang);
+      setPublicCache(res, 60, 300);
+      res.json({ news: localized, total: filtered.length, page, limit, tag, lang });
     }
   });
 
@@ -570,6 +595,7 @@ ${articles.map(article => `  <url>
   app.get("/api/news/search", async (req, res) => {
     try {
       const query = req.query.q as string;
+      const lang = parseLang(req.query.lang);
 
       if (!query || query.length < 3) {
         return res.json([]);
@@ -581,9 +607,11 @@ ${articles.map(article => `  <url>
       const results = news.filter(article =>
         article.title.toLowerCase().includes(searchTerm) ||
         article.description.toLowerCase().includes(searchTerm)
-      );
+      ).slice(0, 15);
 
-      res.json(results);
+      const localized = await translateArticlesList(results, lang);
+      setPublicCache(res, 60, 300);
+      res.json(localized);
     } catch (error) {
       console.error("Error searching news:", error);
       res.status(500).json({ error: "Failed to search news" });
@@ -601,27 +629,27 @@ ${articles.map(article => `  <url>
     }
   });
 
-  // Get specific news article by ID from database (with RSS cache fallback)
+  // Get specific news article by ID or slug (with fast DB cache + optional EN/ES translation)
   app.get("/api/news/:id", async (req, res) => {
     try {
       const id = decodeURIComponent(req.params.id);
+      const lang = parseLang(req.query.lang);
 
       // 1. Try the database first
       const article = await storage.getNewsById(id);
-      if (article) return res.json(article);
+      if (article) {
+        const localized = await translateSingleArticle(article, lang);
+        setPublicCache(res, 600, 3600);
+        return res.json(localized);
+      }
 
-      // 2. Try in-memory RSS cache
+      // 2. Try in-memory RSS cache (never refetch all 20 RSS feeds synchronously on random misses)
       const fromCache = rssMemCache.find(a => a.id === id || a.slug === id || a.url === id);
-      if (fromCache) return res.json(fromCache);
-
-      // 3. Try fetching RSS live (covers cold-start on Vercel where cache is empty)
-      try {
-        const liveArticles = await rssService.fetchAllRSSFeeds();
-        rssMemCache = liveArticles;
-        rssMemCacheTime = Date.now();
-        const fromLive = liveArticles.find(a => a.id === id || a.slug === id || a.url === id);
-        if (fromLive) return res.json(fromLive);
-      } catch { /* continue to 404 */ }
+      if (fromCache) {
+        const localized = await translateSingleArticle(fromCache, lang);
+        setPublicCache(res, 300, 1200);
+        return res.json(localized);
+      }
 
       return res.status(404).json({ error: "Article not found" });
     } catch (error) {
@@ -932,6 +960,7 @@ ${articles.map(article => `  <url>
         await storage.setCachedEvents(events);
       }
 
+      setPublicCache(res, 300, 900);
       res.json(events);
     } catch (error) {
       console.error("Error fetching events:", error);
