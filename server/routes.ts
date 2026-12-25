@@ -150,8 +150,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     }, 12 * 60 * 60 * 1000);
 
-    // AI auto-generation every 3 hours (capped at 5 articles/day by daily-editorial-planner)
-    setInterval(() => runAIGeneration("scheduled"), 3 * 60 * 60 * 1000);
+    // AI auto-generation every 1 hour (capped at 15 articles/day by daily-editorial-planner: 5 manhã, 5 tarde, 5 noite)
+    setInterval(() => runAIGeneration("scheduled"), 60 * 60 * 1000);
   }
 
   // Note: Mock events disabled - Use POST /api/events/sync to fetch real events from Sympla/Eventbrite
@@ -226,7 +226,7 @@ ${articles.map(article => `  <url>
       if (getAvailableAIProviders().defaultProvider) {
         const aiResult = await runAIGeneration("scheduled");
         if (aiResult && !aiResult.skipped && aiResult.article && aiResult.slot) {
-          log.push(`✅ AI [${aiResult.slot.slotNumber}/5 · ${aiResult.slot.roleLabel}]: "${aiResult.article.title.slice(0, 60)}"`);
+          log.push(`✅ AI [${aiResult.slot.slotNumber}/15 · ${aiResult.slot.roleLabel}]: "${aiResult.article.title.slice(0, 60)}"`);
         } else {
           log.push(`⏭️ AI: ${aiResult?.reason || "ignorado"}`);
         }

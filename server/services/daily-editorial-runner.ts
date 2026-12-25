@@ -2,6 +2,7 @@ import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { storage } from "../storage.js";
 import { generateArticle, getAvailableAIProviders } from "./ai-editorial-service.js";
 import { getDailyEditorialStatus } from "./daily-editorial-planner.js";
+import { translateSingleArticle } from "./translation-service.js";
 
 const STOPWORDS = new Set([
   "para", "como", "mais", "pela", "pelo", "pelos", "pelas", "entre", "sobre", "apos",
@@ -116,10 +117,11 @@ let aiGenerationRunning = false;
 let lastAiGenerationMs = 0;
 
 /**
- * Generates up to 5 original AI articles per day (America/Sao_Paulo):
- *   - Slot 1: Front-page lead (alternating cidade / geral) tagged with "destaque-capa"
- *   - Slots 2–3: Most-read sections not yet published today
- *   - Slots 4–5: Rotation across sections longest without an original article
+ * Generates up to 15 original AI articles per day (America/Sao_Paulo):
+ *   - 3 shifts × 5 articles (Manhã 07h–11h, Tarde 13h–17h, Noite 19h–23h)
+ *   - Slot 1 of each shift: Front-page lead (alternating cidade / geral) tagged "destaque-capa"
+ *   - Slots 2–3 of each shift: Most-read sections inside balanced daily pool
+ *   - Slots 4–5 of each shift: Rotation across sections longest without an original article
  */
 export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "manual") {
   if (!getAvailableAIProviders().defaultProvider) {
@@ -236,6 +238,15 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     });
 
     await storage.clearCache();
+
+    // Auto-pre-translate each new Redação article into ES and EN so multilingual views load instantly
+    try {
+      await translateSingleArticle(article, "es");
+      await translateSingleArticle(article, "en");
+    } catch (trErr: any) {
+      console.warn(`⚠️  [AI] Pré-tradução ES/EN ignorada:`, trErr?.message || trErr);
+    }
+
     console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);
     return {
       skipped: false,

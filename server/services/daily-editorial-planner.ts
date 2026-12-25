@@ -1,7 +1,7 @@
 import { db } from "../../db/index.js";
 import { newsArticles, type NewsCategory } from "../../shared/schema.js";
 
-export const DAILY_AI_QUOTA = Math.max(1, Number(process.env.DAILY_AI_QUOTA) || 5);
+export const DAILY_AI_QUOTA = Math.max(1, Number(process.env.DAILY_AI_QUOTA) || 15);
 
 export const FRONT_PAGE_CATEGORIES: NewsCategory[] = ["cidade", "geral"];
 
@@ -15,6 +15,8 @@ export const ALL_SECTIONS: NewsCategory[] = [
   "vida-noturna",
   "internacional",
 ];
+
+const SHIFT_LABELS = ["Manhã", "Tarde", "Noite"];
 
 export type DailySlotRole = "primeira-pagina" | "secao-mais-lida" | "alternancia";
 
@@ -64,16 +66,16 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
   const viewsByCat = new Map<NewsCategory, number>();
   const originalsCountByCat = new Map<NewsCategory, number>();
   const lastOriginalMsByCat = new Map<NewsCategory, number>();
-  const todayCategories = new Set<NewsCategory>();
+  const todayCountByCat = new Map<NewsCategory, number>();
 
   for (const cat of ALL_SECTIONS) {
     viewsByCat.set(cat, 0);
     originalsCountByCat.set(cat, 0);
     lastOriginalMsByCat.set(cat, 0);
+    todayCountByCat.set(cat, 0);
   }
 
   const todayOriginals: DailyEditorialStatus["todayArticles"] = [];
-  let hasFrontPageToday = false;
 
   for (const row of rows) {
     const cat = (ALL_SECTIONS.includes(row.category as NewsCategory)
@@ -92,8 +94,7 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
       if (pubDate >= todayStart) {
         const tags = Array.isArray(row.tags) ? row.tags : [];
         const isFrontPage = tags.includes("destaque-capa");
-        if (isFrontPage) hasFrontPageToday = true;
-        todayCategories.add(cat);
+        todayCountByCat.set(cat, (todayCountByCat.get(cat) || 0) + 1);
         todayOriginals.push({
           id: row.id,
           title: row.title,
@@ -104,10 +105,6 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
         });
       }
     }
-  }
-
-  if (todayOriginals.length >= 1) {
-    hasFrontPageToday = true;
   }
 
   todayOriginals.sort(
@@ -127,7 +124,7 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
         views: viewsByCat.get(cat) || 0,
         originalsCount: originalsCountByCat.get(cat) || 0,
         lastOriginalAt: lastMs > 0 ? new Date(lastMs).toISOString() : null,
-        publishedToday: todayCategories.has(cat),
+        publishedToday: (todayCountByCat.get(cat) || 0) > 0,
       };
     });
 
@@ -137,32 +134,32 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
 
   if (remaining > 0) {
     const slotNumber = publishedToday + 1;
-    const uncoveredToday = ALL_SECTIONS.filter((c) => !todayCategories.has(c));
-    const pool = uncoveredToday.length > 0 ? uncoveredToday : ALL_SECTIONS;
+    const shiftIndex = Math.min(2, Math.floor(publishedToday / 5));
+    const shiftLabel = SHIFT_LABELS[shiftIndex] || "Turno";
+    const slotInShift = (publishedToday % 5) + 1;
 
-    if (!hasFrontPageToday || slotNumber === 1) {
-      // Slot 1: Front-page lead alternating between cidade and geral
-      const frontPick = [...FRONT_PAGE_CATEGORIES].sort(
-        (a, b) => (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0)
-      )[0];
+    // Pick categories with the lowest count published today so all 8 sections stay evenly balanced
+    const minTodayCount = Math.min(...ALL_SECTIONS.map((c) => todayCountByCat.get(c) || 0));
+    const pool = ALL_SECTIONS.filter((c) => (todayCountByCat.get(c) || 0) === minTodayCount);
+
+    if (slotInShift === 1) {
+      // Slot 1 of each shift (1, 6, 11): Front-page lead alternating cidade / geral
+      const frontPick = [...FRONT_PAGE_CATEGORIES].sort((a, b) => {
+        const lastDiff = (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0);
+        if (lastDiff !== 0) return lastDiff;
+        return (todayCountByCat.get(a) || 0) - (todayCountByCat.get(b) || 0);
+      })[0];
       nextSlot = {
         slotNumber,
         role: "primeira-pagina",
-        roleLabel: "Primeira Página (Capa)",
+        roleLabel: `Primeira Página · ${shiftLabel}`,
         category: frontPick,
-        focus: "Destaque de primeira página com alto impacto prático para o leitor do Rio de Janeiro",
+        focus: `Destaque de primeira página (${shiftLabel}) com alto impacto prático para o leitor do Rio de Janeiro`,
       };
-    } else if (slotNumber === 2 || slotNumber === 3) {
-      // Slots 2–3: Prioritize most-read sections not yet published today
-      const eighteenHoursAgo = Date.now() - 18 * 60 * 60 * 1000;
+    } else if (slotInShift === 2 || slotInShift === 3) {
+      // Slots 2–3 of each shift: Most-read sections inside the balanced pool
       const pick = [...pool].sort((a, b) => {
-        const aRecent = (lastOriginalMsByCat.get(a) || 0) > eighteenHoursAgo ? 1 : 0;
-        const bRecent = (lastOriginalMsByCat.get(b) || 0) > eighteenHoursAgo ? 1 : 0;
         const viewsDiff = (viewsByCat.get(b) || 0) - (viewsByCat.get(a) || 0);
-        if (aRecent !== bRecent && viewsDiff === 0) return aRecent - bRecent;
-        if (aRecent !== bRecent && (viewsByCat.get(a) || 0) > 0 && (viewsByCat.get(b) || 0) > 0) {
-          return aRecent - bRecent;
-        }
         if (viewsDiff !== 0) return viewsDiff;
         const lastDiff = (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0);
         if (lastDiff !== 0) return lastDiff;
@@ -172,11 +169,11 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
       nextSlot = {
         slotNumber,
         role: "secao-mais-lida",
-        roleLabel: "Seção Mais Lida",
+        roleLabel: `Seção Mais Lida · ${shiftLabel}`,
         category: pick,
       };
     } else {
-      // Slots 4–5: Rotate across sections that have gone longest without an original article
+      // Slots 4–5 of each shift: Rotate across sections longest without an original article
       const pick = [...pool].sort((a, b) => {
         const lastDiff = (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0);
         if (lastDiff !== 0) return lastDiff;
@@ -188,7 +185,7 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
       nextSlot = {
         slotNumber,
         role: "alternancia",
-        roleLabel: "Alternância de Seção",
+        roleLabel: `Alternância · ${shiftLabel}`,
         category: pick,
       };
     }

@@ -22,7 +22,7 @@
       "function": "api/schedules/rss-sync"
     },
     "daily-editorial-5x": {
-      "schedule": "0 7,10,13,16,19 * * *",
+      "schedule": "0 7-11,13-17,19-23 * * *",
       "timezone": "America/Sao_Paulo",
       "function": "api/schedules/daily-editorial"
     }
