@@ -5,7 +5,7 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { EventCard } from "@/components/event-card";
-import { RevealOnScroll } from "@/components/cinematic-ui";
+import { RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, Event } from "@shared/schema";
@@ -168,7 +168,8 @@ export default function Home() {
                 onMouseEnter={() => setIsHeroPaused(true)}
                 onMouseLeave={() => setIsHeroPaused(false)}
               >
-                <div className="relative h-[260px] sm:h-[360px] md:h-[460px] lg:h-[520px] max-w-7xl mx-auto rounded-xl overflow-hidden ring-1 ring-white/10 shadow-2xl">
+                <div className="relative h-[320px] sm:h-[420px] md:h-[520px] lg:h-[580px] max-w-7xl mx-auto rounded-xl overflow-hidden ring-1 ring-white/10 shadow-2xl">
+                  <div className="cinema-ambient-beam z-[5]" aria-hidden="true" />
                   <div
                     ref={heroParallaxRef}
                     className="absolute -inset-y-6 inset-x-0 will-change-transform"
@@ -176,6 +177,7 @@ export default function Home() {
                     {heroPool.map((slide, idx) => {
                       const activeIdx = heroIndex % Math.max(heroPool.length, 1);
                       const isActive = idx === activeIdx;
+                      const slideImg = slide.imageUrl || getDefaultImage(slide.category, slide.title, slide.description);
                       return (
                         <div
                           key={slide.id}
@@ -184,18 +186,28 @@ export default function Home() {
                           }`}
                           aria-hidden={!isActive}
                         >
-                          <img
-                            key={`slide-${slide.id}-${isActive ? heroIndex : "idle"}`}
-                            src={slide.imageUrl || getDefaultImage(slide.category, slide.title, slide.description)}
-                            alt={slide.title}
-                            className={`w-full h-full object-cover object-center ${
-                              isActive ? (idx % 2 === 0 ? "ken-burns-in" : "ken-burns-out") : ""
-                            }`}
-                            style={{ animationPlayState: isHeroPaused ? "paused" : "running" }}
-                            loading={idx === 0 ? "eager" : "lazy"}
-                            fetchPriority={idx === 0 ? "high" : "low"}
-                            decoding="async"
-                          />
+                          {isNewsroomArticle(slide) ? (
+                            <EditorialVideoLayer
+                              article={slide}
+                              posterUrl={slideImg}
+                              active={isActive}
+                              eager={idx === 0}
+                              showBadge={true}
+                              className="w-full h-full"
+                            />
+                          ) : (
+                            <img
+                              key={`slide-${slide.id}-${isActive ? heroIndex : "idle"}`}
+                              src={slideImg}
+                              alt={slide.title}
+                              className={`w-full h-full object-cover object-center ${
+                                isActive ? "ken-burns-cinematic" : ""
+                              }`}
+                              loading={idx === 0 ? "eager" : "lazy"}
+                              fetchPriority={idx === 0 ? "high" : "low"}
+                              decoding="async"
+                            />
+                          )}
                         </div>
                       );
                     })}
@@ -299,7 +311,7 @@ export default function Home() {
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                         {newsroomStrip.map((article, idx) => (
                           <RevealOnScroll key={article.id} delayMs={idx * 70}>
-                            <NewsCard article={article} />
+                            <NewsCard article={article} cinematicVideo />
                           </RevealOnScroll>
                         ))}
                       </div>

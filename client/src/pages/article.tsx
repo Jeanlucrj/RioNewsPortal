@@ -5,7 +5,7 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { AdSlot } from "@/components/ad-slot";
-import { ReadingProgressBar, RevealOnScroll } from "@/components/cinematic-ui";
+import { ReadingProgressBar, RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/components/cinematic-ui";
 import type { NewsArticle } from "@shared/schema";
 import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
 import { sanitizeHtml } from "@/lib/sanitize";
@@ -259,26 +259,40 @@ export default function Article() {
             )}
           </div>
 
-          <div className="relative mb-8 rounded-xl overflow-hidden shadow-lg ring-1 ring-border/50">
-            <img
-              src={heroImage}
-              alt={article.title}
-              width={1200}
-              height={675}
-              loading="eager"
-              fetchPriority="high"
-              className="w-full h-auto max-h-96 object-cover article-cover-settle"
-              data-testid="img-article-hero"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.dataset.fallbackApplied) return;
-                img.dataset.fallbackApplied = "1";
-                const fallback = getDefaultImage(article.category, article.title, article.description);
-                img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
-              }}
-            />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
-          </div>
+          {isNewsroomArticle(article) ? (
+            <div className="relative mb-8 h-[240px] sm:h-[360px] md:h-[440px] rounded-xl overflow-hidden shadow-2xl ring-1 ring-primary/30">
+              <EditorialVideoLayer
+                article={article}
+                posterUrl={heroImage}
+                active={true}
+                eager={true}
+                showBadge={true}
+                className="w-full h-full"
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/40 to-transparent" />
+            </div>
+          ) : (
+            <div className="relative mb-8 rounded-xl overflow-hidden shadow-lg ring-1 ring-border/50">
+              <img
+                src={heroImage}
+                alt={article.title}
+                width={1200}
+                height={675}
+                loading="eager"
+                fetchPriority="high"
+                className="w-full h-auto max-h-96 object-cover article-cover-settle"
+                data-testid="img-article-hero"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.fallbackApplied) return;
+                  img.dataset.fallbackApplied = "1";
+                  const fallback = getDefaultImage(article.category, article.title, article.description);
+                  img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+                }}
+              />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
+            </div>
+          )}
 
           {/* Share bar */}
           <div className="flex items-center flex-wrap gap-2 mb-8 pb-8 border-b">

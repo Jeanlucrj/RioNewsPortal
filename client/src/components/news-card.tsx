@@ -6,10 +6,12 @@ import type { NewsArticle } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
 import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
 import { useLanguage, prefetchArticle } from "@/lib/i18n";
+import { EditorialVideoLayer, TiltCard3D, isNewsroomArticle } from "@/components/cinematic-ui";
 
 interface NewsCardProps {
   article: NewsArticle;
   featured?: boolean;
+  cinematicVideo?: boolean;
   onClick?: () => void;
 }
 
@@ -24,7 +26,7 @@ const categoryColors: Record<string, string> = {
   cidade: "bg-teal-500 hover:bg-teal-600 text-white border-0",
 };
 
-export function NewsCard({ article, featured = false, onClick }: NewsCardProps) {
+export function NewsCard({ article, featured = false, cinematicVideo = false, onClick }: NewsCardProps) {
   const { lang, categoryLabel, dateLocale } = useLanguage();
 
   const timeAgo = formatDistanceToNow(new Date(article.publishedAt), {
@@ -39,70 +41,88 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
   );
 
   const slugOrId = article.slug || article.id;
+  const isRedacao = isNewsroomArticle(article);
+  const enableVideo = Boolean(cinematicVideo || isRedacao);
 
   const content = (
-    <Card
-      className={`group cinematic-card overflow-hidden hover-elevate active-elevate-2 border-border/75 hover:border-primary/40 ${featured ? "md:col-span-2 md:row-span-2" : ""}`}
-      data-testid={`card-article-${article.id}`}
-    >
-      <div className={`relative overflow-hidden ${featured ? "h-48 sm:h-64 md:h-96" : "h-40 sm:h-48"}`}>
-        <img
-          src={imageUrl}
-          alt={article.title}
-          loading="lazy"
-          decoding="async"
-          className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
-          data-testid={`img-article-${article.id}`}
-          onLoad={(e) => {
-            const img = e.currentTarget;
-            if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
-              img.dataset.fallbackApplied = "1";
-              const fallback = getDefaultImage(article.category, article.title, article.description);
-              img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
-            }
-          }}
-          onError={(e) => {
-            const img = e.currentTarget;
-            if (img.dataset.fallbackApplied) return;
-            img.dataset.fallbackApplied = "1";
-            const fallback = getDefaultImage(article.category, article.title, article.description);
-            img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
-          }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500" />
-      </div>
-      <div className="p-4 sm:p-6">
-        <Badge
-          className={`mb-3 uppercase text-xs font-bold tracking-wider px-3 py-1 rounded-md ${categoryColors[article.category]}`}
-          data-testid={`badge-category-${article.id}`}
-        >
-          {categoryLabel(article.category)}
-        </Badge>
-        <h3
-          className={`font-semibold mb-2 line-clamp-2 transition-colors duration-300 group-hover:text-primary ${featured ? "text-xl sm:text-2xl md:text-3xl font-serif" : "text-base sm:text-xl"}`}
-          data-testid={`text-title-${article.id}`}
-        >
-          {article.title}
-        </h3>
-        <p
-          className={`text-muted-foreground mb-4 ${featured ? "text-base line-clamp-3" : "text-sm line-clamp-2"}`}
-          data-testid={`text-description-${article.id}`}
-        >
-          {article.description}
-        </p>
-        <div className="flex items-center gap-4 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Calendar className="h-4 w-4" />
-            {timeAgo}
-          </span>
-          {article.source && (
-            <span className="truncate" data-testid={`text-source-${article.id}`}>
-              {article.source}
-            </span>
+    <TiltCard3D className={featured ? "md:col-span-2 md:row-span-2 h-full rounded-xl" : "h-full rounded-xl"}>
+      <Card
+        className={`group cinematic-card h-full overflow-hidden hover-elevate active-elevate-2 ${
+          isRedacao ? "redacao-cinema-ring border-primary/35 hover:border-primary/60" : "border-border/75 hover:border-primary/40"
+        }`}
+        data-testid={`card-article-${article.id}`}
+      >
+        <div className={`relative overflow-hidden ${featured ? "h-48 sm:h-64 md:h-96" : "h-40 sm:h-48"}`}>
+          {enableVideo ? (
+            <EditorialVideoLayer
+              article={article}
+              posterUrl={imageUrl}
+              active={true}
+              eager={false}
+              showBadge={true}
+              className="w-full h-full"
+              imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.06]"
+            />
+          ) : (
+            <img
+              src={imageUrl}
+              alt={article.title}
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
+              data-testid={`img-article-${article.id}`}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
+                  img.dataset.fallbackApplied = "1";
+                  const fallback = getDefaultImage(article.category, article.title, article.description);
+                  img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+                }
+              }}
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.dataset.fallbackApplied) return;
+                img.dataset.fallbackApplied = "1";
+                const fallback = getDefaultImage(article.category, article.title, article.description);
+                img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+              }}
+            />
           )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500 pointer-events-none" />
         </div>
-      </div>
-    </Card>
+        <div className="p-4 sm:p-6">
+          <Badge
+            className={`mb-3 uppercase text-xs font-bold tracking-wider px-3 py-1 rounded-md ${categoryColors[article.category]}`}
+            data-testid={`badge-category-${article.id}`}
+          >
+            {categoryLabel(article.category)}
+          </Badge>
+          <h3
+            className={`font-semibold mb-2 line-clamp-2 transition-colors duration-300 group-hover:text-primary ${featured ? "text-xl sm:text-2xl md:text-3xl font-serif" : "text-base sm:text-xl"}`}
+            data-testid={`text-title-${article.id}`}
+          >
+            {article.title}
+          </h3>
+          <p
+            className={`text-muted-foreground mb-4 ${featured ? "text-base line-clamp-3" : "text-sm line-clamp-2"}`}
+            data-testid={`text-description-${article.id}`}
+          >
+            {article.description}
+          </p>
+          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <Calendar className="h-4 w-4" />
+              {timeAgo}
+            </span>
+            {article.source && (
+              <span className="truncate" data-testid={`text-source-${article.id}`}>
+                {article.source}
+              </span>
+            )}
+          </div>
+        </div>
+      </Card>
+    </TiltCard3D>
   );
 
   return (

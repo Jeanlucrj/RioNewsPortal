@@ -515,11 +515,100 @@
     box-shadow: 0 0 12px hsl(var(--primary) / 0.55);
     will-change: transform;
   }
+
+  /* Option C — Visible Cinematic Motion + 3D Tilt Spotlight for Redação */
+  @keyframes kenBurnsCinematic {
+    0% {
+      transform: scale(1.02) translate3d(0, 0, 0);
+    }
+    50% {
+      transform: scale(1.16) translate3d(-2.2%, -1.4%, 0);
+    }
+    100% {
+      transform: scale(1.04) translate3d(1.5%, 0.8%, 0);
+    }
+  }
+
+  .ken-burns-cinematic {
+    animation: kenBurnsCinematic 18s ease-in-out infinite;
+    will-change: transform;
+  }
+
+  @keyframes cinemaAmbientSweep {
+    0% {
+      transform: translateX(-100%);
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+    80% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(220%);
+      opacity: 0;
+    }
+  }
+
+  .cinema-ambient-beam {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 45%;
+    height: 2px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      hsl(var(--primary) / 0.9),
+      rgba(255, 255, 255, 0.95),
+      hsl(var(--primary) / 0.9),
+      transparent
+    );
+    box-shadow: 0 0 18px hsl(var(--primary) / 0.8);
+    animation: cinemaAmbientSweep 6.5s ease-in-out infinite;
+    will-change: transform, opacity;
+  }
+
+  .tilt-card-3d {
+    position: relative;
+    transform-style: preserve-3d;
+    transition:
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 320ms ease;
+    will-change: transform;
+  }
+
+  .tilt-card-3d-spotlight {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 300ms ease;
+    background: radial-gradient(
+      340px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      hsl(var(--primary) / 0.22),
+      transparent 62%
+    );
+  }
+
+  .tilt-card-3d:hover .tilt-card-3d-spotlight {
+    opacity: 1;
+  }
+
+  .redacao-cinema-ring {
+    box-shadow: 0 12px 32px -12px hsl(var(--primary) / 0.28);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ken-burns-in,
   .ken-burns-out,
+  .ken-burns-cinematic,
+  .cinema-ambient-beam,
   .hero-text-enter,
   .article-cover-settle {
     animation: none !important;
@@ -532,7 +621,9 @@
     transition: none !important;
   }
 
-  .cinematic-card:hover {
+  .cinematic-card:hover,
+  .tilt-card-3d,
+  .tilt-card-3d:hover {
     transform: none !important;
   }
 }

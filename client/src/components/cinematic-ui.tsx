@@ -1,4 +1,220 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { NewsArticle } from "@shared/schema";
+import { FALLBACK_RIO_IMAGE, getDefaultImage } from "@/lib/image-service";
+
+export function isNewsroomArticle(article: Pick<NewsArticle, "isManual" | "source">): boolean {
+  return Boolean(article.isManual || article.source === "Diário do Carioca");
+}
+
+interface EditorialVideoResponse {
+  videoUrl: string | null;
+  posterUrl?: string | null;
+  width?: number;
+  height?: number;
+  duration?: number;
+  provider?: "pexels" | "pixabay";
+  query?: string;
+}
+
+export function useEditorialVideo(
+  article: Pick<NewsArticle, "id" | "category" | "title" | "isManual" | "source">,
+  enabled = true
+) {
+  const isRedacao = isNewsroomArticle(article);
+  const { data, isLoading } = useQuery<EditorialVideoResponse>({
+    queryKey: ["/api/media/editorial-video", article.id],
+    queryFn: () =>
+      fetch(
+        `/api/media/editorial-video?id=${encodeURIComponent(article.id)}&category=${encodeURIComponent(
+          article.category
+        )}&title=${encodeURIComponent((article.title || "").slice(0, 140))}`
+      ).then((r) => (r.ok ? r.json() : { videoUrl: null })),
+    staleTime: 60 * 60 * 1000,
+    retry: 1,
+    enabled: enabled && isRedacao,
+  });
+
+  return { videoUrl: data?.videoUrl ?? null, isLoading };
+}
+
+interface EditorialVideoLayerProps {
+  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source">;
+  posterUrl: string;
+  active?: boolean;
+  eager?: boolean;
+  showBadge?: boolean;
+  className?: string;
+  imgClassName?: string;
+}
+
+export function EditorialVideoLayer({
+  article,
+  posterUrl,
+  active = true,
+  eager = false,
+  showBadge = false,
+  className = "",
+  imgClassName = "",
+}: EditorialVideoLayerProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [inView, setInView] = useState(eager);
+  const [videoReady, setVideoReady] = useState(false);
+  const [prefersReduced, setPrefersReduced] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setPrefersReduced(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, []);
+
+  useEffect(() => {
+    if (eager) {
+      setInView(true);
+      return;
+    }
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setInView(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { rootMargin: "120px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [eager]);
+
+  const { videoUrl } = useEditorialVideo(article, active && inView && !prefersReduced);
+
+  useEffect(() => {
+    setVideoReady(false);
+  }, [videoUrl]);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !videoUrl) return;
+    if (active && inView && !prefersReduced) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [videoUrl, active, inView, prefersReduced]);
+
+  return (
+    <div ref={containerRef} className={`relative overflow-hidden ${className}`}>
+      <img
+        src={posterUrl}
+        alt={article.title}
+        loading={eager ? "eager" : "lazy"}
+        fetchPriority={eager ? "high" : undefined}
+        decoding="async"
+        className={`w-full h-full object-cover object-center ${
+          active && !prefersReduced ? "ken-burns-cinematic" : ""
+        } ${imgClassName}`}
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
+            img.dataset.fallbackApplied = "1";
+            const fallback = getDefaultImage(article.category, article.title, article.description);
+            img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+          }
+        }}
+        onError={(e) => {
+          const img = e.currentTarget;
+          if (img.dataset.fallbackApplied) return;
+          img.dataset.fallbackApplied = "1";
+          const fallback = getDefaultImage(article.category, article.title, article.description);
+          img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+        }}
+      />
+
+      {videoUrl && active && inView && !prefersReduced && (
+        <video
+          ref={videoRef}
+          src={videoUrl}
+          poster={posterUrl}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload={eager ? "auto" : "metadata"}
+          onPlaying={() => setVideoReady(true)}
+          onCanPlay={() => {
+            videoRef.current?.play().catch(() => {});
+          }}
+          className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 pointer-events-none ${
+            videoReady ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      )}
+
+      {showBadge && videoReady && (
+        <span className="absolute top-3 right-3 z-10 backdrop-blur-md bg-black/50 border border-white/20 text-white/95 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5 pointer-events-none shadow-md">
+          <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
+          Redação · Vídeo
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface TiltCard3DProps {
+  children: ReactNode;
+  className?: string;
+}
+
+export function TiltCard3D({ children, className = "" }: TiltCard3DProps) {
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse") return;
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    const nx = px - 0.5;
+    const ny = py - 0.5;
+
+    el.style.transform = `perspective(900px) rotateX(${(-ny * 9).toFixed(2)}deg) rotateY(${(
+      nx * 9
+    ).toFixed(2)}deg) translate3d(0, -6px, 0)`;
+    el.style.setProperty("--spot-x", `${(px * 100).toFixed(1)}%`);
+    el.style.setProperty("--spot-y", `${(py * 100).toFixed(1)}%`);
+  };
+
+  const handlePointerLeave = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.transform = "";
+  };
+
+  return (
+    <div
+      ref={ref}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={`tilt-card-3d rounded-[inherit] ${className}`}
+    >
+      {children}
+      <div className="tilt-card-3d-spotlight rounded-[inherit]" aria-hidden="true" />
+    </div>
+  );
+}
 
 interface RevealOnScrollProps {
   children: ReactNode;

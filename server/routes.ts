@@ -14,6 +14,7 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle } from "./services/translation-service.js";
+import { findEditorialVideo } from "./services/stock-video-service.js";
 import { injectArticleOG } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
@@ -535,6 +536,28 @@ ${articles.map(article => `  <url>
       const { articles: localized, complete } = await translateArticlesList(all.slice(offset, offset + limit), lang);
       if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json({ news: localized, total, page, limit, lang });
+    }
+  });
+
+  // Contextual HD stock video for Redação ("Diário do Carioca") publications
+  app.get("/api/media/editorial-video", async (req, res) => {
+    try {
+      const id = typeof req.query.id === "string" ? req.query.id.slice(0, 120) : undefined;
+      const category = typeof req.query.category === "string" ? req.query.category.slice(0, 40) : "geral";
+      const title = typeof req.query.title === "string" ? req.query.title.slice(0, 140) : undefined;
+
+      const video = await findEditorialVideo({ id, category, title });
+      if (video) {
+        setPublicCache(res, 86400, 604800);
+        return res.json(video);
+      }
+
+      setPublicCache(res, 60, 120);
+      return res.json({ videoUrl: null });
+    } catch (error) {
+      console.error("Error fetching editorial video:", error);
+      setPublicCache(res, 60, 120);
+      return res.json({ videoUrl: null });
     }
   });
 
