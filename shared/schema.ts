@@ -74,6 +74,17 @@ export const articleTranslations = pgTable("article_translations", {
   uniqueIndex("idx_article_translations_article_lang").on(table.articleId, table.lang),
 ]);
 
+export const editorialVideos = pgTable("editorial_videos", {
+  articleId: varchar("article_id").primaryKey(),
+  videoUrl: text("video_url"),
+  posterUrl: text("poster_url"),
+  provider: text("provider"),
+  query: text("query"),
+  description: text("description"),
+  matchReason: text("match_reason"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export const insertNewsArticleSchema = createInsertSchema(newsArticles).omit({
   id: true,
   createdAt: true,

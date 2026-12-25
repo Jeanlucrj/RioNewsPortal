@@ -3,6 +3,7 @@ import { storage } from "../storage.js";
 import { generateArticle, getAvailableAIProviders } from "./ai-editorial-service.js";
 import { getDailyEditorialStatus } from "./daily-editorial-planner.js";
 import { translateSingleArticle } from "./translation-service.js";
+import { resolveAndCacheEditorialVideo } from "./stock-video-service.js";
 
 const STOPWORDS = new Set([
   "para", "como", "mais", "pela", "pelo", "pelos", "pelas", "entre", "sobre", "apos",
@@ -245,6 +246,13 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       await translateSingleArticle(article, "en");
     } catch (trErr: any) {
       console.warn(`⚠️  [AI] Pré-tradução ES/EN ignorada:`, trErr?.message || trErr);
+    }
+
+    // Auto-curate contextual HD video via strict AI Video Director (persisted in Neon)
+    try {
+      await resolveAndCacheEditorialVideo(article);
+    } catch (vidErr: any) {
+      console.warn(`⚠️  [AI] Curadoria de vídeo ignorada:`, vidErr?.message || vidErr);
     }
 
     console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);

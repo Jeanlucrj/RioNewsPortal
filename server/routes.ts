@@ -14,7 +14,7 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle } from "./services/translation-service.js";
-import { findEditorialVideo } from "./services/stock-video-service.js";
+import { getCachedEditorialVideo, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { injectArticleOG } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
@@ -539,21 +539,30 @@ ${articles.map(article => `  <url>
     }
   });
 
-  // Contextual HD stock video for Redação ("Diário do Carioca") publications
+  // Contextual AI-curated HD stock video for Redação ("Diário do Carioca") publications
   app.get("/api/media/editorial-video", async (req, res) => {
     try {
-      const id = typeof req.query.id === "string" ? req.query.id.slice(0, 120) : undefined;
-      const category = typeof req.query.category === "string" ? req.query.category.slice(0, 40) : "geral";
-      const title = typeof req.query.title === "string" ? req.query.title.slice(0, 140) : undefined;
-
-      const video = await findEditorialVideo({ id, category, title });
-      if (video) {
-        setPublicCache(res, 86400, 604800);
-        return res.json(video);
+      const id = typeof req.query.id === "string" ? req.query.id.trim().slice(0, 120) : "";
+      if (!id) {
+        setPublicCache(res, 60, 120);
+        return res.json({ videoUrl: null });
       }
 
-      setPublicCache(res, 60, 120);
-      return res.json({ videoUrl: null });
+      const cached = await getCachedEditorialVideo(id);
+      if (cached !== undefined) {
+        setPublicCache(res, 86400, 604800);
+        return res.json(cached);
+      }
+
+      const article = await storage.getNewsById(id);
+      if (!article || !(article.isManual || article.source === "Diário do Carioca")) {
+        setPublicCache(res, 3600, 86400);
+        return res.json({ videoUrl: null });
+      }
+
+      const video = await resolveAndCacheEditorialVideo(article);
+      setPublicCache(res, 86400, 604800);
+      return res.json(video);
     } catch (error) {
       console.error("Error fetching editorial video:", error);
       setPublicCache(res, 60, 120);

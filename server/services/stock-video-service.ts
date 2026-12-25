@@ -1,107 +1,147 @@
+import { eq, isNotNull } from "drizzle-orm";
+import { db } from "../../db/index.js";
+import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
+
 /**
- * Contextual stock video lookup for Redação ("Diário do Carioca") publications.
- * Uses native `fetch` against Pexels Video API (primary) and Pixabay Video API (fallback).
- * Zero external dependencies.
+ * Strict AI Video Director for Redação ("Diário do Carioca") publications.
+ * - Uses Groq (3-model failover) to design literal English search queries from the reportage.
+ * - Searches Pexels Video API (slug descriptions) + Pixabay Video API (tags).
+ * - Requires the AI Video Director to confirm genuine visual relevance; otherwise returns videoUrl: null
+ *   so the article cleanly keeps its curated cover photo + Ken Burns motion (never an off-topic video).
+ * - Persists every decision (including null) in Neon Postgres (`editorial_videos`).
  */
 
 export interface EditorialVideoResult {
+  videoUrl: string | null;
+  posterUrl: string | null;
+  provider: "pexels" | "pixabay" | null;
+  query: string | null;
+  description: string | null;
+  matchReason: string | null;
+}
+
+interface VideoCandidate {
   videoUrl: string;
   posterUrl: string | null;
+  provider: "pexels" | "pixabay";
+  query: string;
+  description: string;
   width: number;
   height: number;
   duration: number;
-  provider: "pexels" | "pixabay";
-  query: string;
 }
 
-const VIDEO_PT_EN: Array<[string[], string]> = [
-  [["copacabana"], "Rio de Janeiro Copacabana beach aerial"],
-  [["ipanema"], "Rio de Janeiro beach sunset aerial"],
-  [["praia", "calor", "verão", "verao"], "Rio de Janeiro sunny beach aerial"],
-  [["hemodiálise", "hemodialise", "hospital", "saúde", "saude", "médico", "medico", "vacina"], "modern hospital medical clinic"],
-  [["suco", "melancia", "gengibre", "hidratação", "hidratacao"], "fresh fruit juice pouring summer"],
-  [["gastronomia", "restaurante", "chef", "comida"], "chef cooking restaurant food slow motion"],
-  [["trânsito", "transito", "ônibus", "onibus", "metrô", "metro", "transporte"], "city traffic buses street aerial"],
-  [["sopão", "sopao", "ceia", "ceias", "refeição", "refeicao", "refeições", "refeicoes", "solidariedade", "voluntário", "voluntarios", "alimento", "doação", "doacao"], "volunteers sharing food community meal"],
-  [["natal", "réveillon", "reveillon"], "fireworks celebration city night"],
-  [["espetáculo", "espetaculo", "infantil", "teatro", "show", "música", "musica"], "concert stage lights performance"],
-  [["harry potter", "hbo", "cinema", "filme", "série", "serie", "trailer", "zelda"], "cinema projection screen film"],
-  [["cometa", "estrela", "astronomia", "supernova"], "night sky stars galaxy timelapse"],
-  [["kart", "corrida", "circuito"], "racing car track speed"],
-  [["flamengo", "fluminense", "vasco", "botafogo", "maracanã", "maracana", "futebol"], "soccer stadium night lights crowd"],
-  [["polícia", "policia", "homicídio", "homicidio", "preso", "segurança", "seguranca"], "police car lights night city"],
-  [["chuva", "temporal"], "rain city street night"],
-  [["carnaval"], "carnival fireworks festival night"],
-  [["bar", "balada", "noite"], "city nightlife neon bar lights"],
-];
-
-const CATEGORY_VIDEO_QUERY: Record<string, string> = {
-  cidade: "Rio de Janeiro aerial city beach",
-  geral: "Rio de Janeiro skyline sunset aerial",
-  esportes: "soccer stadium night lights",
-  cultura: "art museum theater stage lights",
-  shows: "live concert stage lights crowd",
-  gastronomia: "restaurant food cooking slow motion",
-  "vida-noturna": "city nightlife neon lights",
-  internacional: "world city skyline aerial night",
-};
-
-const RIO_FALLBACK_QUERY = "Rio de Janeiro aerial beach sunset";
-
-const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
-const CACHE_MAX_ENTRIES = 300;
-const videoCache = new Map<string, { expiresAt: number; value: EditorialVideoResult | null }>();
-
-function hashString(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return Math.abs(h >>> 0);
+interface AIBrief {
+  canUseStockVideo?: boolean;
+  visualSubject?: string;
+  videoSearchQueries?: string[];
+  rejectReason?: string;
 }
 
-function buildVideoQuery(category: string, title?: string): string {
-  const lower = (title || "").toLowerCase();
-  if (lower) {
-    for (const [terms, query] of VIDEO_PT_EN) {
-      if (terms.some((term) => lower.includes(term))) {
-        return query;
-      }
+interface AIPick {
+  selectedIndex?: number | null;
+  backupIndex?: number | null;
+  reason?: string;
+}
+
+function parseJsonObject<T>(raw: string): T | null {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    const match = raw.match(/```json\s*([\s\S]*?)\s*```/i) || raw.match(/(\{[\s\S]*\})/);
+    if (!match) return null;
+    try {
+      return JSON.parse((match[1] || match[0]).trim()) as T;
+    } catch {
+      return null;
     }
   }
-  return CATEGORY_VIDEO_QUERY[category] ?? RIO_FALLBACK_QUERY;
 }
 
-function getCached(key: string): EditorialVideoResult | null | undefined {
-  const entry = videoCache.get(key);
-  if (!entry) return undefined;
-  if (Date.now() > entry.expiresAt) {
-    videoCache.delete(key);
-    return undefined;
+async function callVideoDirectorLLM(prompt: string, system: string): Promise<string> {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    throw new Error("GROQ_API_KEY not configured");
   }
-  return entry.value;
-}
 
-function setCached(key: string, value: EditorialVideoResult | null): void {
-  if (videoCache.size >= CACHE_MAX_ENTRIES) {
-    const oldestKey = videoCache.keys().next().value;
-    if (oldestKey) videoCache.delete(oldestKey);
+  const models = Array.from(
+    new Set([
+      process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b",
+      "qwen/qwen3.8-27b",
+      "openai/gpt-oss-120b",
+    ])
+  );
+
+  let lastErr: any;
+  for (const model of models) {
+    try {
+      const body: Record<string, any> = {
+        model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.15,
+        max_tokens: 1500,
+        response_format: { type: "json_object" },
+      };
+      if (model.startsWith("openai/gpt-oss")) {
+        body.reasoning_effort = "low";
+      }
+
+      const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(25000),
+      });
+
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} from ${model}`);
+      }
+
+      const data = (await resp.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = data?.choices?.[0]?.message?.content || "";
+      if (content.trim()) return content;
+      lastErr = new Error(`Empty response from ${model}`);
+    } catch (err: any) {
+      lastErr = err;
+      console.warn(`[VideoDirector] Groq model ${model} failed (${err?.message || err}), trying next...`);
+    }
   }
-  videoCache.set(key, {
-    expiresAt: Date.now() + (value ? CACHE_TTL_MS : 2 * 60 * 1000),
-    value,
-  });
+
+  throw lastErr || new Error("All Groq video director models failed");
 }
 
-async function fetchPexelsVideo(query: string, seed: number): Promise<EditorialVideoResult | null> {
+function pexelsSlugToDescription(pageUrl?: string): string {
+  if (!pageUrl) return "";
+  try {
+    const parsed = new URL(pageUrl);
+    const match = parsed.pathname.match(/\/video\/([^/]+?)(?:-\d+)?\/?$/i);
+    if (!match?.[1]) return "";
+    return match[1].replace(/-+/g, " ").replace(/\s+/g, " ").trim();
+  } catch {
+    return "";
+  }
+}
+
+async function searchPexelsVideoCandidates(
+  query: string,
+  usedUrls: Set<string>,
+  limit = 8
+): Promise<VideoCandidate[]> {
   const key = process.env.PEXELS_API_KEY;
-  if (!key) return null;
+  if (!key) return [];
 
   try {
     const url =
       `https://api.pexels.com/videos/search` +
-      `?query=${encodeURIComponent(query)}&orientation=landscape&per_page=8`;
+      `?query=${encodeURIComponent(query)}&orientation=landscape&per_page=10`;
     const resp = await fetch(url, {
       headers: { Authorization: key },
       signal: AbortSignal.timeout(8000),
@@ -110,6 +150,7 @@ async function fetchPexelsVideo(query: string, seed: number): Promise<EditorialV
 
     const data = (await resp.json()) as {
       videos?: Array<{
+        url?: string;
         duration?: number;
         image?: string;
         video_files?: Array<{
@@ -117,13 +158,15 @@ async function fetchPexelsVideo(query: string, seed: number): Promise<EditorialV
           file_type?: string;
           width?: number;
           height?: number;
-          quality?: string;
         }>;
       }>;
     };
 
-    const eligible: EditorialVideoResult[] = [];
+    const results: VideoCandidate[] = [];
     for (const v of data.videos || []) {
+      const description = pexelsSlugToDescription(v.url);
+      if (description.length < 4) continue;
+
       const files = (v.video_files || []).filter(
         (f) =>
           Boolean(f.link) &&
@@ -133,7 +176,6 @@ async function fetchPexelsVideo(query: string, seed: number): Promise<EditorialV
       );
       if (files.length === 0) continue;
 
-      // Prefer HD files in [960, 1920] closest to 1280px width for crisp fast streaming
       const ranked = [...files].sort((a, b) => {
         const aw = a.width ?? 0;
         const bw = b.width ?? 0;
@@ -143,33 +185,40 @@ async function fetchPexelsVideo(query: string, seed: number): Promise<EditorialV
         return Math.abs(aw - 1280) - Math.abs(bw - 1280);
       });
       const best = ranked[0];
-      eligible.push({
-        videoUrl: best.link!,
+      if (!best.link || usedUrls.has(best.link)) continue;
+
+      results.push({
+        videoUrl: best.link,
         posterUrl: v.image || null,
+        provider: "pexels",
+        query,
+        description,
         width: best.width ?? 1280,
         height: best.height ?? 720,
         duration: v.duration ?? 0,
-        provider: "pexels",
-        query,
       });
+      if (results.length >= limit) break;
     }
 
-    if (eligible.length === 0) return null;
-    return eligible[seed % eligible.length];
+    return results;
   } catch (e: any) {
-    console.warn(`⚠️  [Pexels Video] "${query}":`, e?.name || "error", e?.message || "request failed");
-    return null;
+    console.warn(`⚠️  [Pexels Video] "${query}":`, e?.message || "request failed");
+    return [];
   }
 }
 
-async function fetchPixabayVideo(query: string, seed: number): Promise<EditorialVideoResult | null> {
+async function searchPixabayVideoCandidates(
+  query: string,
+  usedUrls: Set<string>,
+  limit = 8
+): Promise<VideoCandidate[]> {
   const key = process.env.PIXABAY_API_KEY;
-  if (!key) return null;
+  if (!key) return [];
 
   try {
     const url =
       `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}` +
-      `&q=${encodeURIComponent(query)}&per_page=8&safesearch=true`;
+      `&q=${encodeURIComponent(query)}&per_page=10&safesearch=true`;
     const resp = await fetch(url, {
       signal: AbortSignal.timeout(8000),
     });
@@ -177,66 +226,309 @@ async function fetchPixabayVideo(query: string, seed: number): Promise<Editorial
 
     const data = (await resp.json()) as {
       hits?: Array<{
+        tags?: string;
         duration?: number;
         videos?: Record<string, { url?: string; width?: number; height?: number; thumbnail?: string } | undefined>;
       }>;
     };
 
-    const eligible: EditorialVideoResult[] = [];
+    const results: VideoCandidate[] = [];
     for (const hit of data.hits || []) {
+      const description = (hit.tags || "").trim();
+      if (description.length < 4) continue;
+
       const variants = [hit.videos?.medium, hit.videos?.small, hit.videos?.large].filter(
         (v): v is { url: string; width?: number; height?: number; thumbnail?: string } =>
           Boolean(v?.url) && (v?.width ?? 1280) >= (v?.height ?? 720)
       );
       if (variants.length === 0) continue;
       const best = variants[0];
-      eligible.push({
+      if (usedUrls.has(best.url)) continue;
+
+      results.push({
         videoUrl: best.url,
         posterUrl: best.thumbnail || null,
+        provider: "pixabay",
+        query,
+        description,
         width: best.width ?? 1280,
         height: best.height ?? 720,
         duration: hit.duration ?? 0,
-        provider: "pixabay",
-        query,
       });
+      if (results.length >= limit) break;
     }
 
-    if (eligible.length === 0) return null;
-    return eligible[seed % eligible.length];
+    return results;
   } catch (e: any) {
-    console.warn(`⚠️  [Pixabay Video] "${query}":`, e?.name || "error", e?.message || "request failed");
-    return null;
+    console.warn(`⚠️  [Pixabay Video] "${query}":`, e?.message || "request failed");
+    return [];
   }
 }
 
-export async function findEditorialVideo({
-  id,
-  category,
-  title,
-}: {
-  id?: string;
-  category: string;
-  title?: string;
-}): Promise<EditorialVideoResult | null> {
-  const safeCat = (category || "geral").toLowerCase().trim();
-  const contextualQuery = buildVideoQuery(safeCat, title);
-  const cacheKey = `v2|${id || ""}|${safeCat}|${contextualQuery}`;
-
-  const cached = getCached(cacheKey);
-  if (cached !== undefined) return cached;
-
-  const seed = hashString(`${id || ""}|${title || ""}|${safeCat}`);
-  const categoryQuery = CATEGORY_VIDEO_QUERY[safeCat] ?? RIO_FALLBACK_QUERY;
-
-  let result = await fetchPexelsVideo(contextualQuery, seed);
-  if (!result) result = await fetchPixabayVideo(contextualQuery, seed);
-  if (!result && categoryQuery !== contextualQuery) {
-    result = await fetchPexelsVideo(categoryQuery, seed);
+async function verifyVideoPlayable(url: string): Promise<boolean> {
+  try {
+    const resp = await fetch(url, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5000),
+    });
+    const ct = (resp.headers.get("content-type") || "").toLowerCase();
+    return (resp.status === 200 || resp.status === 206) && ct.includes("video/mp4");
+  } catch {
+    return false;
   }
-  if (!result && categoryQuery !== RIO_FALLBACK_QUERY && contextualQuery !== RIO_FALLBACK_QUERY) {
-    result = await fetchPexelsVideo(RIO_FALLBACK_QUERY, seed);
+}
+
+async function runAIVideoDirector(
+  article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
+  usedUrls: Set<string>
+): Promise<EditorialVideoResult> {
+  const empty = (reason: string, query: string | null = null): EditorialVideoResult => ({
+    videoUrl: null,
+    posterUrl: null,
+    provider: null,
+    query,
+    description: null,
+    matchReason: reason,
+  });
+
+  if (!process.env.GROQ_API_KEY) {
+    return empty("GROQ_API_KEY ausente — vídeo desativado para evitar conteúdo fora de contexto.");
   }
 
-  setCached(cacheKey, result);
+  // Step A: AI Visual Brief & Literal Search Queries
+  const tagsList = Array.isArray(article.tags) ? article.tags.join(", ") : "";
+  const briefPrompt = `Você é um diretor de vídeo de telejornal rigoroso. Analise a reportagem abaixo e decida se um vídeo genérico de banco gratuito (Pexels/Pixabay) pode ilustrá-la com FIDELIDADE real.
+
+## Reportagem:
+Título: ${article.title}
+Lead: ${article.description}
+Categoria: ${article.category}
+Tags: ${tagsList || "(nenhuma)"}
+
+## Regras OBRIGATÓRIAS:
+1. Defina "canUseStockVideo": false para:
+   - Franquias ficcionais, filmes, séries, jogos, personagens protegidos ou trailers específicos (ex.: Harry Potter, Zelda, Marvel, anime, novela específica).
+   - Casos policiais/judiciais hiper-específicos ou histórias pessoais onde vídeo de banco pareceria falso ou desconexo (ex.: "homem é preso em Samambaia por ciúmes").
+   - Assuntos em que só imagens reais daquele evento/pessoa fariam sentido.
+2. Quando "canUseStockVideo": true, escreva 2 a 3 buscas em INGLÊS extremamente concretas e literais (2 a 5 palavras cada) para o OBJETO/CENA PRINCIPAL do título:
+   - Suco de melancia com gengibre -> "watermelon juice glass", "cutting fresh watermelon"
+   - Ação social de ceias/sopão -> "volunteers serving food charity", "soup kitchen community meal"
+   - Inauguração de centro de hemodiálise/hospital -> "hospital medical clinic corridor", "doctor nurse medical equipment"
+   - Kart / corrida -> "go kart racing track", "karting race circuit"
+   - Ônibus urbanos / cobradores -> "city bus public transport", "passengers boarding city bus"
+   - Cometas / Estrela de Belém / astronomia -> "night sky stars timelapse", "comet shooting star night sky"
+   - Espetáculo infantil musical -> "kids theater stage performance", "children music concert stage"
+3. NUNCA escreva "Rio de Janeiro" a menos que a matéria seja literalmente sobre praias, paisagem, Cristo Redentor, trânsito ou pontos turísticos do Rio.
+
+## Responda APENAS com JSON válido:
+{
+  "canUseStockVideo": true,
+  "visualSubject": "Descrição curta em PT-BR da cena real exata que ilustra a reportagem",
+  "videoSearchQueries": ["query 1", "query 2", "query 3"],
+  "rejectReason": ""
+}`;
+
+  let brief: AIBrief | null = null;
+  try {
+    const rawBrief = await callVideoDirectorLLM(
+      briefPrompt,
+      "Você é um diretor de fotografia e vídeo de jornalismo. Nunca sugira imagens genéricas ou desconexas. Responda apenas JSON válido."
+    );
+    brief = parseJsonObject<AIBrief>(rawBrief);
+  } catch (err: any) {
+    return empty(`Falha ao consultar diretor de vídeo IA: ${err?.message || "erro"}`);
+  }
+
+  if (!brief) {
+    return empty("Resposta inválida do diretor de vídeo IA.");
+  }
+
+  if (brief.canUseStockVideo === false) {
+    return empty(brief.rejectReason?.trim() || "Tema específico/ficcional — vídeo genérico evitado.");
+  }
+
+  const queries = Array.isArray(brief.videoSearchQueries)
+    ? brief.videoSearchQueries.map((q) => String(q || "").trim()).filter((q) => q.length >= 3).slice(0, 3)
+    : [];
+
+  if (queries.length === 0) {
+    return empty("Sem consultas visuais específicas para esta reportagem.");
+  }
+
+  // Step B: Gather candidates from Pexels + Pixabay across AI queries
+  const seen = new Set<string>();
+  const candidates: VideoCandidate[] = [];
+
+  for (const q of queries) {
+    const [pexelsList, pixabayList] = await Promise.all([
+      searchPexelsVideoCandidates(q, usedUrls, 6),
+      searchPixabayVideoCandidates(q, usedUrls, 4),
+    ]);
+    for (const c of [...pexelsList, ...pixabayList]) {
+      if (seen.has(c.videoUrl)) continue;
+      if (c.description.trim().length < 4) continue;
+      seen.add(c.videoUrl);
+      candidates.push(c);
+      if (candidates.length >= 20) break;
+    }
+    if (candidates.length >= 20) break;
+  }
+
+  if (candidates.length === 0) {
+    return empty("Nenhum vídeo candidato encontrado com descrição válida.", queries[0]);
+  }
+
+  // Step C: Strict AI Relevance Gate
+  const listText = candidates
+    .map((c, idx) => `${idx + 1}. [${c.provider}] "${c.description}" (query: "${c.query}")`)
+    .join("\n");
+
+  const pickPrompt = `Você é um editor-chefe RIGOROSO aprovando vídeos de capa para uma reportagem de jornal.
+
+## Reportagem:
+Título: ${article.title}
+Lead: ${article.description}
+Cena ideal: ${brief.visualSubject || "(baseada no título)"}
+
+## Candidatos de vídeo (descrição literal do que aparece no vídeo):
+${listText}
+
+## Regras RIGOROSAS:
+- Escolha "selectedIndex" (1 a ${candidates.length}) SOMENTE se a descrição do vídeo corresponder CLARAMENTE ao assunto exato da reportagem.
+- REJEITE qualquer aproximação vaga ou objeto errado! Exemplos do que REJEITAR:
+  * Vídeo de abacate/salada/smoothie verde para suco de melancia.
+  * Fogos de artifício ou festa para entrega de refeições/sopão.
+  * Escritório ou pessoa aleatória falando para inauguração de hospital/hemodiálise.
+  * Futebol ou carro comum de rua para kart/corrida em circuito.
+  * Show adulto de rock/eletrônica para espetáculo infantil.
+  * Cidade genérica/trânsito para assuntos que não sejam sobre trânsito/cidade.
+  * Vídeos que citem OUTRA cidade ou país diferente do da reportagem (ex.: Kolkata/Índia, Seul, Bangkok, Moscou, Londres, Tóquio, Nova York para uma matéria sobre São Paulo, Rio de Janeiro ou Brasil).
+- Se NENHUM vídeo da lista realmente representar a reportagem com fidelidade, você DEVE retornar "selectedIndex": null.
+- "backupIndex" é opcional e também precisa ser fiel ao assunto (ou null).
+
+## Responda APENAS com JSON válido:
+{
+  "selectedIndex": 1,
+  "backupIndex": null,
+  "reason": "Justificativa curta em PT-BR explicando o que o vídeo mostra e por que combina (ou por que nenhum combinou)"
+}`;
+
+  let pick: AIPick | null = null;
+  try {
+    const rawPick = await callVideoDirectorLLM(
+      pickPrompt,
+      "Você é um editor de vídeo rigoroso. Prefere sempre null (manter foto de capa) a exibir um vídeo que não combine exatamente com a reportagem. Responda apenas JSON válido."
+    );
+    pick = parseJsonObject<AIPick>(rawPick);
+  } catch (err: any) {
+    return empty(`Falha na validação de relevância do vídeo: ${err?.message || "erro"}`, queries[0]);
+  }
+
+  const reason = (pick?.reason || "").trim() || "Nenhum vídeo fiel ao contexto da reportagem.";
+  const indices: number[] = [];
+
+  if (pick?.selectedIndex !== null && pick?.selectedIndex !== undefined) {
+    const sIdx = Number(pick.selectedIndex);
+    if (Number.isInteger(sIdx) && sIdx >= 1 && sIdx <= candidates.length) {
+      indices.push(sIdx - 1);
+    }
+  }
+  if (pick?.backupIndex !== null && pick?.backupIndex !== undefined) {
+    const bIdx = Number(pick.backupIndex);
+    if (Number.isInteger(bIdx) && bIdx >= 1 && bIdx <= candidates.length && !indices.includes(bIdx - 1)) {
+      indices.push(bIdx - 1);
+    }
+  }
+
+  if (indices.length === 0) {
+    return empty(reason, queries[0]);
+  }
+
+  for (const idx of indices) {
+    const chosen = candidates[idx];
+    const ok = await verifyVideoPlayable(chosen.videoUrl);
+    if (ok) {
+      console.log(`🎬 [VideoDirector] "${article.title.slice(0, 45)}" -> [${chosen.provider}] "${chosen.description}"`);
+      return {
+        videoUrl: chosen.videoUrl,
+        posterUrl: chosen.posterUrl,
+        provider: chosen.provider,
+        query: chosen.query,
+        description: chosen.description,
+        matchReason: reason,
+      };
+    }
+  }
+
+  return empty(`Vídeo selecionado indisponível: ${reason}`, queries[0]);
+}
+
+export async function getCachedEditorialVideo(articleId: string): Promise<EditorialVideoResult | undefined> {
+  const rows = await db
+    .select()
+    .from(editorialVideos)
+    .where(eq(editorialVideos.articleId, articleId))
+    .limit(1);
+
+  if (rows.length === 0) return undefined;
+  const row = rows[0];
+  return {
+    videoUrl: row.videoUrl ?? null,
+    posterUrl: row.posterUrl ?? null,
+    provider: (row.provider as "pexels" | "pixabay" | null) ?? null,
+    query: row.query ?? null,
+    description: row.description ?? null,
+    matchReason: row.matchReason ?? null,
+  };
+}
+
+export async function resolveAndCacheEditorialVideo(
+  article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
+  options?: { forceRefresh?: boolean }
+): Promise<EditorialVideoResult> {
+  if (!options?.forceRefresh) {
+    const cached = await getCachedEditorialVideo(article.id);
+    if (cached !== undefined) return cached;
+  }
+
+  // Collect all already-used video URLs (excluding this article) to avoid duplicate clips across articles
+  const existing = await db
+    .select({ articleId: editorialVideos.articleId, videoUrl: editorialVideos.videoUrl })
+    .from(editorialVideos)
+    .where(isNotNull(editorialVideos.videoUrl));
+
+  const usedUrls = new Set<string>();
+  for (const row of existing) {
+    if (row.articleId !== article.id && row.videoUrl) {
+      usedUrls.add(row.videoUrl);
+    }
+  }
+
+  const result = await runAIVideoDirector(article, usedUrls);
+
+  await db
+    .insert(editorialVideos)
+    .values({
+      articleId: article.id,
+      videoUrl: result.videoUrl,
+      posterUrl: result.posterUrl,
+      provider: result.provider,
+      query: result.query,
+      description: result.description,
+      matchReason: result.matchReason,
+    })
+    .onConflictDoUpdate({
+      target: editorialVideos.articleId,
+      set: {
+        videoUrl: result.videoUrl,
+        posterUrl: result.posterUrl,
+        provider: result.provider,
+        query: result.query,
+        description: result.description,
+        matchReason: result.matchReason,
+        createdAt: new Date(),
+      },
+    });
+
   return result;
 }

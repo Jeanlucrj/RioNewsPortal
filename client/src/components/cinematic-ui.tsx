@@ -23,13 +23,11 @@ export function useEditorialVideo(
 ) {
   const isRedacao = isNewsroomArticle(article);
   const { data, isLoading } = useQuery<EditorialVideoResponse>({
-    queryKey: ["/api/media/editorial-video", article.id],
+    queryKey: ["/api/media/editorial-video", "v3", article.id],
     queryFn: () =>
-      fetch(
-        `/api/media/editorial-video?id=${encodeURIComponent(article.id)}&category=${encodeURIComponent(
-          article.category
-        )}&title=${encodeURIComponent((article.title || "").slice(0, 140))}`
-      ).then((r) => (r.ok ? r.json() : { videoUrl: null })),
+      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=3`).then((r) =>
+        r.ok ? r.json() : { videoUrl: null }
+      ),
     staleTime: 60 * 60 * 1000,
     retry: 1,
     enabled: enabled && isRedacao,
