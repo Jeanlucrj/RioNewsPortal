@@ -113,11 +113,6 @@ export default function Home() {
 
   // Subtle desktop-only scroll parallax on hero image stack (GPU-only)
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (prefersReduced) return;
-
     let rafId = 0;
     const updateParallax = () => {
       rafId = 0;

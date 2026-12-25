@@ -603,27 +603,3 @@
     box-shadow: 0 12px 32px -12px hsl(var(--primary) / 0.28);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .ken-burns-in,
-  .ken-burns-out,
-  .ken-burns-cinematic,
-  .cinema-ambient-beam,
-  .hero-text-enter,
-  .article-cover-settle {
-    animation: none !important;
-    transform: none !important;
-  }
-
-  .scroll-reveal {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none !important;
-  }
-
-  .cinematic-card:hover,
-  .tilt-card-3d,
-  .tilt-card-3d:hover {
-    transform: none !important;
-  }
-}

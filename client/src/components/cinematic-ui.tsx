@@ -61,12 +61,6 @@ export function EditorialVideoLayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [inView, setInView] = useState(eager);
   const [videoReady, setVideoReady] = useState(false);
-  const [prefersReduced, setPrefersReduced] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    setPrefersReduced(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  }, []);
 
   useEffect(() => {
     if (eager) {
@@ -94,7 +88,7 @@ export function EditorialVideoLayer({
     return () => observer.disconnect();
   }, [eager]);
 
-  const { videoUrl } = useEditorialVideo(article, active && inView && !prefersReduced);
+  const { videoUrl } = useEditorialVideo(article, active && inView);
 
   useEffect(() => {
     setVideoReady(false);
@@ -103,12 +97,20 @@ export function EditorialVideoLayer({
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !videoUrl) return;
-    if (active && inView && !prefersReduced) {
-      vid.play().catch(() => {});
+    vid.defaultMuted = true;
+    vid.muted = true;
+    vid.playsInline = true;
+    if (active && inView) {
+      const p = vid.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          if (vid.readyState >= 2) setVideoReady(true);
+        }).catch(() => {});
+      }
     } else {
       vid.pause();
     }
-  }, [videoUrl, active, inView, prefersReduced]);
+  }, [videoUrl, active, inView]);
 
   return (
     <div ref={containerRef} className={`relative overflow-hidden ${className}`}>
@@ -119,7 +121,7 @@ export function EditorialVideoLayer({
         fetchPriority={eager ? "high" : undefined}
         decoding="async"
         className={`w-full h-full object-cover object-center ${
-          active && !prefersReduced ? "ken-burns-cinematic" : ""
+          active ? "ken-burns-cinematic" : ""
         } ${imgClassName}`}
         onLoad={(e) => {
           const img = e.currentTarget;
@@ -138,7 +140,7 @@ export function EditorialVideoLayer({
         }}
       />
 
-      {videoUrl && active && inView && !prefersReduced && (
+      {videoUrl && active && inView && (
         <video
           ref={videoRef}
           src={videoUrl}
@@ -149,8 +151,17 @@ export function EditorialVideoLayer({
           playsInline
           preload={eager ? "auto" : "metadata"}
           onPlaying={() => setVideoReady(true)}
+          onTimeUpdate={() => {
+            if (!videoReady && videoRef.current && videoRef.current.currentTime > 0) {
+              setVideoReady(true);
+            }
+          }}
           onCanPlay={() => {
-            videoRef.current?.play().catch(() => {});
+            const v = videoRef.current;
+            if (v) {
+              v.muted = true;
+              v.play().catch(() => {});
+            }
           }}
           className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 pointer-events-none ${
             videoReady ? "opacity-100" : "opacity-0"
@@ -180,7 +191,6 @@ export function TiltCard3D({ children, className = "" }: TiltCard3DProps) {
     if (e.pointerType !== "mouse") return;
     const el = ref.current;
     if (!el) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const rect = el.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -230,11 +240,7 @@ export function RevealOnScroll({ children, delayMs = 0, className = "" }: Reveal
     const el = ref.current;
     if (!el) return;
 
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (prefersReduced || typeof IntersectionObserver === "undefined") {
+    if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
       return;
     }

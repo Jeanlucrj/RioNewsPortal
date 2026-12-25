@@ -22,6 +22,7 @@ const VIDEO_PT_EN: Array<[string[], string]> = [
   [["suco", "melancia", "gengibre", "hidratação", "hidratacao"], "fresh fruit juice pouring summer"],
   [["gastronomia", "restaurante", "chef", "comida"], "chef cooking restaurant food slow motion"],
   [["trânsito", "transito", "ônibus", "onibus", "metrô", "metro", "transporte"], "city traffic buses street aerial"],
+  [["sopão", "sopao", "ceia", "ceias", "refeição", "refeicao", "refeições", "refeicoes", "solidariedade", "voluntário", "voluntarios", "alimento", "doação", "doacao"], "volunteers sharing food community meal"],
   [["natal", "réveillon", "reveillon"], "fireworks celebration city night"],
   [["espetáculo", "espetaculo", "infantil", "teatro", "show", "música", "musica"], "concert stage lights performance"],
   [["harry potter", "hbo", "cinema", "filme", "série", "serie", "trailer", "zelda"], "cinema projection screen film"],
@@ -219,7 +220,7 @@ export async function findEditorialVideo({
 }): Promise<EditorialVideoResult | null> {
   const safeCat = (category || "geral").toLowerCase().trim();
   const contextualQuery = buildVideoQuery(safeCat, title);
-  const cacheKey = `${id || ""}|${safeCat}|${contextualQuery}`;
+  const cacheKey = `v2|${id || ""}|${safeCat}|${contextualQuery}`;
 
   const cached = getCached(cacheKey);
   if (cached !== undefined) return cached;
