@@ -5,6 +5,7 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { AdSlot } from "@/components/ad-slot";
+import { ReadingProgressBar, RevealOnScroll } from "@/components/cinematic-ui";
 import type { NewsArticle } from "@shared/schema";
 import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
 import { sanitizeHtml } from "@/lib/sanitize";
@@ -213,6 +214,7 @@ export default function Article() {
 
   return (
     <div className="min-h-screen flex flex-col">
+      <ReadingProgressBar />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
       <Header />
       <main className="flex-1">
@@ -257,13 +259,15 @@ export default function Article() {
             )}
           </div>
 
-          <div className="mb-8 rounded-lg overflow-hidden">
+          <div className="relative mb-8 rounded-xl overflow-hidden shadow-lg ring-1 ring-border/50">
             <img
               src={heroImage}
               alt={article.title}
               width={1200}
               height={675}
-              className="w-full h-auto max-h-96 object-cover"
+              loading="eager"
+              fetchPriority="high"
+              className="w-full h-auto max-h-96 object-cover article-cover-settle"
               data-testid="img-article-hero"
               onError={(e) => {
                 const img = e.currentTarget;
@@ -273,6 +277,7 @@ export default function Article() {
                 img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
               }}
             />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
           </div>
 
           {/* Share bar */}
@@ -367,8 +372,10 @@ export default function Article() {
             <div className="border-t pt-10">
               <h2 className="text-2xl font-bold font-serif mb-6">{t("art.related")}</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {relatedArticles.map((a) => (
-                  <NewsCard key={a.id} article={a} />
+                {relatedArticles.map((a, idx) => (
+                  <RevealOnScroll key={a.id} delayMs={idx * 70}>
+                    <NewsCard article={a} />
+                  </RevealOnScroll>
                 ))}
               </div>
             </div>

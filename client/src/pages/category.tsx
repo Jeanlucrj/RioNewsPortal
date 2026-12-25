@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
+import { RevealOnScroll } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, NewsCategory } from "@shared/schema";
@@ -72,8 +73,15 @@ export default function Category() {
     <div className="min-h-screen flex flex-col">
       <Header />
       <main className="flex-1">
-        <div className={`bg-gradient-to-r ${gradient} py-10`}>
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className={`relative overflow-hidden bg-gradient-to-r ${gradient} py-10`}>
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                "radial-gradient(ellipse at 82% 20%, rgba(255,255,255,0.24) 0%, transparent 55%), linear-gradient(to top, rgba(0,0,0,0.28) 0%, transparent 65%)",
+            }}
+          />
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <h1 className="text-4xl md:text-5xl font-bold font-serif text-white mb-2 flex items-center gap-3 flex-wrap" data-testid="text-category-title">
               <span>{label}</span>
               {isFetching && isPlaceholderData && lang !== "pt" && (
@@ -128,8 +136,10 @@ export default function Category() {
             </div>
           ) : news.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {news.map((article) => (
-                <NewsCard key={article.id} article={article} />
+              {news.map((article, idx) => (
+                <RevealOnScroll key={article.id} delayMs={(idx % 3) * 60}>
+                  <NewsCard article={article} />
+                </RevealOnScroll>
               ))}
             </div>
           ) : (

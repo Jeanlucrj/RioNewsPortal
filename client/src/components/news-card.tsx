@@ -42,7 +42,7 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
 
   const content = (
     <Card
-      className={`overflow-hidden hover-elevate active-elevate-2 transition-all duration-200 ${featured ? "md:col-span-2 md:row-span-2" : ""}`}
+      className={`group cinematic-card overflow-hidden hover-elevate active-elevate-2 border-border/75 hover:border-primary/40 ${featured ? "md:col-span-2 md:row-span-2" : ""}`}
       data-testid={`card-article-${article.id}`}
     >
       <div className={`relative overflow-hidden ${featured ? "h-48 sm:h-64 md:h-96" : "h-40 sm:h-48"}`}>
@@ -51,7 +51,7 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
           alt={article.title}
           loading="lazy"
           decoding="async"
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
           data-testid={`img-article-${article.id}`}
           onLoad={(e) => {
             const img = e.currentTarget;
@@ -69,7 +69,7 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
             img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500" />
       </div>
       <div className="p-4 sm:p-6">
         <Badge
@@ -79,7 +79,7 @@ export function NewsCard({ article, featured = false, onClick }: NewsCardProps) 
           {categoryLabel(article.category)}
         </Badge>
         <h3
-          className={`font-semibold mb-2 line-clamp-2 ${featured ? "text-xl sm:text-2xl md:text-3xl font-serif" : "text-base sm:text-xl"}`}
+          className={`font-semibold mb-2 line-clamp-2 transition-colors duration-300 group-hover:text-primary ${featured ? "text-xl sm:text-2xl md:text-3xl font-serif" : "text-base sm:text-xl"}`}
           data-testid={`text-title-${article.id}`}
         >
           {article.title}

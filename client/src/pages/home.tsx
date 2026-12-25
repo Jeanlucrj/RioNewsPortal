@@ -1,14 +1,15 @@
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { EventCard } from "@/components/event-card";
+import { RevealOnScroll } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, Event } from "@shared/schema";
-import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye, Sparkles } from "lucide-react";
+import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye, Sparkles, ArrowRight } from "lucide-react";
 import { getDefaultImage } from "@/lib/image-service";
 import { formatDistanceToNow } from "date-fns";
 import { useLanguage, withLangParam, prefetchArticle } from "@/lib/i18n";
@@ -26,6 +27,9 @@ interface NewsPage {
 export default function Home() {
   const [page, setPage] = useState(1);
   const [heroIndex, setHeroIndex] = useState(0);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const [hasSwitchedSlide, setHasSwitchedSlide] = useState(false);
+  const heroParallaxRef = useRef<HTMLDivElement | null>(null);
   const { lang, t, dateLocale } = useLanguage();
 
   const { data: newsPage, isLoading: newsLoading, isFetching: newsFetching, isPlaceholderData: newsIsPlaceholder } = useQuery<NewsPage>({
@@ -93,13 +97,54 @@ export default function Home() {
   ]);
   const gridNews = page === 1 ? news.filter(a => !shownIds.has(a.id)) : news;
 
+  const selectHeroSlide = (nextIndex: number) => {
+    setHasSwitchedSlide(true);
+    setHeroIndex((nextIndex + heroPool.length) % Math.max(heroPool.length, 1));
+  };
+
   useEffect(() => {
-    if (heroPool.length <= 1) return;
+    if (heroPool.length <= 1 || isHeroPaused) return;
     const timer = setInterval(() => {
+      setHasSwitchedSlide(true);
       setHeroIndex((prev) => (prev + 1) % heroPool.length);
-    }, 50000);
+    }, 9000);
     return () => clearInterval(timer);
-  }, [heroPool.length]);
+  }, [heroPool.length, isHeroPaused, heroIndex]);
+
+  // Subtle desktop-only scroll parallax on hero image stack (GPU-only)
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+
+    let rafId = 0;
+    const updateParallax = () => {
+      rafId = 0;
+      const el = heroParallaxRef.current;
+      if (!el) return;
+      if (window.innerWidth < 768) {
+        el.style.transform = "translate3d(0, 0, 0)";
+        return;
+      }
+      const offset = Math.min(window.scrollY * 0.14, 68);
+      el.style.transform = `translate3d(0, ${offset}px, 0)`;
+    };
+
+    const schedule = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateParallax);
+    };
+
+    updateParallax();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [featuredNews?.id]);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -118,36 +163,118 @@ export default function Home() {
           <>
             {/* Hero — only on first page */}
             {featuredNews && (
-              <section className="mb-8 sm:mb-12 px-3 sm:px-4 md:px-6 lg:px-8">
-                <div className="relative h-[260px] sm:h-[360px] md:h-[460px] lg:h-[520px] max-w-7xl mx-auto rounded-xl overflow-hidden">
-                  <img
-                    src={featuredNews.imageUrl || getDefaultImage(featuredNews.category, featuredNews.title, featuredNews.description)}
-                    alt={featuredNews.title}
-                    className="absolute inset-0 w-full h-full object-cover object-center"
-                    loading="eager"
-                    decoding="async"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-                  <div className="relative h-full flex items-end pb-6 sm:pb-8 md:pb-10 lg:pb-12 px-4 sm:px-6 md:px-8 lg:px-10">
-                    <div className="max-w-3xl">
-                      <span className="inline-block px-2 py-0.5 sm:px-3 sm:py-1 bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wide rounded mb-2 sm:mb-4">
+              <section
+                className="mb-8 sm:mb-12 px-3 sm:px-4 md:px-6 lg:px-8"
+                onMouseEnter={() => setIsHeroPaused(true)}
+                onMouseLeave={() => setIsHeroPaused(false)}
+              >
+                <div className="relative h-[260px] sm:h-[360px] md:h-[460px] lg:h-[520px] max-w-7xl mx-auto rounded-xl overflow-hidden ring-1 ring-white/10 shadow-2xl">
+                  <div
+                    ref={heroParallaxRef}
+                    className="absolute -inset-y-6 inset-x-0 will-change-transform"
+                  >
+                    {heroPool.map((slide, idx) => {
+                      const activeIdx = heroIndex % Math.max(heroPool.length, 1);
+                      const isActive = idx === activeIdx;
+                      return (
+                        <div
+                          key={slide.id}
+                          className={`absolute inset-0 transition-opacity duration-1000 ease-out ${
+                            isActive ? "opacity-100 z-[1]" : "opacity-0 z-0 pointer-events-none"
+                          }`}
+                          aria-hidden={!isActive}
+                        >
+                          <img
+                            key={`slide-${slide.id}-${isActive ? heroIndex : "idle"}`}
+                            src={slide.imageUrl || getDefaultImage(slide.category, slide.title, slide.description)}
+                            alt={slide.title}
+                            className={`w-full h-full object-cover object-center ${
+                              isActive ? (idx % 2 === 0 ? "ken-burns-in" : "ken-burns-out") : ""
+                            }`}
+                            style={{ animationPlayState: isHeroPaused ? "paused" : "running" }}
+                            loading={idx === 0 ? "eager" : "lazy"}
+                            fetchPriority={idx === 0 ? "high" : "low"}
+                            decoding="async"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="absolute inset-0 hero-vignette z-[2] pointer-events-none" />
+
+                  {heroPool.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => selectHeroSlide(heroIndex - 1)}
+                        aria-label={t("page.prev")}
+                        className="hidden sm:flex items-center justify-center absolute left-4 top-1/2 -translate-y-1/2 z-[4] h-10 w-10 rounded-full bg-black/35 hover:bg-black/60 text-white/90 backdrop-blur-md border border-white/15 transition-all duration-200 hover:scale-105"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectHeroSlide(heroIndex + 1)}
+                        aria-label={t("page.next")}
+                        className="hidden sm:flex items-center justify-center absolute right-4 top-1/2 -translate-y-1/2 z-[4] h-10 w-10 rounded-full bg-black/35 hover:bg-black/60 text-white/90 backdrop-blur-md border border-white/15 transition-all duration-200 hover:scale-105"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+                    </>
+                  )}
+
+                  <div className="relative z-[3] h-full flex items-end pb-9 sm:pb-10 md:pb-12 lg:pb-14 px-4 sm:px-6 md:px-10 lg:px-14">
+                    <div
+                      key={featuredNews.id}
+                      className={`max-w-3xl ${hasSwitchedSlide ? "hero-text-enter" : ""}`}
+                    >
+                      <span className="inline-block px-2 py-0.5 sm:px-3 sm:py-1 bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wide rounded mb-2 sm:mb-4 shadow-md">
                         {(featuredNews.source === "Diário do Carioca" || featuredNews.isManual) ? t("home.ourNewsroom") : t("home.featured")}
                       </span>
-                      <h2 className="text-xl sm:text-2xl md:text-4xl lg:text-5xl font-bold font-serif text-white mb-2 sm:mb-3 md:mb-4 leading-tight line-clamp-3">
+                      <h2 className="text-xl sm:text-2xl md:text-4xl lg:text-5xl font-bold font-serif text-white mb-2 sm:mb-3 md:mb-4 leading-tight line-clamp-3 drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]">
                         {featuredNews.title}
                       </h2>
-                      <p className="hidden sm:block text-sm md:text-base lg:text-lg text-white/90 mb-4 md:mb-6 line-clamp-2">
+                      <p className="hidden sm:block text-sm md:text-base lg:text-lg text-white/90 mb-4 md:mb-6 line-clamp-2 drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">
                         {featuredNews.description}
                       </p>
                       <Link
                         href={`/noticia/${encodeURIComponent(featuredNews.slug || featuredNews.id)}`}
                         onMouseEnter={() => prefetchArticle(featuredNews.slug || featuredNews.id, lang)}
-                        className="inline-flex items-center px-4 py-2 sm:px-5 sm:py-2.5 md:px-6 md:py-3 bg-primary text-primary-foreground rounded-md text-sm sm:text-base font-semibold hover:bg-primary/90 transition-colors"
+                        className="group inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 md:px-6 md:py-3 bg-primary text-primary-foreground rounded-md text-sm sm:text-base font-semibold hover:bg-primary/90 transition-colors shadow-lg"
                       >
-                        {t("home.readMore")}
+                        <span>{t("home.readMore")}</span>
+                        <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
                       </Link>
                     </div>
                   </div>
+
+                  {heroPool.length > 1 && (
+                    <div className="absolute bottom-3 sm:bottom-4 inset-x-4 sm:inset-x-8 md:inset-x-10 lg:inset-x-14 z-[4] flex items-center gap-2">
+                      {heroPool.map((slide, idx) => {
+                        const activeIdx = heroIndex % Math.max(heroPool.length, 1);
+                        const isActive = idx === activeIdx;
+                        return (
+                          <button
+                            key={`indicator-${slide.id}`}
+                            type="button"
+                            onClick={() => selectHeroSlide(idx)}
+                            aria-label={`${idx + 1}. ${slide.title}`}
+                            className="h-1 flex-1 max-w-16 rounded-full bg-white/25 overflow-hidden hover:bg-white/40 transition-colors"
+                          >
+                            {isActive ? (
+                              <span
+                                key={`progress-${heroIndex}`}
+                                className="block h-full w-full bg-white hero-progress-fill"
+                                style={{ animationPlayState: isHeroPaused ? "paused" : "running" }}
+                              />
+                            ) : idx < activeIdx ? (
+                              <span className="block h-full w-full bg-white/75" />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </section>
             )}
@@ -170,8 +297,10 @@ export default function Home() {
                         </Badge>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {newsroomStrip.map((article) => (
-                          <NewsCard key={article.id} article={article} />
+                        {newsroomStrip.map((article, idx) => (
+                          <RevealOnScroll key={article.id} delayMs={idx * 70}>
+                            <NewsCard article={article} />
+                          </RevealOnScroll>
                         ))}
                       </div>
                     </section>
@@ -187,8 +316,10 @@ export default function Home() {
                     )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {gridNews.map((article) => (
-                      <NewsCard key={article.id} article={article} />
+                    {gridNews.map((article, idx) => (
+                      <RevealOnScroll key={article.id} delayMs={(idx % 3) * 65}>
+                        <NewsCard article={article} />
+                      </RevealOnScroll>
                     ))}
                   </div>
 
@@ -236,7 +367,7 @@ export default function Home() {
                 {/* Sidebar — Mais Lidas */}
                 {mostRead && mostRead.length > 0 && (
                   <aside className="lg:w-72 shrink-0">
-                    <div className="sticky top-20">
+                    <RevealOnScroll className="sticky top-20">
                       <div className="flex items-center gap-2 mb-4">
                         <TrendingUp className="h-5 w-5 text-red-500" />
                         <h3 className="text-xl font-bold font-serif">{t("home.mostRead")}</h3>
@@ -266,7 +397,7 @@ export default function Home() {
                           </Link>
                         ))}
                       </div>
-                    </div>
+                    </RevealOnScroll>
                   </aside>
                 )}
               </div>
@@ -275,23 +406,25 @@ export default function Home() {
             {/* Events */}
             {events && events.length > 0 && (
               <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                <div className="flex items-center gap-3 mb-6">
-                  <CalendarIcon className="h-6 w-6 text-primary" />
-                  <h2 className="text-3xl font-bold font-serif">{t("home.events")}</h2>
-                </div>
-                {eventsLoading ? (
-                  <div className="space-y-4">
-                    {[...Array(3)].map((_, i) => (
-                      <div key={i} className="h-32 bg-muted rounded-md animate-pulse" />
-                    ))}
+                <RevealOnScroll>
+                  <div className="flex items-center gap-3 mb-6">
+                    <CalendarIcon className="h-6 w-6 text-primary" />
+                    <h2 className="text-3xl font-bold font-serif">{t("home.events")}</h2>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {events.slice(0, 6).map((event) => (
-                      <EventCard key={event.id} event={event} />
-                    ))}
-                  </div>
-                )}
+                  {eventsLoading ? (
+                    <div className="space-y-4">
+                      {[...Array(3)].map((_, i) => (
+                        <div key={i} className="h-32 bg-muted rounded-md animate-pulse" />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {events.slice(0, 6).map((event) => (
+                        <EventCard key={event.id} event={event} />
+                      ))}
+                    </div>
+                  )}
+                </RevealOnScroll>
               </section>
             )}
           </>

@@ -2,7 +2,7 @@ import { Link, useLocation } from "wouter";
 import { Search, Menu, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { SearchModal } from "@/components/search-modal";
 import { BreakingNewsTicker } from "@/components/breaking-news-ticker";
 import { WeatherWidget } from "@/components/weather-widget";
@@ -34,13 +34,27 @@ export function Header() {
   const [location] = useLocation();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
   const { lang, setLang, t, categoryLabel } = useLanguage();
+
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const isActive = (path: string) => location === path;
 
   return (
     <>
-      <header className="sticky top-0 z-50 backdrop-blur-xl bg-background/80 border-b">
+      <header
+        className={`sticky top-0 z-50 border-b transition-all duration-300 ${
+          isScrolled
+            ? "backdrop-blur-2xl bg-background/90 border-border/80 shadow-[0_8px_30px_rgb(0,0,0,0.08)] dark:shadow-[0_10px_34px_rgb(0,0,0,0.45)]"
+            : "backdrop-blur-xl bg-background/75 border-border/60"
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 gap-3">
             <Link
