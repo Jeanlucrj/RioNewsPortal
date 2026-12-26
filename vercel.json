@@ -29,14 +29,25 @@
   },
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/",
       "has": [
         {
           "type": "host",
           "value": "www.odiariocarioca.com.br"
         }
       ],
-      "destination": "https://odiariocarioca.com.br/:path*",
+      "destination": "https://odiariocarioca.com.br/",
+      "statusCode": 308
+    },
+    {
+      "source": "/:path+",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.odiariocarioca.com.br"
+        }
+      ],
+      "destination": "https://odiariocarioca.com.br/:path+",
       "statusCode": 308
     }
   ],
