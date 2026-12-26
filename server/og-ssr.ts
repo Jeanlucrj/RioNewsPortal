@@ -58,9 +58,9 @@ export interface FaqItem {
 
 export const HOME_FAQ_ITEMS: FaqItem[] = [
   {
-    question: "O que é o Diário do Carioca?",
+    question: "O que é o Olá Carioca?",
     answer:
-      "O Diário do Carioca (odiariocarioca.com.br) é um portal independente de jornalismo digital do Rio de Janeiro, combinando reportagens próprias da Redação e cobertura atualizada de cidade, esportes, cultura, shows, gastronomia, vida noturna e notícias internacionais.",
+      "O Olá Carioca (odiariocarioca.com.br) é um portal independente de jornalismo digital do Rio de Janeiro, combinando reportagens próprias da Redação e cobertura atualizada de cidade, esportes, cultura, shows, gastronomia, vida noturna e notícias internacionais.",
   },
   {
     question: "Quais assuntos e bairros do Rio de Janeiro o portal cobre?",
@@ -68,7 +68,7 @@ export const HOME_FAQ_ITEMS: FaqItem[] = [
       "Cobrimos trânsito, CET-Rio, MetrôRio, BRT, saúde, educação, obras e serviços públicos da Zona Sul, Zona Norte, Zona Oeste, Centro, Barra da Tijuca e Região Metropolitana, além de eventos em Copacabana, Ipanema, Lapa e Maracanã.",
   },
   {
-    question: "Com que frequência as notícias do Diário do Carioca são atualizadas?",
+    question: "Com que frequência as notícias do Olá Carioca são atualizadas?",
     answer:
       "O portal atualiza a curadoria de notícias continuamente ao longo do dia e a Redação publica 15 reportagens originais por dia em três turnos: manhã (07h–11h), tarde (13h–17h) e noite (19h–23h), no horário de Brasília.",
   },
@@ -78,7 +78,7 @@ export const HOME_FAQ_ITEMS: FaqItem[] = [
       "As editorias Shows (/categoria/shows), Cultura (/categoria/cultura) e Vida Noturna (/categoria/vida-noturna) reúnem estreias, festivais, peças, exposições, bares e programações de fim de semana na cidade.",
   },
   {
-    question: "O Diário do Carioca cobre Flamengo, Fluminense, Vasco e Botafogo?",
+    question: "O Olá Carioca cobre Flamengo, Fluminense, Vasco e Botafogo?",
     answer:
       "Sim. A editoria Esportes (/categoria/esportes) prioriza os quatro grandes clubes do Rio de Janeiro, partidas no Maracanã, campeonatos nacionais e destaques do esporte brasileiro.",
   },
@@ -119,7 +119,7 @@ function renderNavHtml(): string {
   const links = Object.entries(CATEGORY_META)
     .map(([slug, meta]) => `<a href="/categoria/${slug}">${escAttr(meta.label)}</a>`)
     .join(" ");
-  return `<header><nav aria-label="Editorias"><a href="/">Diário do Carioca</a> ${links}</nav></header>`;
+  return `<header><nav aria-label="Editorias"><a href="/">Olá Carioca</a> ${links}</nav></header>`;
 }
 
 function renderFooterHtml(): string {
@@ -197,7 +197,7 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
     const origIds = new Set(allOriginals.map((a) => a.id));
     const recentFiltered = recent.filter((a) => !origIds.has(a.id)).slice(0, 8);
 
-    const pageTitle = "Diário do Carioca — Notícias do Rio de Janeiro em Tempo Real";
+    const pageTitle = "Olá Carioca — Notícias do Rio de Janeiro em Tempo Real";
     const pageDesc =
       "Acompanhe notícias atualizadas do Rio de Janeiro: cidade, trânsito, serviços públicos, esportes cariocas, cultura, shows, vida noturna e gastronomia.";
 
@@ -206,7 +206,8 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
       "@graph": [
         {
           "@type": "NewsMediaOrganization",
-          name: "Diário do Carioca",
+          name: "Olá Carioca",
+          alternateName: "Diário do Carioca",
           url: baseUrl,
           logo: {
             "@type": "ImageObject",
@@ -218,7 +219,8 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
         },
         {
           "@type": "WebSite",
-          name: "Diário do Carioca",
+          name: "Olá Carioca",
+          alternateName: "Diário do Carioca",
           url: `${baseUrl}/`,
           inLanguage: "pt-BR",
         },
@@ -244,7 +246,7 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
     <meta property="og:url" content="${baseUrl}/" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="${baseUrl}/og-default.png" />
-    <meta property="og:site_name" content="Diário do Carioca" />
+    <meta property="og:site_name" content="Olá Carioca" />
     <meta property="og:locale" content="pt_BR" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escAttr(pageTitle)}" />
@@ -277,7 +279,7 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
 
     const bodyHtml = `${renderNavHtml()}
       <main>
-        <h1>Diário do Carioca — Notícias do Rio de Janeiro em Tempo Real</h1>
+        <h1>Olá Carioca — Notícias do Rio de Janeiro em Tempo Real</h1>
         <p>${escAttr(pageDesc)}</p>
         ${guides.length > 0 ? `<section><h2>Guias Permanentes do Rio de Janeiro</h2>\n          ${guidesHtml}\n        </section>` : ""}
         ${originals.length > 0 ? `<section><h2>Destaques da Redação</h2>\n          ${originalsHtml}\n        </section>` : ""}
@@ -318,12 +320,12 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
       "Conheça a missão editorial, o expediente e o compromisso com a informação local do Rio de Janeiro.",
     schemaType: "AboutPage",
     bodyHtml: () => `
-          <p>O <strong>Diário do Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.</p>
+          <p>O <strong>Olá Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.</p>
           <h2>Linha Editorial</h2>
           <p>Nosso objetivo é entregar notícias claras, diretas e verificadas, com leitura confortável em dispositivos móveis. Trabalhamos com apuração própria, curadoria de múltiplas fontes públicas e revisão editorial para dar contexto prático ao leitor carioca — sem sensacionalismo e sem títulos enganosos.</p>
           <h2>Expediente e Transparência</h2>
           <ul>
-            <li><strong>Publicação:</strong> Diário do Carioca</li>
+            <li><strong>Publicação:</strong> Olá Carioca</li>
             <li><strong>Redação:</strong> Rio de Janeiro — RJ, Brasil</li>
             <li><strong>E-mail editorial:</strong> contato@odiariocarioca.com.br</li>
           </ul>
@@ -333,7 +335,7 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
   contato: {
     title: "Contato",
     description:
-      "Canais diretos com a redação, atendimento ao leitor e área comercial do Diário do Carioca.",
+      "Canais diretos com a redação, atendimento ao leitor e área comercial do Olá Carioca.",
     schemaType: "ContactPage",
     bodyHtml: () => `
           <p>Fale com nossa equipe para sugestões de pauta, correções, envios de assessoria de imprensa, parcerias ou publicidade.</p>
@@ -353,7 +355,7 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
     schemaType: "WebPage",
     bodyHtml: () => `
           <p><em>Última atualização: ${new Date().getFullYear()}.</em></p>
-          <p>O <strong>Diário do Carioca</strong> respeita a privacidade de seus leitores e atua em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).</p>
+          <p>O <strong>Olá Carioca</strong> respeita a privacidade de seus leitores e atua em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).</p>
           <h2>1. Dados Coletados</h2>
           <ul>
             <li><strong>Newsletter:</strong> quando você se inscreve voluntariamente, armazenamos seu endereço de e-mail apenas para envio de boletins de notícias.</li>
@@ -371,12 +373,12 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
   termos: {
     title: "Termos de Uso",
     description:
-      "Condições gerais para acesso e utilização do portal Diário do Carioca.",
+      "Condições gerais para acesso e utilização do portal Olá Carioca.",
     schemaType: "WebPage",
     bodyHtml: () => `
-          <p>Ao acessar o <strong>Diário do Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.</p>
+          <p>Ao acessar o <strong>Olá Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.</p>
           <h2>1. Uso do Conteúdo</h2>
-          <p>Os textos originais, identidade visual e organização editorial do portal são protegidos por direitos autorais. É permitida a citação de trechos curtos com crédito explícito e link para a matéria original no Diário do Carioca. A reprodução integral automatizada ou comercial sem autorização prévia é proibida.</p>
+          <p>Os textos originais, identidade visual e organização editorial do portal são protegidos por direitos autorais. É permitida a citação de trechos curtos com crédito explícito e link para a matéria original no Olá Carioca. A reprodução integral automatizada ou comercial sem autorização prévia é proibida.</p>
           <h2>2. Créditos a Fontes Externas</h2>
           <p>Quando o portal referencia informações de órgãos públicos, agências ou outros veículos de imprensa, os devidos créditos e links para as fontes originais são informados.</p>
           <h2>3. Precisão e Responsabilidade</h2>
@@ -390,7 +392,7 @@ export function injectInstitutionalSSR(html: string, slug: InstitutionalSlug, re
   const page = INSTITUTIONAL_PAGES[slug];
   const baseUrl = getBaseUrl(req);
   const pageUrl = `${baseUrl}/${slug}`;
-  const pageTitle = `${page.title} — Diário do Carioca`;
+  const pageTitle = `${page.title} — Olá Carioca`;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -403,7 +405,8 @@ export function injectInstitutionalSSR(html: string, slug: InstitutionalSlug, re
         inLanguage: "pt-BR",
         isPartOf: {
           "@type": "WebSite",
-          name: "Diário do Carioca",
+          name: "Olá Carioca",
+          alternateName: "Diário do Carioca",
           url: `${baseUrl}/`,
         },
       },
@@ -426,7 +429,7 @@ export function injectInstitutionalSSR(html: string, slug: InstitutionalSlug, re
     <meta property="og:url" content="${pageUrl}" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="${baseUrl}/og-default.png" />
-    <meta property="og:site_name" content="Diário do Carioca" />
+    <meta property="og:site_name" content="Olá Carioca" />
     <meta property="og:locale" content="pt_BR" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escAttr(pageTitle)}" />
@@ -451,14 +454,14 @@ export function injectInstitutionalSSR(html: string, slug: InstitutionalSlug, re
 export function injectNotFoundSSR(html: string): string {
   const headTags = `
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="description" content="A página solicitada não foi encontrada no Diário do Carioca." />
-    <title>Página não encontrada — Diário do Carioca</title>`;
+    <meta name="description" content="A página solicitada não foi encontrada no Olá Carioca." />
+    <title>Página não encontrada — Olá Carioca</title>`;
 
   const bodyHtml = `${renderNavHtml()}
       <main>
         <h1>404 — Página não encontrada</h1>
         <p>A página que você está procurando não existe ou foi movida.</p>
-        <p><a href="/">Voltar para a página inicial do Diário do Carioca</a></p>
+        <p><a href="/">Voltar para a página inicial do Olá Carioca</a></p>
       </main>
       ${renderFooterHtml()}`;
 
@@ -469,7 +472,7 @@ export function injectServiceUnavailableSSR(html: string): string {
   const headTags = `
     <meta name="robots" content="noindex, nofollow" />
     <meta name="description" content="Serviço temporariamente indisponível. Tente novamente em instantes." />
-    <title>Serviço temporariamente indisponível — Diário do Carioca</title>`;
+    <title>Serviço temporariamente indisponível — Olá Carioca</title>`;
 
   const bodyHtml = `${renderNavHtml()}
       <main>
@@ -485,8 +488,8 @@ export function injectTagSSR(html: string, tag: string, req: any): string {
   const baseUrl = getBaseUrl(req);
   const cleanTag = String(tag || "").trim();
   const pageUrl = `${baseUrl}/tag/${encodeURIComponent(cleanTag)}`;
-  const pageTitle = `#${cleanTag} — Diário do Carioca`;
-  const pageDesc = `Matérias marcadas com ${cleanTag} no Diário do Carioca.`;
+  const pageTitle = `#${cleanTag} — Olá Carioca`;
+  const pageDesc = `Matérias marcadas com ${cleanTag} no Olá Carioca.`;
 
   const headTags = `
     <meta name="robots" content="noindex, follow" />
@@ -496,7 +499,7 @@ export function injectTagSSR(html: string, tag: string, req: any): string {
     <meta property="og:description" content="${escAttr(pageDesc)}" />
     <meta property="og:url" content="${pageUrl}" />
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Diário do Carioca" />
+    <meta property="og:site_name" content="Olá Carioca" />
     <title>${escAttr(pageTitle)}</title>`;
 
   const bodyHtml = `${renderNavHtml()}
@@ -510,7 +513,7 @@ export function injectTagSSR(html: string, tag: string, req: any): string {
 }
 
 export function injectNoIndexAppRouteSSR(html: string, label: string): string {
-  const pageTitle = `${label} — Diário do Carioca`;
+  const pageTitle = `${label} — Olá Carioca`;
   const headTags = `
     <meta name="robots" content="noindex, nofollow" />
     <title>${escAttr(pageTitle)}</title>`;
@@ -541,7 +544,7 @@ export async function renderCategorySSR(html: string, category: string, req: any
   }
 
   const baseUrl = getBaseUrl(req);
-  const pageTitle = `${meta.label} no Rio de Janeiro — Diário do Carioca`;
+  const pageTitle = `${meta.label} no Rio de Janeiro — Olá Carioca`;
   const pageUrl = `${baseUrl}/categoria/${encodeURIComponent(safeSlug)}`;
 
   const jsonLd = {
@@ -563,7 +566,7 @@ export async function renderCategorySSR(html: string, category: string, req: any
       },
       {
         "@type": "ItemList",
-        name: `${meta.label} — Diário do Carioca`,
+        name: `${meta.label} — Olá Carioca`,
         itemListElement: items.slice(0, 12).map((a, idx) => ({
           "@type": "ListItem",
           position: idx + 1,
@@ -583,7 +586,7 @@ export async function renderCategorySSR(html: string, category: string, req: any
     <meta property="og:url" content="${pageUrl}" />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="${baseUrl}/og-default.png" />
-    <meta property="og:site_name" content="Diário do Carioca" />
+    <meta property="og:site_name" content="Olá Carioca" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escAttr(pageTitle)}" />
     <meta name="twitter:description" content="${escAttr(meta.desc)}" />
@@ -599,7 +602,7 @@ export async function renderCategorySSR(html: string, category: string, req: any
 
   const bodyHtml = `${renderNavHtml()}
       <main>
-        <h1>${escAttr(meta.label)} no Rio de Janeiro — Diário do Carioca</h1>
+        <h1>${escAttr(meta.label)} no Rio de Janeiro — Olá Carioca</h1>
         <p>${escAttr(meta.desc)}</p>
         <section>
           ${listHtml}
@@ -645,6 +648,9 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
   const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
   const robotsDirective = isOriginal ? "index, follow, max-image-preview:large" : "noindex, follow";
   const catMeta = CATEGORY_META[article.category] || { label: article.category, desc: "" };
+  const displaySource = article.source === "Diário do Carioca" ? "Olá Carioca" : article.source;
+  const displayAuthor =
+    article.author === "Redação Diário do Carioca" ? "Redação Olá Carioca" : article.author;
 
   const graph: any[] = [
     {
@@ -666,11 +672,12 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
       },
       author: {
         "@type": "Person",
-        name: article.author || "Redação Diário do Carioca",
+        name: displayAuthor || "Redação Olá Carioca",
       },
       publisher: {
         "@type": "Organization",
-        name: "Diário do Carioca",
+        name: "Olá Carioca",
+        alternateName: "Diário do Carioca",
         url: baseUrl,
         logo: {
           "@type": "ImageObject",
@@ -716,7 +723,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
     <meta property="og:image" content="${image}" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="675" />
-    <meta property="og:site_name" content="Diário do Carioca" />
+    <meta property="og:site_name" content="Olá Carioca" />
     <meta property="article:published_time" content="${publishedIso}" />
     <meta property="article:section" content="${escAttr(article.category)}" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -724,7 +731,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
     <meta name="twitter:description" content="${description}" />
     <meta name="twitter:image" content="${image}" />
     <script type="application/ld+json">${jsonLdSafe}</script>
-    <title>${title} — Diário do Carioca</title>`;
+    <title>${title} — Olá Carioca</title>`;
 
   const bodyContent = isOriginal ? cleanArticleHtml(article.content || "") : `<p>${description}</p>`;
   const bodyHtml = `${renderNavHtml()}
@@ -732,7 +739,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
         <article>
           <h1>${title}</h1>
           <p>${description}</p>
-          <p><strong>Fonte:</strong> ${escAttr(article.source)} | <strong>Editoria:</strong> ${escAttr(catMeta.label)}</p>
+          <p><strong>Fonte:</strong> ${escAttr(displaySource)} | <strong>Editoria:</strong> ${escAttr(catMeta.label)}</p>
           <img src="${image}" width="1200" height="675" alt="${title}" />
           ${bodyContent}
         </article>
@@ -842,7 +849,7 @@ export async function buildLlmsTxt(baseUrl: string): Promise<string> {
     })
     .join("\n");
 
-  return `# Diário do Carioca
+  return `# Olá Carioca
 
 > Portal de jornalismo digital do Rio de Janeiro (${cleanBase}). Cobertura atualizada de cidade, trânsito, serviços públicos, esportes cariocas, cultura, shows, vida noturna, gastronomia e notícias internacionais. Conteúdo disponível em português (PT), inglês (EN) e espanhol (ES).
 

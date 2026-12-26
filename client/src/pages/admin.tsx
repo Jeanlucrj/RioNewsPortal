@@ -425,8 +425,8 @@ export default function Admin() {
       content: generatedArticle.content,
       imageUrl: generatedArticle.imageUrl || "",
       category: generatedArticle.category as ArticleFormValues["category"],
-      author: user?.name || "Redação Diário do Carioca",
-      source: "Diário do Carioca",
+      author: user?.name || "Redação Olá Carioca",
+      source: "Olá Carioca",
       tagsText: generatedArticle.tags.join(", "),
       isDraft: true,
     });
@@ -477,7 +477,7 @@ export default function Admin() {
         <div className="container mx-auto flex h-16 items-center justify-between gap-4 px-4">
           <div className="min-w-0 flex items-center gap-3">
             <h1 className="sr-only" data-testid="text-admin-title">
-              Redação — Diário do Carioca
+              Redação — Olá Carioca
             </h1>
             <BrandLogo size="sm" showSubline={false} />
             <Badge variant="outline" className="hidden sm:inline-flex border-red-600/40 text-red-600 dark:text-red-400 text-[10px] uppercase tracking-wider font-bold">
@@ -1294,7 +1294,7 @@ export default function Admin() {
         onOpenChange={setEditorOpen}
         editingArticle={editingArticle}
         initialValues={editorInitialValues}
-        defaultAuthor={user?.name || "Redação Diário do Carioca"}
+        defaultAuthor={user?.name || "Redação Olá Carioca"}
         isSaving={createMutation.isPending || updateMutation.isPending}
         onSave={handleSaveEditor}
         aiAvailable={aiAvailable}

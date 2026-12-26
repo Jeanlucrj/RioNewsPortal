@@ -1,5 +1,5 @@
 const SITE_URL = process.env.SITE_URL || "https://odiariocarioca.com.br";
-const FROM     = "Diário do Carioca <newsletter@odiariocarioca.com.br>";
+const FROM     = "Olá Carioca <newsletter@odiariocarioca.com.br>";
 const RESEND_API = "https://api.resend.com/emails";
 
 export async function sendWelcomeEmail(to: string): Promise<void> {
@@ -22,7 +22,7 @@ export async function sendWelcomeEmail(to: string): Promise<void> {
         <tr>
           <td style="background:#0ea5e9;padding:32px 40px;text-align:center">
             <h1 style="margin:0;color:#fff;font-size:28px;font-weight:700;letter-spacing:-0.5px">
-              Diário do Carioca
+              Olá Carioca
             </h1>
             <p style="margin:8px 0 0;color:rgba(255,255,255,0.85);font-size:14px">
               O Rio de Janeiro em tempo real
@@ -37,7 +37,7 @@ export async function sendWelcomeEmail(to: string): Promise<void> {
               Bem-vindo(a) à nossa newsletter! 🎉
             </h2>
             <p style="margin:0 0 20px;color:#94a3b8;font-size:16px;line-height:1.6">
-              Você agora faz parte da comunidade do <strong style="color:#0ea5e9">Diário do Carioca</strong>.
+              Você agora faz parte da comunidade do <strong style="color:#0ea5e9">Olá Carioca</strong>.
               A partir de agora você receberá as principais notícias do Rio de Janeiro diretamente na sua caixa de entrada.
             </p>
             <p style="margin:0 0 32px;color:#94a3b8;font-size:16px;line-height:1.6">
@@ -105,7 +105,7 @@ export async function sendWelcomeEmail(to: string): Promise<void> {
     body: JSON.stringify({
       from: FROM,
       to:   [to],
-      subject: "Bem-vindo(a) ao Diário do Carioca! 🗞️",
+      subject: "Bem-vindo(a) ao Olá Carioca! 🗞️",
       html,
     }),
   });

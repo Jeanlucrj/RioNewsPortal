@@ -167,14 +167,14 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       .filter((a) => a.imageUrl)
       .map((a) => a.imageUrl as string);
 
-    // Get candidate sources excluding Diário do Carioca (also includes radar-only Agência Brasil drafts)
+    // Get candidate sources excluding Olá Carioca / Diário do Carioca (also includes radar-only Agência Brasil drafts)
     let sources = await storage.getNews(chosenCategory, 25, 0);
-    sources = sources.filter((a) => a.source !== "Diário do Carioca" && !a.isManual);
+    sources = sources.filter((a) => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual);
 
     if (sources.length < 10) {
       const seenIds = new Set(sources.map((s) => s.id));
       for (const item of allAdminRows) {
-        if (item.category === chosenCategory && !item.isManual && item.source !== "Diário do Carioca" && !seenIds.has(item.id)) {
+        if (item.category === chosenCategory && !item.isManual && item.source !== "Olá Carioca" && item.source !== "Diário do Carioca" && !seenIds.has(item.id)) {
           sources.push(item);
           seenIds.add(item.id);
         }
@@ -188,6 +188,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
         if (
           (item.category === "cidade" || item.category === "geral") &&
           !item.isManual &&
+          item.source !== "Olá Carioca" &&
           item.source !== "Diário do Carioca" &&
           !seenIds.has(item.id)
         ) {
@@ -199,7 +200,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
 
     if (sources.length === 0) {
       const anyRecent = await storage.getNews(undefined, 25, 0);
-      sources = anyRecent.filter((a) => a.source !== "Diário do Carioca" && !a.isManual);
+      sources = anyRecent.filter((a) => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual);
     }
     if (sources.length === 0) {
       console.log(`⚠️  [AI] Sem artigos fonte para "${chosenCategory}" — pulando`);
@@ -231,7 +232,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       content: generated.content,
       category: generated.category,
       tags,
-      source: "Diário do Carioca",
+      source: "Olá Carioca",
       author: "Redação",
       imageUrl: generated.imageUrl,
       isManual: true,

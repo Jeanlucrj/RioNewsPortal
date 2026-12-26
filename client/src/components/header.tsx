@@ -61,7 +61,7 @@ export function Header() {
               href="/"
               data-testid="link-home"
               className="shrink-0"
-              aria-label={`Diário do Carioca — ${t("nav.home")}`}
+              aria-label={`Olá Carioca — ${t("nav.home")}`}
             >
               <BrandLogo size="md" />
             </Link>

@@ -163,7 +163,7 @@ export default function Article() {
   useEffect(() => {
     if (!article) return;
     const prevTitle = document.title;
-    document.title = `${article.title} — Diário do Carioca`;
+    document.title = `${article.title} — Olá Carioca`;
 
     let robotsMeta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
     const prevRobots = robotsMeta?.content;
@@ -246,6 +246,10 @@ export default function Article() {
   const publishedIso = new Date(article.publishedAt).toISOString();
   const pageUrl = typeof window !== "undefined" ? window.location.href : "";
 
+  const displaySource = article.source === "Diário do Carioca" ? "Olá Carioca" : article.source;
+  const displayAuthor =
+    article.author === "Redação Diário do Carioca" ? "Redação Olá Carioca" : article.author;
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
@@ -265,11 +269,11 @@ export default function Article() {
     },
     "author": [{
       "@type": "Person",
-      "name": article.author || "Redação Diário do Carioca",
+      "name": displayAuthor || "Redação Olá Carioca",
     }],
     "publisher": {
       "@type": "Organization",
-      "name": "Diário do Carioca",
+      "name": "Olá Carioca",
       "logo": {
         "@type": "ImageObject",
         "url": `${typeof window !== "undefined" ? window.location.origin : "https://odiariocarioca.com.br"}/favicon.svg`,
@@ -340,8 +344,8 @@ export default function Article() {
               <Clock className="h-4 w-4" />
               {readingMinutes} {t("art.minRead")}
             </span>
-            {article.source && <span data-testid="text-article-source">{t("art.source")}: {article.source}</span>}
-            {article.author && <span data-testid="text-article-author">{t("art.by")} {article.author}</span>}
+            {displaySource && <span data-testid="text-article-source">{t("art.source")}: {displaySource}</span>}
+            {displayAuthor && <span data-testid="text-article-author">{t("art.by")} {displayAuthor}</span>}
             {article.url && (
               <a href={article.url} target="_blank" rel="noopener noreferrer nofollow"
                 className="flex items-center gap-1 text-primary hover:underline" data-testid="link-article-source">

@@ -3,7 +3,7 @@ import { db } from "../../db/index.js";
 import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
 
 /**
- * Strict AI Video Director for Redação ("Diário do Carioca") publications.
+ * Strict AI Video Director for Redação ("Olá Carioca") publications.
  * - Uses Groq (3-model failover) to design literal English search queries from the reportage.
  * - Searches Pexels Video API (slug descriptions) + Pixabay Video API (tags).
  * - Requires the AI Video Director to confirm genuine visual relevance; otherwise returns videoUrl: null

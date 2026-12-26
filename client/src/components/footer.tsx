@@ -174,7 +174,7 @@ export function Footer() {
           </div>
 
           <div className="border-t mt-8 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-            <p>&copy; {new Date().getFullYear()} Diário do Carioca. {t("footer.rights")}</p>
+            <p>&copy; {new Date().getFullYear()} Olá Carioca. {t("footer.rights")}</p>
             <nav className="flex flex-wrap items-center justify-center gap-4" aria-label="Links institucionais">
               <Link href="/sobre" className="hover:text-foreground">{t("footer.about")}</Link>
               <Link href="/contato" className="hover:text-foreground">{t("footer.contact")}</Link>

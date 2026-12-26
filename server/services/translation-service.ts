@@ -31,6 +31,7 @@ const WHITELIST_PROPER_NOUNS = [
   "Largo da Carioca",
   "Rio de Janeiro",
   "Río de Janeiro",
+  "Olá Carioca",
   "Diário do Carioca",
   "Flamengo",
   "Fluminense",

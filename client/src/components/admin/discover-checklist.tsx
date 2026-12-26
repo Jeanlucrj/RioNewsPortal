@@ -176,7 +176,7 @@ export function DiscoverChecklist(props: DiscoverChecklistProps) {
           odiariocarioca.com.br › noticia › {props.slug || "slug-da-materia"}
         </p>
         <p className="text-sm font-semibold text-blue-600 dark:text-blue-400 line-clamp-1">
-          {props.title || "Título da matéria no Diário do Carioca"}
+          {props.title || "Título da matéria no Olá Carioca"}
         </p>
         <p className="text-xs text-muted-foreground line-clamp-2">
           {props.description || "O lead da matéria aparece aqui nos resultados de busca."}
@@ -209,7 +209,7 @@ export function DiscoverChecklist(props: DiscoverChecklistProps) {
             </p>
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span className="font-medium text-foreground/80">
-                Diário do Carioca · agora
+                Olá Carioca · agora
               </span>
               <span className="rounded bg-muted px-1.5 py-0.5 capitalize">
                 {categoryLabels[props.category] || props.category}

@@ -13,9 +13,9 @@ function InstitutionalLayout({
   children: ReactNode;
 }) {
   useEffect(() => {
-    document.title = `${title} — Diário do Carioca`;
+    document.title = `${title} — Olá Carioca`;
     return () => {
-      document.title = "Diário do Carioca - Portal de Notícias do Rio de Janeiro";
+      document.title = "Olá Carioca - Portal de Notícias do Rio de Janeiro";
     };
   }, [title]);
 
@@ -46,7 +46,7 @@ export function AboutPage() {
       description="Conheça a missão editorial, o expediente e o compromisso com a informação local do Rio de Janeiro."
     >
       <p>
-        O <strong>Diário do Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.
+        O <strong>Olá Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.
       </p>
       <h2>Linha Editorial</h2>
       <p>
@@ -54,7 +54,7 @@ export function AboutPage() {
       </p>
       <h2>Expediente e Transparência</h2>
       <ul>
-        <li><strong>Publicação:</strong> Diário do Carioca</li>
+        <li><strong>Publicação:</strong> Olá Carioca</li>
         <li><strong>Redação:</strong> Rio de Janeiro — RJ, Brasil</li>
         <li><strong>E-mail editorial:</strong> contato@odiariocarioca.com.br</li>
       </ul>
@@ -70,7 +70,7 @@ export function ContactPage() {
   return (
     <InstitutionalLayout
       title="Contato"
-      description="Canais diretos com a redação, atendimento ao leitor e área comercial do Diário do Carioca."
+      description="Canais diretos com a redação, atendimento ao leitor e área comercial do Olá Carioca."
     >
       <p>
         Fale com nossa equipe para sugestões de pauta, correções, envios de assessoria de imprensa, parcerias ou publicidade.
@@ -106,7 +106,7 @@ export function PrivacyPage() {
         <em>Última atualização: {new Date().getFullYear()}.</em>
       </p>
       <p>
-        O <strong>Diário do Carioca</strong> respeita a privacidade de seus leitores e atua em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).
+        O <strong>Olá Carioca</strong> respeita a privacidade de seus leitores e atua em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).
       </p>
       <h2>1. Dados Coletados</h2>
       <ul>
@@ -142,14 +142,14 @@ export function TermsPage() {
   return (
     <InstitutionalLayout
       title="Termos de Uso"
-      description="Condições gerais para acesso e utilização do portal Diário do Carioca."
+      description="Condições gerais para acesso e utilização do portal Olá Carioca."
     >
       <p>
-        Ao acessar o <strong>Diário do Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.
+        Ao acessar o <strong>Olá Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.
       </p>
       <h2>1. Uso do Conteúdo</h2>
       <p>
-        Os textos originais, identidade visual e organização editorial do portal são protegidos por direitos autorais. É permitida a citação de trechos curtos com crédito explícito e link para a matéria original no Diário do Carioca. A reprodução integral automatizada ou comercial sem autorização prévia é proibida.
+        Os textos originais, identidade visual e organização editorial do portal são protegidos por direitos autorais. É permitida a citação de trechos curtos com crédito explícito e link para a matéria original no Olá Carioca. A reprodução integral automatizada ou comercial sem autorização prévia é proibida.
       </p>
       <h2>2. Créditos a Fontes Externas</h2>
       <p>

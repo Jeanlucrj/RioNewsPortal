@@ -91,9 +91,9 @@ export default function Home() {
     ? (originals.length > 0
         ? originals.slice(0, 5)
         : [
-            ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
-            ...news.filter(a => (a.isManual || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
-            ...news.filter(a => a.source !== "Diário do Carioca" && !a.isManual),
+            ...news.filter(a => (a.isManual || a.source === "Olá Carioca" || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
+            ...news.filter(a => (a.isManual || a.source === "Olá Carioca" || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
+            ...news.filter(a => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual),
           ].slice(0, 5))
     : [];
   const featuredNews = heroPool[heroIndex % Math.max(heroPool.length, 1)];
@@ -247,7 +247,7 @@ export default function Home() {
                       className={`max-w-3xl ${hasSwitchedSlide ? "hero-text-enter" : ""}`}
                     >
                       <span className="inline-block px-2 py-0.5 sm:px-3 sm:py-1 bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wide rounded mb-2 sm:mb-4 shadow-md">
-                        {(featuredNews.source === "Diário do Carioca" || featuredNews.isManual) ? t("home.ourNewsroom") : t("home.featured")}
+                        {(featuredNews.source === "Olá Carioca" || featuredNews.source === "Diário do Carioca" || featuredNews.isManual) ? t("home.ourNewsroom") : t("home.featured")}
                       </span>
                       <h1 className="text-xl sm:text-2xl md:text-4xl lg:text-5xl font-bold font-serif text-white mb-2 sm:mb-3 md:mb-4 leading-tight line-clamp-3 drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]">
                         {featuredNews.title}

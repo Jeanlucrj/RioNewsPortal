@@ -135,7 +135,7 @@ export function ArticleEditorDialog({
       imageUrl: "",
       category: "cidade",
       author: defaultAuthor,
-      source: "Diário do Carioca",
+      source: "Olá Carioca",
       url: "",
       tagsText: "",
       isDraft: false,
@@ -157,7 +157,7 @@ export function ArticleEditorDialog({
         imageUrl: editingArticle.imageUrl || "",
         category: editingArticle.category as ArticleFormValues["category"],
         author: editingArticle.author || defaultAuthor,
-        source: editingArticle.source || "Diário do Carioca",
+        source: editingArticle.source || "Olá Carioca",
         url: editingArticle.url || "",
         tagsText: (editingArticle.tags || []).join(", "),
         isDraft: editingArticle.isDraft || false,
@@ -172,7 +172,7 @@ export function ArticleEditorDialog({
         imageUrl: initialValues.imageUrl || "",
         category: (initialValues.category as ArticleFormValues["category"]) || "cidade",
         author: initialValues.author || defaultAuthor,
-        source: initialValues.source || "Diário do Carioca",
+        source: initialValues.source || "Olá Carioca",
         url: initialValues.url || "",
         tagsText: initialValues.tagsText || "",
         isDraft: initialValues.isDraft ?? true,
@@ -187,7 +187,7 @@ export function ArticleEditorDialog({
         imageUrl: "",
         category: "cidade",
         author: defaultAuthor,
-        source: "Diário do Carioca",
+        source: "Olá Carioca",
         url: "",
         tagsText: "",
         isDraft: false,
@@ -523,7 +523,7 @@ export function ArticleEditorDialog({
                       <FormItem>
                         <FormLabel>Autor / Assinatura</FormLabel>
                         <FormControl>
-                          <Input {...field} placeholder="Redação Diário do Carioca" data-testid="input-author" />
+                          <Input {...field} placeholder="Redação Olá Carioca" data-testid="input-author" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -561,7 +561,7 @@ export function ArticleEditorDialog({
                       <FormItem>
                         <FormLabel>Fonte</FormLabel>
                         <FormControl>
-                          <Input {...field} placeholder="Diário do Carioca" data-testid="input-source" />
+                          <Input {...field} placeholder="Olá Carioca" data-testid="input-source" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>

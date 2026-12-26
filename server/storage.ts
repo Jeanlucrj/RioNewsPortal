@@ -564,7 +564,7 @@ export class MemStorage implements IStorage {
       content: articleData.content || null,
       imageUrl: articleData.imageUrl || null,
       category: articleData.category,
-      source: articleData.source || 'Diário do Carioca',
+      source: articleData.source || 'Olá Carioca',
       publishedAt: articleData.publishedAt ? new Date(articleData.publishedAt) : new Date(),
       url: articleData.url || '',
       author: articleData.author || null,

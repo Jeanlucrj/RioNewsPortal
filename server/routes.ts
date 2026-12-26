@@ -184,7 +184,7 @@ ${articles.map(article => `  <url>
     <loc>${baseUrl}/noticia/${encodeURIComponent(article.slug || article.id)}</loc>
     <news:news>
       <news:publication>
-        <news:name>Diário do Carioca</news:name>
+        <news:name>Olá Carioca</news:name>
         <news:language>pt-BR</news:language>
       </news:publication>
       <news:publication_date>${new Date(article.publishedAt).toISOString()}</news:publication_date>
@@ -266,15 +266,15 @@ ${articles.map(article => `  <url>
     for (const category of categories) {
       try {
         let sources = await storage.getNews(category as any, 20, 0);
-        sources = sources.filter(a => a.source !== "Diário do Carioca");
+        sources = sources.filter(a => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca");
         if (sources.length < 2) {
           const all = await storage.getNews(undefined, 40, 0);
-          sources = all.filter(a => a.category === category && a.source !== "Diário do Carioca").slice(0, 10);
+          sources = all.filter(a => a.category === category && a.source !== "Olá Carioca" && a.source !== "Diário do Carioca").slice(0, 10);
         }
         if (sources.length === 0) {
           // Last resort: use any recent articles regardless of category
           const anyRecent = await storage.getNews(undefined, 20, 0);
-          sources = anyRecent.filter(a => a.source !== "Diário do Carioca").slice(0, 8);
+          sources = anyRecent.filter(a => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca").slice(0, 8);
         }
         if (sources.length === 0) {
           results[category] = { status: "skipped", reason: "sem fontes" };
@@ -287,14 +287,14 @@ ${articles.map(article => `  <url>
         }
         const recentAll = await storage.getNews(undefined, 30, 0);
         const usedImageUrls = recentAll
-          .filter(a => a.source === "Diário do Carioca" && a.imageUrl)
+          .filter(a => (a.source === "Olá Carioca" || a.source === "Diário do Carioca") && a.imageUrl)
           .map(a => a.imageUrl as string);
 
         const generated = await generateArticle({ category, sourceArticles: sources.slice(0, 8), usedImageUrls });
 
         await storage.createNewsArticle({
           title: generated.title, description: generated.description, content: generated.content,
-          category: generated.category, tags: generated.tags, source: "Diário do Carioca",
+          category: generated.category, tags: generated.tags, source: "Olá Carioca",
           author: "Redação", imageUrl: generated.imageUrl, isManual: true, isDraft: false,
         });
         await storage.clearCache();
@@ -544,7 +544,7 @@ ${articles.map(article => `  <url>
     }
   });
 
-  // Contextual AI-curated HD stock video for Redação ("Diário do Carioca") publications
+  // Contextual AI-curated HD stock video for Redação ("Olá Carioca") publications
   app.get("/api/media/editorial-video", async (req, res) => {
     try {
       const id = typeof req.query.id === "string" ? req.query.id.trim().slice(0, 120) : "";
@@ -560,7 +560,7 @@ ${articles.map(article => `  <url>
       }
 
       const article = await storage.getNewsById(id);
-      if (!article || !(article.isManual || article.source === "Diário do Carioca")) {
+      if (!article || !(article.isManual || article.source === "Olá Carioca" || article.source === "Diário do Carioca")) {
         setPublicCache(res, 3600, 86400);
         return res.json({ videoUrl: null });
       }
@@ -1045,7 +1045,7 @@ ${articles.map(article => `  <url>
         content,
         category,
         tags: tags || [],
-        source: "Diário do Carioca",
+        source: "Olá Carioca",
         author: (req.user as any)?.name || "Redação",
         imageUrl,
         isManual: true,
@@ -1502,7 +1502,7 @@ ${articles.map(article => `  <url>
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
-    <title>Diário do Carioca</title>
+    <title>Olá Carioca</title>
     <link>${baseUrl}</link>
     <description>Portal de Notícias do Rio de Janeiro — Cidade, Esportes, Cultura, Shows e Gastronomia.</description>
     <language>pt-BR</language>
@@ -1510,7 +1510,7 @@ ${articles.map(article => `  <url>
     <atom:link href="${baseUrl}/rss.xml" rel="self" type="application/rss+xml"/>
     <image>
       <url>${baseUrl}/favicon.ico</url>
-      <title>Diário do Carioca</title>
+      <title>Olá Carioca</title>
       <link>${baseUrl}</link>
     </image>${items}
   </channel>
@@ -1583,7 +1583,7 @@ ${urlEntries}
       return res.send(body);
     } catch (error) {
       console.error("Erro ao gerar llms.txt:", error);
-      return res.status(500).send("# Diário do Carioca\n");
+      return res.status(500).send("# Olá Carioca\n");
     }
   });
 

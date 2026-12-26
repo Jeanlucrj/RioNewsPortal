@@ -381,7 +381,7 @@ export async function selectContextualImageWithAI(input: {
   // Step A: Generate 3 concrete visual English queries when not provided
   if (queries.length === 0 && aiProvider) {
     try {
-      const queryPrompt = `Você é o **Editor de Fotografia** de um jornal brasileiro (Diário do Carioca).
+      const queryPrompt = `Você é o **Editor de Fotografia** de um jornal brasileiro (Olá Carioca).
 Defina o que a foto de capa deve mostrar (diferente da foto original, mas 100% no mesmo contexto visual) e crie 3 buscas em INGLÊS curtas e concretas para bancos de imagem (Pexels / Pixabay).
 
 ## Matéria:
@@ -640,7 +640,7 @@ export async function generateArticle(options: GenerateOptions): Promise<Generat
   const focusInstruction = focus?.trim() ? `\nFoco solicitado pelo editor: **${focus.trim()}**.` : "";
 
   // ── ETAPA 1: REDATOR (rascunho estritamente factual) ────────────────────────
-  const writerPrompt = `Você é o **Redator** do Diário do Carioca (odiariocarioca.com.br).
+  const writerPrompt = `Você é o **Redator** do Olá Carioca (odiariocarioca.com.br).
 
 ## Categoria: ${category.toUpperCase()} (${categoryContext})
 Tom: ${toneDesc}.${focusInstruction}
@@ -681,7 +681,7 @@ ${sourceSummary}
   }
 
   // ── ETAPA 2: EDITOR CHEFE (revisão factual, corte de clichês, 3 títulos, nota) ─
-  const editorPrompt = `Você é o **Editor Chefe** do Diário do Carioca. Revise rigorosamente o rascunho abaixo confrontando-o com os fatos das fontes.
+  const editorPrompt = `Você é o **Editor Chefe** do Olá Carioca. Revise rigorosamente o rascunho abaixo confrontando-o com os fatos das fontes.
 
 ## Fontes originais:
 ${sourceSummary}
@@ -806,7 +806,7 @@ export async function reviewArticleWithAI(input: {
 }): Promise<ReviewResult> {
   const provider = resolveProvider(input.provider || "auto");
 
-  const prompt = `Você é o **Editor Chefe** do Diário do Carioca (${input.category.toUpperCase()}). Revise a matéria abaixo mantendo todos os fatos originais.
+  const prompt = `Você é o **Editor Chefe** do Olá Carioca (${input.category.toUpperCase()}). Revise a matéria abaixo mantendo todos os fatos originais.
 
 ## Matéria atual:
 Título: ${input.title}

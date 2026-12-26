@@ -14,7 +14,7 @@ async function createAdmin() {
   const username = process.env.ADMIN_USERNAME || "admin";
   const email = process.env.ADMIN_EMAIL || "admin@odiariocarioca.com.br";
   const password = process.env.ADMIN_PASSWORD || "admin123";
-  const name = process.env.ADMIN_NAME || "Redação Diário do Carioca";
+  const name = process.env.ADMIN_NAME || "Redação Olá Carioca";
 
   try {
     // Check if admin already exists

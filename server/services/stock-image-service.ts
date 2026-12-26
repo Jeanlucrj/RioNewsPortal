@@ -410,7 +410,7 @@ async function fromOpenverse(query: string, usedUrls: Set<string>): Promise<stri
       },
       timeout: 9000,
       headers: {
-        "User-Agent": "DiarioDoCarioca/1.0 (https://odiariocarioca.com.br)",
+        "User-Agent": "OlaCarioca/1.0 (https://odiariocarioca.com.br)",
       },
     });
     const results = (resp.data?.results || []) as Array<{

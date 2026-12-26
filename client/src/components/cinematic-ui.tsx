@@ -5,7 +5,9 @@ import { FALLBACK_RIO_IMAGE, getDefaultImage } from "@/lib/image-service";
 import { useLanguage } from "@/lib/i18n";
 
 export function isNewsroomArticle(article: Pick<NewsArticle, "isManual" | "source">): boolean {
-  return Boolean(article.isManual || article.source === "Diário do Carioca");
+  return Boolean(
+    article.isManual || article.source === "Olá Carioca" || article.source === "Diário do Carioca"
+  );
 }
 
 interface EditorialVideoResponse {

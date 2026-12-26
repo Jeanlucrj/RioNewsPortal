@@ -36,7 +36,7 @@ export function BrandLogo({
     <span
       className={`inline-flex items-center whitespace-nowrap shrink-0 select-none ${s.gap} ${className}`}
     >
-      {/* Bespoke press crest: serif DC monogram + subtle crimson rule + Copacabana wave */}
+      {/* Olá Carioca emblem: serif OC monogram + warm Rio sun dot + Copacabana ocean waves */}
       <svg
         viewBox="0 0 64 64"
         className={`${s.emblem} shrink-0`}
@@ -47,7 +47,7 @@ export function BrandLogo({
           y="2"
           width="60"
           height="60"
-          rx="6"
+          rx="10"
           className="fill-foreground"
         />
         <rect
@@ -55,29 +55,29 @@ export function BrandLogo({
           y="6.5"
           width="51"
           height="51"
-          rx="3"
+          rx="6"
           fill="none"
           className="stroke-background/25"
           strokeWidth="1.2"
         />
-        <circle cx="51" cy="14" r="3.2" fill="#dc2626" />
+        <circle cx="51" cy="14" r="3.4" fill="#f59e0b" />
         <text
           x="32"
           y="36"
           textAnchor="middle"
           fontFamily="'Playfair Display', Georgia, 'Times New Roman', serif"
           fontWeight="900"
-          fontSize="26"
-          letterSpacing="-1.2"
+          fontSize="25"
+          letterSpacing="-1"
           className="fill-background"
         >
-          DC
+          OC
         </text>
         <path
           d="M11 45 C17 40, 23 40, 29 45 S41 50, 47 45 S52 42, 53 43"
           fill="none"
-          className="stroke-background"
-          strokeWidth="2.4"
+          stroke="#0ea5e9"
+          strokeWidth="2.6"
           strokeLinecap="round"
         />
         <path
@@ -89,18 +89,17 @@ export function BrandLogo({
         />
       </svg>
 
-      {/* Broadsheet newspaper masthead wordmark */}
+      {/* Editorial wordmark */}
       <span className="flex flex-col leading-none">
         <span
           className={`font-serif font-black tracking-[-0.025em] text-foreground ${s.wordmark}`}
         >
-          Diário{" "}
-          <span className="italic font-semibold text-foreground/80">do</span>{" "}
+          <span className="italic font-bold text-sky-500 dark:text-sky-400">Olá</span>{" "}
           Carioca
         </span>
         {showSubline && (
           <span className="mt-1 flex items-center gap-1.5">
-            <span className="h-[1.5px] w-4 bg-red-600 shrink-0" />
+            <span className="h-[1.5px] w-4 bg-sky-500 shrink-0" />
             <span
               className={`font-sans font-bold uppercase text-muted-foreground leading-none ${s.subline}`}
             >
