@@ -640,7 +640,7 @@ export async function generateArticle(options: GenerateOptions): Promise<Generat
   const focusInstruction = focus?.trim() ? `\nFoco solicitado pelo editor: **${focus.trim()}**.` : "";
 
   // ── ETAPA 1: REDATOR (rascunho estritamente factual) ────────────────────────
-  const writerPrompt = `Você é o **Redator** do Olá Carioca (odiariocarioca.com.br).
+  const writerPrompt = `Você é o **Redator** do Olá Carioca (olacarioca.com.br).
 
 ## Categoria: ${category.toUpperCase()} (${categoryContext})
 Tom: ${toneDesc}.${focusInstruction}

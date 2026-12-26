@@ -168,7 +168,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // sitemap-news.xml — Google News format, artigos das últimas 48h
   app.get("/sitemap-news.xml", async (req, res) => {
     try {
-      const baseUrl = process.env.SITE_URL || "https://odiariocarioca.com.br";
+      const baseUrl = process.env.SITE_URL || "https://olacarioca.com.br";
       const twoDaysAgo = new Date();
       twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
 
@@ -910,7 +910,7 @@ ${articles.map(article => `  <url>
       if (article.isDraft || !article.isManual) {
         return res.status(400).json({ error: "Apenas matérias originais publicadas podem ser reindexadas." });
       }
-      const baseUrl = (process.env.SITE_URL || "https://odiariocarioca.com.br").replace(/\/$/, "");
+      const baseUrl = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
       const slugOrId = article.slug || article.id;
       const url = `${baseUrl}/noticia/${encodeURIComponent(slugOrId)}`;
       const sent = await seoService.notifyGoogle(url, "URL_UPDATED");
@@ -1528,7 +1528,7 @@ ${articles.map(article => `  <url>
   app.get("/sitemap.xml", async (req, res) => {
     try {
       const articles = await storage.getOriginalArticles(5000);
-      const baseUrl = (process.env.SITE_URL || "https://odiariocarioca.com.br").replace(/\/$/, "");
+      const baseUrl = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
       const categories = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade"];
 

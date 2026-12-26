@@ -173,7 +173,7 @@ export function DiscoverChecklist(props: DiscoverChecklistProps) {
           Prévia no Google Busca
         </div>
         <p className="text-xs text-muted-foreground truncate">
-          odiariocarioca.com.br › noticia › {props.slug || "slug-da-materia"}
+          olacarioca.com.br › noticia › {props.slug || "slug-da-materia"}
         </p>
         <p className="text-sm font-semibold text-blue-600 dark:text-blue-400 line-clamp-1">
           {props.title || "Título da matéria no Olá Carioca"}

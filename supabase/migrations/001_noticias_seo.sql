@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Migration 001: Tabela noticias com campos SEO + Webhook de indexação
--- Projeto: O Diário Carioca (odiariocarioca.com.br)
+-- Projeto: O Diário Carioca (olacarioca.com.br)
 -- Supabase Project: kctirxnuvxklkkmzxciz
 -- =============================================================================
 

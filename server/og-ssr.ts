@@ -60,7 +60,7 @@ export const HOME_FAQ_ITEMS: FaqItem[] = [
   {
     question: "O que é o Olá Carioca?",
     answer:
-      "O Olá Carioca (odiariocarioca.com.br) é um portal independente de jornalismo digital do Rio de Janeiro, combinando reportagens próprias da Redação e cobertura atualizada de cidade, esportes, cultura, shows, gastronomia, vida noturna e notícias internacionais.",
+      "O Olá Carioca (olacarioca.com.br) é um portal independente de jornalismo digital do Rio de Janeiro, combinando reportagens próprias da Redação e cobertura atualizada de cidade, esportes, cultura, shows, gastronomia, vida noturna e notícias internacionais.",
   },
   {
     question: "Quais assuntos e bairros do Rio de Janeiro o portal cobre?",
@@ -90,7 +90,7 @@ export const HOME_FAQ_ITEMS: FaqItem[] = [
 ];
 
 function getBaseUrl(req: any): string {
-  return (process.env.SITE_URL || `${req?.protocol || "https"}://${req?.get?.("host") || "odiariocarioca.com.br"}`).replace(/\/$/, "");
+  return (process.env.SITE_URL || `${req?.protocol || "https"}://${req?.get?.("host") || "olacarioca.com.br"}`).replace(/\/$/, "");
 }
 
 function replaceHeadTags(html: string, newHeadTags: string): string {
@@ -320,14 +320,14 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
       "Conheça a missão editorial, o expediente e o compromisso com a informação local do Rio de Janeiro.",
     schemaType: "AboutPage",
     bodyHtml: () => `
-          <p>O <strong>Olá Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.</p>
+          <p>O <strong>Olá Carioca</strong> (olacarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.</p>
           <h2>Linha Editorial</h2>
           <p>Nosso objetivo é entregar notícias claras, diretas e verificadas, com leitura confortável em dispositivos móveis. Trabalhamos com apuração própria, curadoria de múltiplas fontes públicas e revisão editorial para dar contexto prático ao leitor carioca — sem sensacionalismo e sem títulos enganosos.</p>
           <h2>Expediente e Transparência</h2>
           <ul>
             <li><strong>Publicação:</strong> Olá Carioca</li>
             <li><strong>Redação:</strong> Rio de Janeiro — RJ, Brasil</li>
-            <li><strong>E-mail editorial:</strong> contato@odiariocarioca.com.br</li>
+            <li><strong>E-mail editorial:</strong> contato@olacarioca.com.br</li>
           </ul>
           <h2>Política de Correções</h2>
           <p>Caso identifique qualquer erro factual, dado desatualizado ou necessidade de direito de resposta, entre em contato pelo e-mail acima informando o link da matéria. Atualizamos e sinalizamos correções com agilidade e transparência.</p>`,
@@ -340,7 +340,7 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
     bodyHtml: () => `
           <p>Fale com nossa equipe para sugestões de pauta, correções, envios de assessoria de imprensa, parcerias ou publicidade.</p>
           <h2>Redação e Sugestões de Pauta</h2>
-          <p>Envie informações, notas oficiais e releases para: <a href="mailto:contato@odiariocarioca.com.br">contato@odiariocarioca.com.br</a></p>
+          <p>Envie informações, notas oficiais e releases para: <a href="mailto:contato@olacarioca.com.br">contato@olacarioca.com.br</a></p>
           <h2>Correções e Direito de Resposta</h2>
           <p>Inclua no assunto <strong>[Correção]</strong> e o endereço da notícia para atendimento prioritário pela nossa equipe editorial.</p>
           <h2>Comercial e Publicidade</h2>
@@ -366,7 +366,7 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
           <p>Este site pode exibir anúncios fornecidos pelo <strong>Google AdSense</strong> e parceiros de publicidade. O Google e seus parceiros podem utilizar cookies (como o cookie DoubleClick) para veicular anúncios com base nas visitas anteriores do usuário a este ou a outros sites na internet.</p>
           <p>Você pode desativar a publicidade personalizada a qualquer momento acessando as <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">Configurações de Anúncios do Google</a> ou gerenciar cookies diretamente nas configurações do seu navegador.</p>
           <h2>3. Seus Direitos (LGPD)</h2>
-          <p>Você tem direito a solicitar confirmação, acesso, correção ou exclusão de seus dados pessoais (como descadastramento da newsletter) enviando uma solicitação para <a href="mailto:contato@odiariocarioca.com.br">contato@odiariocarioca.com.br</a>.</p>
+          <p>Você tem direito a solicitar confirmação, acesso, correção ou exclusão de seus dados pessoais (como descadastramento da newsletter) enviando uma solicitação para <a href="mailto:contato@olacarioca.com.br">contato@olacarioca.com.br</a>.</p>
           <h2>4. Links Externos</h2>
           <p>Algumas matérias contêm links para sites e fontes externas. Não nos responsabilizamos pelas políticas de privacidade ou conteúdo de sites de terceiros.</p>`,
   },
@@ -376,7 +376,7 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
       "Condições gerais para acesso e utilização do portal Olá Carioca.",
     schemaType: "WebPage",
     bodyHtml: () => `
-          <p>Ao acessar o <strong>Olá Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.</p>
+          <p>Ao acessar o <strong>Olá Carioca</strong> (olacarioca.com.br), você concorda com os termos e condições abaixo.</p>
           <h2>1. Uso do Conteúdo</h2>
           <p>Os textos originais, identidade visual e organização editorial do portal são protegidos por direitos autorais. É permitida a citação de trechos curtos com crédito explícito e link para a matéria original no Olá Carioca. A reprodução integral automatizada ou comercial sem autorização prévia é proibida.</p>
           <h2>2. Créditos a Fontes Externas</h2>

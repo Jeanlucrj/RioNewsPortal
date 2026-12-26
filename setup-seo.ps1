@@ -1,6 +1,6 @@
 # =============================================================================
 # setup-seo.ps1 — Finaliza SEO em producao (Edge Function + Vercel env vars)
-# Olá Carioca — odiariocarioca.com.br
+# Olá Carioca — olacarioca.com.br
 #
 # Precisa de 2 tokens (30 segundos para pegar cada um):
 #
@@ -34,7 +34,7 @@ $PROJECT_REF     = "kctirxnuvxklkkmzxciz"
 $VERCEL_PROJECT  = "prj_v1WDYAbXYbfBHWrtVQ4IWHsDbTOZ"
 $DB_URL          = "postgresql://postgres:Mf%4006296009@db.kctirxnuvxklkkmzxciz.supabase.co:5432/postgres"
 $SA_JSON_FILE    = "C:\Users\User\Downloads\rionews-seo-e113430a46c4.json"
-$SITE_URL        = "https://odiariocarioca.com.br"
+$SITE_URL        = "https://olacarioca.com.br"
 $SCRIPT_DIR      = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host ""
@@ -146,7 +146,7 @@ Write-Host "╔═════════════════════�
 Write-Host "║  ✅ SEO Integration 100% ativa!                         ║" -ForegroundColor Green
 Write-Host "╠══════════════════════════════════════════════════════════╣" -ForegroundColor Green
 Write-Host "║  Verifique em ~2 minutos:                                ║" -ForegroundColor Green
-Write-Host "║  • odiariocarioca.com.br/sitemap.xml                     ║" -ForegroundColor Green
-Write-Host "║  • odiariocarioca.com.br/sitemap-news.xml                ║" -ForegroundColor Green
-Write-Host "║  • odiariocarioca.com.br/api/health  (gemini + seo)      ║" -ForegroundColor Green
+Write-Host "║  • olacarioca.com.br/sitemap.xml                     ║" -ForegroundColor Green
+Write-Host "║  • olacarioca.com.br/sitemap-news.xml                ║" -ForegroundColor Green
+Write-Host "║  • olacarioca.com.br/api/health  (gemini + seo)      ║" -ForegroundColor Green
 Write-Host "╚══════════════════════════════════════════════════════════╝" -ForegroundColor Green

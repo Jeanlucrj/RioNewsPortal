@@ -47,6 +47,6 @@ Disallow: /login
 Disallow: /register
 Disallow: /api/
 
-# AI / LLM summary: https://odiariocarioca.com.br/llms.txt
-Sitemap: https://odiariocarioca.com.br/sitemap.xml
-Sitemap: https://odiariocarioca.com.br/sitemap-news.xml
+# AI / LLM summary: https://olacarioca.com.br/llms.txt
+Sitemap: https://olacarioca.com.br/sitemap.xml
+Sitemap: https://olacarioca.com.br/sitemap-news.xml

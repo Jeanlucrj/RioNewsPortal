@@ -1,7 +1,7 @@
 // Google Indexing API integration (Node.js / Vercel backend)
 import { google } from "googleapis";
 
-const SITE_URL = process.env.SITE_URL || "https://odiariocarioca.com.br";
+const SITE_URL = process.env.SITE_URL || "https://olacarioca.com.br";
 
 export class SeoService {
   private jwtClient: any;
@@ -34,7 +34,7 @@ export class SeoService {
 
   /**
    * Notifica a API de Indexação do Google para uma URL completa.
-   * @param url  URL completa da notícia, ex: https://odiariocarioca.com.br/noticia/meu-slug
+   * @param url  URL completa da notícia, ex: https://olacarioca.com.br/noticia/meu-slug
    * @param type URL_UPDATED (novo/atualizado) ou URL_DELETED (removido)
    */
   async notifyGoogle(url: string, type: "URL_UPDATED" | "URL_DELETED" = "URL_UPDATED") {

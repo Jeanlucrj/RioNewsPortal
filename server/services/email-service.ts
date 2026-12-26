@@ -1,5 +1,5 @@
-const SITE_URL = process.env.SITE_URL || "https://odiariocarioca.com.br";
-const FROM     = "Olá Carioca <newsletter@odiariocarioca.com.br>";
+const SITE_URL = process.env.SITE_URL || "https://olacarioca.com.br";
+const FROM     = "Olá Carioca <newsletter@olacarioca.com.br>";
 const RESEND_API = "https://api.resend.com/emails";
 
 export async function sendWelcomeEmail(to: string): Promise<void> {
@@ -83,9 +83,9 @@ export async function sendWelcomeEmail(to: string): Promise<void> {
           <td style="padding:24px 40px;border-top:1px solid #334155;text-align:center">
             <p style="margin:0;color:#475569;font-size:12px;line-height:1.6">
               Você está recebendo este e-mail porque se inscreveu em
-              <a href="${SITE_URL}" style="color:#0ea5e9;text-decoration:none">odiariocarioca.com.br</a>.
+              <a href="${SITE_URL}" style="color:#0ea5e9;text-decoration:none">olacarioca.com.br</a>.
               <br>
-              Para cancelar a inscrição, entre em contato: contato@odiariocarioca.com.br
+              Para cancelar a inscrição, entre em contato: contato@olacarioca.com.br
             </p>
           </td>
         </tr>

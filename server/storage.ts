@@ -6,7 +6,7 @@ import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { fetchStockImage, normalizeImageKey } from "./services/stock-image-service.js";
 
-const SITE_URL = (process.env.SITE_URL || "https://odiariocarioca.com.br").replace(/\/$/, "");
+const SITE_URL = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
 function normalizeTitleKey(title: string): string {
   return (title || "")

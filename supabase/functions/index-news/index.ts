@@ -12,7 +12,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
-const SITE_URL = "https://odiariocarioca.com.br";
+const SITE_URL = "https://olacarioca.com.br";
 const INDEXING_ENDPOINT = "https://indexing.googleapis.com/v3/urlNotifications:publish";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const INDEXING_SCOPE = "https://www.googleapis.com/auth/indexing";

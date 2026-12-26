@@ -46,7 +46,7 @@ export function AboutPage() {
       description="Conheça a missão editorial, o expediente e o compromisso com a informação local do Rio de Janeiro."
     >
       <p>
-        O <strong>Olá Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.
+        O <strong>Olá Carioca</strong> (olacarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.
       </p>
       <h2>Linha Editorial</h2>
       <p>
@@ -56,7 +56,7 @@ export function AboutPage() {
       <ul>
         <li><strong>Publicação:</strong> Olá Carioca</li>
         <li><strong>Redação:</strong> Rio de Janeiro — RJ, Brasil</li>
-        <li><strong>E-mail editorial:</strong> contato@odiariocarioca.com.br</li>
+        <li><strong>E-mail editorial:</strong> contato@olacarioca.com.br</li>
       </ul>
       <h2>Política de Correções</h2>
       <p>
@@ -78,7 +78,7 @@ export function ContactPage() {
       <h2>Redação e Sugestões de Pauta</h2>
       <p>
         Envie informações, notas oficiais e releases para:{" "}
-        <a href="mailto:contato@odiariocarioca.com.br">contato@odiariocarioca.com.br</a>
+        <a href="mailto:contato@olacarioca.com.br">contato@olacarioca.com.br</a>
       </p>
       <h2>Correções e Direito de Resposta</h2>
       <p>
@@ -128,7 +128,7 @@ export function PrivacyPage() {
       <h2>3. Seus Direitos (LGPD)</h2>
       <p>
         Você tem direito a solicitar confirmação, acesso, correção ou exclusão de seus dados pessoais (como descadastramento da newsletter) enviando uma solicitação para{" "}
-        <a href="mailto:contato@odiariocarioca.com.br">contato@odiariocarioca.com.br</a>.
+        <a href="mailto:contato@olacarioca.com.br">contato@olacarioca.com.br</a>.
       </p>
       <h2>4. Links Externos</h2>
       <p>
@@ -145,7 +145,7 @@ export function TermsPage() {
       description="Condições gerais para acesso e utilização do portal Olá Carioca."
     >
       <p>
-        Ao acessar o <strong>Olá Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.
+        Ao acessar o <strong>Olá Carioca</strong> (olacarioca.com.br), você concorda com os termos e condições abaixo.
       </p>
       <h2>1. Uso do Conteúdo</h2>
       <p>
