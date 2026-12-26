@@ -251,7 +251,7 @@ export function langQuery(lang: SupportedLang): string {
 
 export function withLangParam(url: string, lang: SupportedLang): string {
   if (lang === "pt") return url;
-  return `${url}${url.includes("?") ? "&" : "?"}lang=${lang}`;
+  return `${url}${url.includes("?") ? "&" : "?"}lang=${lang}&tv=2`;
 }
 
 export function prefetchArticle(slugOrId: string, lang: SupportedLang): void {

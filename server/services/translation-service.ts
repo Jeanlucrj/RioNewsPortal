@@ -295,13 +295,14 @@ export async function translateArticlesList(
   const byId = new Map<string, NewsArticle>();
   for (const a of articles) byId.set(a.id, a);
 
-  const cacheMap = new Map<string, { title: string; description: string }>();
+  const cacheMap = new Map<string, { title: string; description: string; content: string | null }>();
   try {
     const cachedRows = await db
       .select({
         articleId: articleTranslations.articleId,
         title: articleTranslations.title,
         description: articleTranslations.description,
+        content: articleTranslations.content,
       })
       .from(articleTranslations)
       .where(and(eq(articleTranslations.lang, lang), inArray(articleTranslations.articleId, ids)));
@@ -316,7 +317,11 @@ export async function translateArticlesList(
         // Treat leaking cached row as cache miss so it gets repaired and overwritten
         continue;
       }
-      cacheMap.set(row.articleId, { title: row.title, description: row.description });
+      cacheMap.set(row.articleId, {
+        title: row.title,
+        description: row.description,
+        content: row.content ?? null,
+      });
     }
   } catch (err: any) {
     console.warn("[i18n] Cache lookup failed:", err?.message || err);
@@ -339,7 +344,7 @@ export async function translateArticlesList(
       }
 
       for (const row of allGood) {
-        cacheMap.set(row.id, { title: row.title, description: row.description });
+        cacheMap.set(row.id, { title: row.title, description: row.description, content: null });
         await db
           .insert(articleTranslations)
           .values({
@@ -370,6 +375,7 @@ export async function translateArticlesList(
       ...a,
       title: tr.title || a.title,
       description: tr.description || a.description,
+      content: tr.content || a.content,
     };
   });
 

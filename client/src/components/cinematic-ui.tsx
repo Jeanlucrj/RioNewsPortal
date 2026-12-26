@@ -43,6 +43,7 @@ interface EditorialVideoLayerProps {
   active?: boolean;
   eager?: boolean;
   showBadge?: boolean;
+  badgeClassName?: string;
   className?: string;
   imgClassName?: string;
 }
@@ -53,6 +54,7 @@ export function EditorialVideoLayer({
   active = true,
   eager = false,
   showBadge = false,
+  badgeClassName = "top-3 right-3",
   className = "",
   imgClassName = "",
 }: EditorialVideoLayerProps) {
@@ -170,7 +172,7 @@ export function EditorialVideoLayer({
       )}
 
       {showBadge && videoReady && (
-        <span className="absolute top-3 right-3 z-10 backdrop-blur-md bg-black/50 border border-white/20 text-white/95 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5 pointer-events-none shadow-md">
+        <span className={`absolute ${badgeClassName} z-10 backdrop-blur-md bg-black/50 border border-white/20 text-white/95 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5 pointer-events-none shadow-md`}>
           <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
           {t("video.badge")}
         </span>

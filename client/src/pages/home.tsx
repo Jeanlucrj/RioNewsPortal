@@ -196,6 +196,7 @@ export default function Home() {
                               active={isActive}
                               eager={idx === 0}
                               showBadge={true}
+                              badgeClassName="top-9 right-4"
                               className="w-full h-full"
                             />
                           ) : (

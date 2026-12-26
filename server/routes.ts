@@ -23,6 +23,11 @@ function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
   res.set("CDN-Cache-Control", `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
 }
 
+function setHtmlPublicCache(res: Response, sMaxAge = 300, swr = 3600) {
+  res.set("Cache-Control", "public, max-age=0, must-revalidate");
+  res.set("CDN-Cache-Control", `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+}
+
 function setNoStoreCache(res: Response) {
   res.set("Cache-Control", "no-store");
   res.set("CDN-Cache-Control", "no-store");
@@ -1597,7 +1602,7 @@ ${urlEntries}
         baseHtml = await readSpaTemplate(req);
         if (!baseHtml) return res.status(404).send("Not found");
         const html = await injectHomeSSR(baseHtml, req);
-        setPublicCache(res, 300, 3600);
+        setHtmlPublicCache(res, 300, 3600);
         res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
       } catch (err) {
         console.error("[SSR /] error:", err);
@@ -1615,7 +1620,7 @@ ${urlEntries}
         if (!baseHtml) return res.status(404).send("Not found");
         const category = decodeURIComponent(req.params.category);
         const html = await injectCategorySSR(baseHtml, category, req);
-        setPublicCache(res, 300, 3600);
+        setHtmlPublicCache(res, 300, 3600);
         res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
       } catch (err) {
         console.error("[SSR /categoria] error:", err);
@@ -1633,7 +1638,7 @@ ${urlEntries}
         baseHtml = await readSpaTemplate(req);
         if (!baseHtml) return res.status(404).send("Not found");
         const html = await injectArticleOG(baseHtml, articleId, req);
-        setPublicCache(res, 300, 3600);
+        setHtmlPublicCache(res, 300, 3600);
         res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
       } catch (err) {
         console.error("[SSR /noticia] error:", err);
@@ -1653,7 +1658,7 @@ ${urlEntries}
         if (p.startsWith("/admin") || p.startsWith("/login") || p.startsWith("/register")) {
           setNoStoreCache(res);
         } else {
-          setPublicCache(res, 60, 300);
+          setHtmlPublicCache(res, 60, 300);
         }
         res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
       } catch (err) {
