@@ -570,12 +570,33 @@ ${articles.map(article => `  <url>
     }
   });
 
+  // Permanent evergreen Rio pillar guides ("guia-rio")
+  app.get("/api/news/guides", async (req, res) => {
+    const lang = parseLang(req.query.lang);
+    try {
+      const originals = await storage.getOriginalArticles(100);
+      const guides = originals.filter(
+        (a) => Array.isArray(a.tags) && a.tags.includes("guia-rio")
+      );
+      const { articles: localized, complete } = await translateArticlesList(guides, lang);
+      if (complete) setPublicCache(res, 600, 3600); else setNoStoreCache(res);
+      res.json(localized);
+    } catch (error) {
+      console.error("Error fetching Rio guides:", error);
+      res.status(500).json({ error: "Failed to fetch Rio guides" });
+    }
+  });
+
   // Redação original articles (featured on Home Hero & "Da Redação" strip)
   app.get("/api/news/originals", async (req, res) => {
     const limit = Math.min(20, parseInt(req.query.limit as string) || 6);
     const lang = parseLang(req.query.lang);
     try {
-      const originals = await storage.getOriginalArticles(limit);
+      const allOriginals = await storage.getOriginalArticles(limit + 10);
+      const newsOriginals = allOriginals.filter(
+        (a) => !(Array.isArray(a.tags) && a.tags.includes("guia-rio"))
+      );
+      const originals = (newsOriginals.length > 0 ? newsOriginals : allOriginals).slice(0, limit);
       // Float front-page leads ("destaque-capa") to the top while keeping newest order
       const sorted = [...originals].sort((a, b) => {
         const aLead = a.tags?.includes("destaque-capa") ? 1 : 0;
@@ -1499,7 +1520,7 @@ ${articles.map(article => `  <url>
       const articleUrls: SitemapUrl[] = articles.map(a => ({
         loc:        `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
         lastmod:    new Date(a.publishedAt).toISOString().split("T")[0],
-        priority:   "0.9",
+        priority:   Array.isArray(a.tags) && a.tags.includes("guia-rio") ? "0.95" : "0.9",
         changefreq: "weekly",
       }));
 

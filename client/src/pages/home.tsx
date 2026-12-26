@@ -9,7 +9,7 @@ import { RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/compon
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle, Event } from "@shared/schema";
-import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye, Sparkles, ArrowRight } from "lucide-react";
+import { Newspaper, Calendar as CalendarIcon, TrendingUp, ChevronLeft, ChevronRight, Eye, Sparkles, ArrowRight, Compass } from "lucide-react";
 import { getDefaultImage } from "@/lib/image-service";
 import { formatDistanceToNow } from "date-fns";
 import { useLanguage, withLangParam, prefetchArticle } from "@/lib/i18n";
@@ -46,6 +46,13 @@ export default function Home() {
     placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
     refetchInterval: 300000,
+  });
+
+  const { data: guides = [] } = useQuery<NewsArticle[]>({
+    queryKey: ["/api/news/guides", lang],
+    queryFn: () => fetch(withLangParam("/api/news/guides", lang)).then((r) => (r.ok ? r.json() : [])),
+    placeholderData: keepPreviousData,
+    staleTime: 10 * 60 * 1000,
   });
 
   const { data: mostRead } = useQuery<NewsArticle[]>({
@@ -431,6 +438,33 @@ export default function Home() {
                       ))}
                     </div>
                   )}
+                </RevealOnScroll>
+              </section>
+            )}
+
+            {/* Permanent Rio Pillar Guides — SEO / GEO internal authority */}
+            {page === 1 && guides.length > 0 && (
+              <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-border/60">
+                <RevealOnScroll>
+                  <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                    <Compass className="h-5 w-5 text-primary" />
+                    <h2 className="text-2xl sm:text-3xl font-bold font-serif">
+                      {t("home.guidesSection")}
+                    </h2>
+                    <Badge className="uppercase text-[10px] tracking-wider">
+                      {t("home.guidesBadge")}
+                    </Badge>
+                  </div>
+                  <p className="text-sm sm:text-base text-muted-foreground mb-6 max-w-2xl">
+                    {t("home.guidesSubtitle")}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {guides.map((guide, idx) => (
+                      <RevealOnScroll key={guide.id} delayMs={(idx % 3) * 60}>
+                        <NewsCard article={guide} />
+                      </RevealOnScroll>
+                    ))}
+                  </div>
                 </RevealOnScroll>
               </section>
             )}

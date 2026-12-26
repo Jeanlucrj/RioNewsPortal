@@ -184,12 +184,17 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
   try {
     const { storage } = await import("./storage.js");
     const baseUrl = getBaseUrl(req);
-    const [originals, recent] = await Promise.all([
-      storage.getOriginalArticles(12),
+    const [allOriginals, recent] = await Promise.all([
+      storage.getOriginalArticles(30),
       storage.getNews(undefined, 12, 0),
     ]);
 
-    const origIds = new Set(originals.map((a) => a.id));
+    const guides = allOriginals.filter((a) => Array.isArray(a.tags) && a.tags.includes("guia-rio"));
+    const originals = allOriginals
+      .filter((a) => !(Array.isArray(a.tags) && a.tags.includes("guia-rio")))
+      .slice(0, 10);
+
+    const origIds = new Set(allOriginals.map((a) => a.id));
     const recentFiltered = recent.filter((a) => !origIds.has(a.id)).slice(0, 8);
 
     const pageTitle = "Diário do Carioca — Notícias do Rio de Janeiro em Tempo Real";
@@ -219,8 +224,8 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
         },
         {
           "@type": "ItemList",
-          name: "Reportagens da Redação",
-          itemListElement: originals.slice(0, 10).map((a, idx) => ({
+          name: "Guias Permanentes e Reportagens da Redação",
+          itemListElement: [...guides, ...originals].slice(0, 16).map((a, idx) => ({
             "@type": "ListItem",
             position: idx + 1,
             name: a.title,
@@ -259,6 +264,13 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
     <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>
     <title>${escAttr(pageTitle)}</title>`;
 
+    const guidesHtml = guides
+      .map(
+        (a) =>
+          `<article><h3><a href="/noticia/${encodeURIComponent(a.slug || a.id)}">${escAttr(a.title)}</a></h3><p>${escAttr(stripTags(a.description || ""))}</p></article>`
+      )
+      .join("\n          ");
+
     const originalsHtml = originals
       .slice(0, 10)
       .map(
@@ -282,6 +294,7 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
       <main>
         <h1>Diário do Carioca — Notícias do Rio de Janeiro em Tempo Real</h1>
         <p>${escAttr(pageDesc)}</p>
+        ${guides.length > 0 ? `<section><h2>Guias Permanentes do Rio de Janeiro</h2>\n          ${guidesHtml}\n        </section>` : ""}
         ${originals.length > 0 ? `<section><h2>Destaques da Redação</h2>\n          ${originalsHtml}\n        </section>` : ""}
         ${recentFiltered.length > 0 ? `<section><h2>Últimas Notícias do Rio de Janeiro</h2>\n          ${recentHtml}\n        </section>` : ""}
         <section><h2>Perguntas Frequentes sobre o Diário do Carioca e o Rio de Janeiro</h2>
@@ -502,10 +515,22 @@ export async function injectArticleOG(html: string, articleId: string, req: any)
 export async function buildLlmsTxt(baseUrl: string): Promise<string> {
   const cleanBase = baseUrl.replace(/\/$/, "");
   const { storage } = await import("./storage.js");
-  const originals = await storage.getOriginalArticles(25);
+  const allOriginals = await storage.getOriginalArticles(40);
+  const guides = allOriginals.filter((a) => Array.isArray(a.tags) && a.tags.includes("guia-rio"));
+  const originals = allOriginals
+    .filter((a) => !(Array.isArray(a.tags) && a.tags.includes("guia-rio")))
+    .slice(0, 25);
 
   const editorias = Object.entries(CATEGORY_META)
     .map(([slug, meta]) => `- [${meta.label}](${cleanBase}/categoria/${slug}): ${meta.desc}`)
+    .join("\n");
+
+  const guideLines = guides
+    .map((a) => {
+      const url = `${cleanBase}/noticia/${encodeURIComponent(a.slug || a.id)}`;
+      const desc = stripTags(a.description || "").slice(0, 180);
+      return `- [${a.title}](${url}): ${desc}`;
+    })
     .join("\n");
 
   const articles = originals
@@ -525,7 +550,7 @@ export async function buildLlmsTxt(baseUrl: string): Promise<string> {
 
 ${editorias}
 
-## Feeds e Mapas
+${guides.length > 0 ? `## Guias Permanentes do Rio de Janeiro\n\n${guideLines}\n\n` : ""}## Feeds e Mapas
 
 - [Sitemap Principal](${cleanBase}/sitemap.xml)
 - [Google News Sitemap](${cleanBase}/sitemap-news.xml)

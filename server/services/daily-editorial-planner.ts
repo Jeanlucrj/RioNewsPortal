@@ -85,6 +85,10 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
     viewsByCat.set(cat, (viewsByCat.get(cat) || 0) + (row.views || 0));
 
     if (row.isManual && !row.isDraft) {
+      const tags = Array.isArray(row.tags) ? row.tags : [];
+      // Evergreen pillar guides ("guia-rio") never consume the daily 15-article newsroom quota
+      if (tags.includes("guia-rio")) continue;
+
       originalsCountByCat.set(cat, (originalsCountByCat.get(cat) || 0) + 1);
       const pubDate = new Date(row.publishedAt);
       const pubMs = pubDate.getTime();
@@ -92,7 +96,6 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
         lastOriginalMsByCat.set(cat, pubMs);
       }
       if (pubDate >= todayStart) {
-        const tags = Array.isArray(row.tags) ? row.tags : [];
         const isFrontPage = tags.includes("destaque-capa");
         todayCountByCat.set(cat, (todayCountByCat.get(cat) || 0) + 1);
         todayOriginals.push({
