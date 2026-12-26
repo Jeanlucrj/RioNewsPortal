@@ -34,8 +34,17 @@
         color: hsl(0 0% 95%);
       }
       #root a { color: inherit; }
-      #root { transition: opacity 120ms ease-out; }
-      html.js-hydrating #root { opacity: 0; }
+      #boot, html.js-hydrating #root { display: none; }
+      html.js-hydrating #boot {
+        display: grid;
+        min-height: 100vh;
+        place-content: center;
+        text-align: center;
+        gap: 1rem;
+      }
+      #boot strong { font: bold 2rem Georgia, serif; }
+      #boot a { color: inherit; text-decoration: underline; }
+      #boot [hidden] { display: none; }
     </style>
     <script>
       (function () {
@@ -49,12 +58,18 @@
         }
         root.classList.add("js-hydrating");
         setTimeout(function () {
-          root.classList.remove("js-hydrating");
-        }, 5000);
+          var retry = document.getElementById("boot-retry");
+          if (retry && root.classList.contains("js-hydrating")) retry.hidden = false;
+        }, 12000);
       })();
     </script>
   </head>
   <body>
+    <div id="boot" role="status">
+      <strong>Olá Carioca</strong>
+      <span>Carregando notícias…</span>
+      <a id="boot-retry" hidden href="">Tentar novamente</a>
+    </div>
     <div id="root"><!-- SSR_ROOT_START -->
       <header>
         <nav aria-label="Editorias">
