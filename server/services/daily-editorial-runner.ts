@@ -1,6 +1,6 @@
 import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { storage } from "../storage.js";
-import { generateArticle, getAvailableAIProviders } from "./ai-editorial-service.js";
+import { generateArticle, getAvailableAIProviders, OutdatedSourceError } from "./ai-editorial-service.js";
 import { getDailyEditorialStatus } from "./daily-editorial-planner.js";
 import { translateSingleArticle } from "./translation-service.js";
 import { resolveAndCacheEditorialVideo } from "./stock-video-service.js";
@@ -207,19 +207,52 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       return { skipped: true, reason: "no_sources" as const, slot };
     }
 
+    const maxAgeMs = 72 * 60 * 60 * 1000;
+    const isFreshReliableSource = (a: NewsArticle) => {
+      const ms = Date.parse(a.publishedAt || "");
+      if (Number.isNaN(ms)) return false;
+      const age = Date.now() - ms;
+      return age >= -24 * 60 * 60 * 1000 && age <= maxAgeMs;
+    };
+
     const prioritizedSources = filterAndPrioritizeRJSources(
       sources,
       chosenCategory,
       isFrontPage,
       recentManualTitles
-    );
+    ).filter(isFreshReliableSource);
 
-    const generated = await generateArticle({
-      category: chosenCategory,
-      sourceArticles: prioritizedSources.slice(0, 10),
-      usedImageUrls,
-      focus: slot.focus,
-    });
+    if (prioritizedSources.length === 0) {
+      console.log(`⚠️  [AI] Sem fontes recentes (<= 72h) com data confiável para "${chosenCategory}" — pulando`);
+      return { skipped: true, reason: "no_fresh_sources" as const, slot };
+    }
+
+    let generated = null;
+    for (let attempt = 0; attempt < Math.min(5, prioritizedSources.length); attempt++) {
+      const primary = prioritizedSources[attempt];
+      const pool = [primary, ...prioritizedSources.filter((s) => s.id !== primary.id)].slice(0, 10);
+      try {
+        generated = await generateArticle({
+          category: chosenCategory,
+          sourceArticles: pool,
+          usedImageUrls,
+          focus: slot.focus,
+          primaryArticleId: primary.id,
+        });
+        break;
+      } catch (err: any) {
+        if (err instanceof OutdatedSourceError) {
+          console.warn(`⏭️  [AI] Fonte recusada por validade temporal (${chosenCategory}): ${err.message}`);
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!generated) {
+      console.log(`⚠️  [AI] Todas as fontes candidatas para "${chosenCategory}" foram recusadas por data/evento encerrado — pulando`);
+      return { skipped: true, reason: "outdated_sources" as const, slot };
+    }
 
     const tags = Array.isArray(generated.tags) ? [...generated.tags] : [];
     if (isFrontPage && !tags.includes("destaque-capa")) {

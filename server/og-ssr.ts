@@ -207,7 +207,6 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
         {
           "@type": "NewsMediaOrganization",
           name: "Olá Carioca",
-          alternateName: "Diário do Carioca",
           url: baseUrl,
           logo: {
             "@type": "ImageObject",
@@ -220,7 +219,6 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
         {
           "@type": "WebSite",
           name: "Olá Carioca",
-          alternateName: "Diário do Carioca",
           url: `${baseUrl}/`,
           inLanguage: "pt-BR",
         },
@@ -406,7 +404,6 @@ export function injectInstitutionalSSR(html: string, slug: InstitutionalSlug, re
         isPartOf: {
           "@type": "WebSite",
           name: "Olá Carioca",
-          alternateName: "Diário do Carioca",
           url: `${baseUrl}/`,
         },
       },
@@ -677,7 +674,6 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
       publisher: {
         "@type": "Organization",
         name: "Olá Carioca",
-        alternateName: "Diário do Carioca",
         url: baseUrl,
         logo: {
           "@type": "ImageObject",

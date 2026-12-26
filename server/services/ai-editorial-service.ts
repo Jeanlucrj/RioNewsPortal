@@ -287,7 +287,139 @@ export function photoHintFromUrl(imageUrl?: string): string {
   }
 }
 
-export async function extractArticleDetails(url: string): Promise<{ text: string; photoHint: string }> {
+export class OutdatedSourceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OutdatedSourceError";
+  }
+}
+
+const MAX_SOURCE_AGE_HOURS = 72;
+
+const PT_MONTHS: Record<string, number> = {
+  janeiro: 1,
+  fevereiro: 2,
+  marco: 3,
+  abril: 4,
+  maio: 5,
+  junho: 6,
+  julho: 7,
+  agosto: 8,
+  setembro: 9,
+  outubro: 10,
+  novembro: 11,
+  dezembro: 12,
+};
+
+function getSaoPauloToday(now: Date = new Date()): {
+  iso: string;
+  formatted: string;
+  year: number;
+  month: number;
+  day: number;
+  utcMs: number;
+} {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === "year")?.value || now.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === "month")?.value || now.getUTCMonth() + 1);
+  const day = Number(parts.find((p) => p.type === "day")?.value || now.getUTCDate());
+  const formatted = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  }).format(now);
+  const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return { iso, formatted, year, month, day, utcMs: Date.UTC(year, month - 1, day) };
+}
+
+function parseReliableDateMs(raw?: string | null): number | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  if (Number.isNaN(ms)) return null;
+  // Sanity bounds: reject dates before 2000 or more than 24h in the future
+  if (ms < Date.UTC(2000, 0, 1) || ms > Date.now() + 24 * 60 * 60 * 1000) return null;
+  return ms;
+}
+
+function detectExpiredEventOrPastSeason(
+  headlineAndLead: string,
+  fullText: string,
+  today = getSaoPauloToday()
+): string | null {
+  const normHead = headlineAndLead
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  const normFull = fullText
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  // 1. Headline/lead framing a past year as a current event or season (e.g. "primeira semana de 2025", "programação para 2025")
+  const pastYearEventRe =
+    /\b(primeira\s+semana|programacao|agenda|cartela|temporada|estreia|chega|renovam?|mostra|exposicao|festival|show|turne|carnaval|reveillon|edicao|em\s+cartaz)[^.!?\n]{0,80}\b(202[0-5])\b/i;
+  const pastYearMatch = normHead.match(pastYearEventRe);
+  if (pastYearMatch) {
+    const yr = Number(pastYearMatch[2]);
+    if (yr < today.year) {
+      return `Título/lead anuncia evento ou temporada do ano passado (${yr}) como atual.`;
+    }
+  }
+
+  // Also check explicit "programação para 2025" / "temporada de 2025" in opening text
+  const openingPastRe =
+    /\b(programacao|cartela|agenda|temporada|calendario)\s+(?:de|para)\s+(202[0-5])\b/i;
+  const openingMatch = normFull.slice(0, 1200).match(openingPastRe);
+  if (openingMatch) {
+    const yr = Number(openingMatch[2]);
+    if (yr < today.year) {
+      return `Texto divulga programação/temporada de ${yr} como atual (hoje é ${today.formatted}).`;
+    }
+  }
+
+  // 2. Explicit deadline/exhibition end date ("até 3 de agosto", "até 7 de março") already passed
+  const untilRe =
+    /\bate\s+(?:o\s+dia\s+)?(\d{1,2})\s+de\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+(20\d{2}))?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = untilRe.exec(normFull)) !== null) {
+    const day = Number(m[1]);
+    const month = PT_MONTHS[m[2]];
+    if (!month || day < 1 || day > 31) continue;
+
+    // Explicit past year ("até 3 de agosto de 2025")
+    if (m[3]) {
+      const explicitYear = Number(m[3]);
+      const targetMs = Date.UTC(explicitYear, month - 1, day);
+      if (targetMs < today.utcMs - 24 * 60 * 60 * 1000) {
+        return `Prazo/evento encerrado ("até ${day} de ${m[2]} de ${explicitYear}").`;
+      }
+      continue;
+    }
+
+    // No explicit year: if the date in the current year has already passed by > 2 days
+    // and we're talking about an exhibition/show/season, check if a future month wraps cleanly
+    // (only flag clearly past months when NOT inside a late-year preview of Jan/Feb next year)
+    const isCurrentYearPast = Date.UTC(today.year, month - 1, day) < today.utcMs - 2 * 24 * 60 * 60 * 1000;
+    const isLikelyNextYearRollover = today.month >= 11 && month <= 3;
+    if (isCurrentYearPast && !isLikelyNextYearRollover) {
+      return `Evento/prazo já encerrado ("até ${day} de ${m[2]}" — hoje é ${today.formatted}).`;
+    }
+  }
+
+  return null;
+}
+
+export async function extractArticleDetails(
+  url: string
+): Promise<{ text: string; photoHint: string; publishedAt: string | null }> {
   try {
     const res = await axios.get(url, {
       timeout: 8000,
@@ -299,7 +431,23 @@ export async function extractArticleDetails(url: string): Promise<{ text: string
       },
     });
     const html = typeof res.data === "string" ? res.data : "";
-    if (!html) return { text: "", photoHint: "" };
+    if (!html) return { text: "", photoHint: "", publishedAt: null };
+
+    // Extract original publication date from HTML metadata (article:published_time / JSON-LD datePublished / <time>)
+    let publishedAt: string | null = null;
+    const dateCandidates: Array<string | undefined> = [
+      html.match(/<meta[^>]+property=["'](?:article|og:article):published_time["'][^>]+content=["']([^"']+)["']/i)?.[1],
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["'](?:article|og:article):published_time["']/i)?.[1],
+      html.match(/"datePublished"\s*:\s*"([^"]+)"/i)?.[1],
+      html.match(/<time[^>]+datetime=["']([^"']+)["']/i)?.[1],
+    ];
+    for (const candidate of dateCandidates) {
+      const ms = parseReliableDateMs(candidate);
+      if (ms !== null) {
+        publishedAt = new Date(ms).toISOString();
+        break;
+      }
+    }
 
     const hints: string[] = [];
     const ogAlt =
@@ -349,9 +497,10 @@ export async function extractArticleDetails(url: string): Promise<{ text: string
     return {
       text: paragraphs.join("\n").slice(0, 2500),
       photoHint: hints.slice(0, 2).join(" | ").slice(0, 280),
+      publishedAt,
     };
   } catch {
-    return { text: "", photoHint: "" };
+    return { text: "", photoHint: "", publishedAt: null };
   }
 }
 
@@ -598,14 +747,48 @@ export async function generateArticle(options: GenerateOptions): Promise<Generat
   const provider = resolveProvider(requestedProvider);
   const focusedSources = selectFocusedSources(sourceArticles, primaryArticleId, focus);
 
-  // Enrich sources with real article body text + visual clues about the original photo
+  // Enrich sources with real article body text + original publication date + visual clues
   const enrichedDetails = await Promise.all(
     focusedSources.map((a) =>
       a.url?.startsWith("http")
         ? extractArticleDetails(a.url)
-        : Promise.resolve({ text: "", photoHint: "" })
+        : Promise.resolve({ text: "", photoHint: "", publishedAt: null })
     )
   );
+
+  // Verify original publication date & freshness BEFORE invoking AI Writer
+  const today = getSaoPauloToday();
+  const primarySource = focusedSources[0];
+  const rssDateMs = parseReliableDateMs(primarySource?.publishedAt);
+  const htmlDateMs = parseReliableDateMs(enrichedDetails[0]?.publishedAt);
+
+  if (rssDateMs === null && htmlDateMs === null) {
+    throw new OutdatedSourceError(
+      `Fonte principal sem data confiável: "${primarySource?.title?.slice(0, 60) || ""}"`
+    );
+  }
+
+  // If both dates exist, trust the OLDER one (catches republished old articles whose RSS pubDate was bumped to today)
+  const effectiveMs =
+    rssDateMs !== null && htmlDateMs !== null
+      ? Math.min(rssDateMs, htmlDateMs)
+      : (htmlDateMs ?? rssDateMs!);
+  const ageHours = (Date.now() - effectiveMs) / (60 * 60 * 1000);
+  if (ageHours > MAX_SOURCE_AGE_HOURS) {
+    throw new OutdatedSourceError(
+      `Fonte antiga (${Math.round(ageHours)}h, data ${new Date(effectiveMs).toISOString().slice(0, 10)}): "${primarySource?.title?.slice(0, 60) || ""}"`
+    );
+  }
+
+  // Deterministic check on the primary source text to catch recycled articles with spoofed 2026 dates (e.g. Veja Rio)
+  const sourceExpiredReason = detectExpiredEventOrPastSeason(
+    `${primarySource?.title || ""} ${primarySource?.description || ""}`,
+    `${primarySource?.title || ""} ${primarySource?.description || ""} ${enrichedDetails[0]?.text || ""}`,
+    today
+  );
+  if (sourceExpiredReason) {
+    throw new OutdatedSourceError(sourceExpiredReason);
+  }
 
   const primaryPhotoHint = [
     enrichedDetails[0]?.photoHint || "",
@@ -618,8 +801,10 @@ export async function generateArticle(options: GenerateOptions): Promise<Generat
   const sourceSummary = focusedSources
     .map((a, i) => {
       const body = enrichedDetails[i]?.text || a.content || "";
+      const srcDate = enrichedDetails[i]?.publishedAt || a.publishedAt || "(sem data)";
       return [
         `[Fonte ${i + 1}] ${a.source}`,
+        `Data da fonte: ${srcDate}`,
         `Título: ${a.title}`,
         `Resumo: ${a.description || ""}`,
         body ? `Fatos extraídos:\n${body}` : "",
@@ -642,6 +827,8 @@ export async function generateArticle(options: GenerateOptions): Promise<Generat
   // ── ETAPA 1: REDATOR (rascunho estritamente factual) ────────────────────────
   const writerPrompt = `Você é o **Redator** do Olá Carioca (olacarioca.com.br).
 
+## Data atual (horário de Brasília): **${today.formatted}** (${today.iso})
+
 ## Categoria: ${category.toUpperCase()} (${categoryContext})
 Tom: ${toneDesc}.${focusInstruction}
 
@@ -652,14 +839,17 @@ ${sourceSummary}
 1. Foque em UMA história central — não misture assuntos desconexos.
 2. ZERO invenção: não crie datas, horários, ruas, números ou declarações ausentes nas fontes.
 3. Escreva 100% com suas palavras, sem copiar frases das fontes.
-4. Tamanho proporcional aos fatos: entre 380 e 680 palavras densas (nunca encha linguiça).
-5. Estrutura mobile: parágrafos curtos (2 a 3 linhas cada), 3 subtítulos <h2> escaneáveis e fechamento prático <h2>O que muda para o carioca</h2> (ou <h2>Serviço</h2>) se houver dados práticos. Quando fizer sentido e for 100% sustentado pelas fontes, inclua ao final <h2>Perguntas frequentes</h2> com 2 pares curtos de <h3>Pergunta direta?</h3><p>Resposta objetiva em 1 a 2 frases.</p> (sem inventar fatos).
-6. Cite naturalmente o veículo ou órgão oficial de origem no texto.
-7. Formatação editorial limpa: NÃO repita o texto de "description" (lead) no primeiro parágrafo (ele já aparece como linha fina acima da foto). Destaque 1 a 2 dados, datas ou locais-chave por seção com <strong> (nunca frases inteiras). Use <ul><li> ao enumerar 3 ou mais itens concretos (horários, serviço, cardápio, roteiro). Use <blockquote><p>...</p></blockquote> apenas para falas diretas reais presentes nas fontes (nunca invente citações).
-8. PROIBIDO usar clichês de IA: ${ANTI_CLICHE_LIST}.
+4. VALIDADE TEMPORAL: hoje é **${today.formatted}**. Se a fonte divulgar um evento já encerrado, prazo expirado ou programação de um ano anterior (ex.: 2025), ou não tiver data confiável, NÃO trate como novidade atual — sinalize em "isOutdatedOrExpired": true.
+5. Tamanho proporcional aos fatos: entre 380 e 680 palavras densas (nunca encha linguiça).
+6. Estrutura mobile: parágrafos curtos (2 a 3 linhas cada), 3 subtítulos <h2> escaneáveis e fechamento prático <h2>O que muda para o carioca</h2> (ou <h2>Serviço</h2>) se houver dados práticos. Quando fizer sentido e for 100% sustentado pelas fontes, inclua ao final <h2>Perguntas frequentes</h2> com 2 pares curtos de <h3>Pergunta direta?</h3><p>Resposta objetiva em 1 a 2 frases.</p> (sem inventar fatos).
+7. Cite naturalmente o veículo ou órgão oficial de origem no texto.
+8. Formatação editorial limpa: NÃO repita o texto de "description" (lead) no primeiro parágrafo (ele já aparece como linha fina acima da foto). Destaque 1 a 2 dados, datas ou locais-chave por seção com <strong> (nunca frases inteiras). Use <ul><li> ao enumerar 3 ou mais itens concretos (horários, serviço, cardápio, roteiro). Use <blockquote><p>...</p></blockquote> apenas para falas diretas reais presentes nas fontes (nunca invente citações).
+9. PROIBIDO usar clichês de IA: ${ANTI_CLICHE_LIST}.
 
 ## Responda APENAS com JSON válido:
 {
+  "isOutdatedOrExpired": false,
+  "outdatedReason": "",
   "title": "Título factual entre 60 e 80 caracteres",
   "description": "Lead direto em até 160 caracteres",
   "content": "HTML semântico (<p>, <h2>, <h3>, <strong>, <ul><li>, <blockquote>). Sem <h1>.",
@@ -669,6 +859,8 @@ ${sourceSummary}
 
   const draftRaw = await callLLM(writerPrompt, provider, SYSTEM_JOURNALIST);
   const draft = parseJsonFromLLM<{
+    isOutdatedOrExpired?: boolean;
+    outdatedReason?: string;
     title: string;
     description: string;
     content: string;
@@ -676,12 +868,20 @@ ${sourceSummary}
     sources?: string[];
   }>(draftRaw);
 
+  if (draft.isOutdatedOrExpired === true) {
+    throw new OutdatedSourceError(
+      draft.outdatedReason?.trim() || "Redator identificou fonte antiga ou evento já encerrado."
+    );
+  }
+
   if (!draft.title || !draft.description || !draft.content) {
     throw new Error("Rascunho inicial da IA incompleto.");
   }
 
   // ── ETAPA 2: EDITOR CHEFE (revisão factual, corte de clichês, 3 títulos, nota) ─
   const editorPrompt = `Você é o **Editor Chefe** do Olá Carioca. Revise rigorosamente o rascunho abaixo confrontando-o com os fatos das fontes.
+
+## Data atual (horário de Brasília): **${today.formatted}** (${today.iso})
 
 ## Fontes originais:
 ${sourceSummary}
@@ -694,16 +894,19 @@ Corpo HTML:
 ${draft.content}
 
 ## Checklist do Editor Chefe:
-1. Remova QUALQUER frase vazia, repetição ou clichê de IA (${ANTI_CLICHE_LIST}).
-2. Remova ou corrija qualquer dado não sustentado pelas fontes.
-3. Quebre parágrafos longos em blocos curtos (2–3 linhas) adequados para celular e anúncios in-article. Garanta que o 1º <p> NÃO repita o lead ("description"), mantenha <strong> pontual em números/datas/locais, <ul><li> em listas de 3+ itens e <blockquote><p>...</p></blockquote> somente para citações reais das fontes.
-4. Gere exatamente 3 opções de título fortes para Google Discover (60–80 caracteres, factuais, que gerem curiosidade real sem clickbait enganoso e sem CAIXA ALTA). Escolha a melhor em "title".
-5. Dê uma nota honesta "qualityScore" de 0 a 10 (use < 7.5 se faltarem fatos concretos ou o texto estiver raso).
-6. Liste de 2 a 4 observações curtas em "reviewNotes".
-7. Sugira "visualSubject" (o que a foto de capa deve mostrar em PT-BR) e exatamente 3 buscas concretas em INGLÊS ("imageSearchQueries", 2–4 palavras cada, cenas reais fotografáveis para Pexels/Pixabay — sem nomes de pessoas famosas ou marcas protegidas).
+1. CHECAGEM DE DATA (OBRIGATÓRIA): hoje é **${today.formatted}**. Se a matéria divulgar evento/exposição/temporada já encerrado, prazo expirado (ex.: "até 3 de agosto", "primeira semana de 2025"), conteúdo reciclado de anos anteriores ou sem data confiável, marque "isOutdatedOrExpired": true e explique em "outdatedReason". (Contexto histórico legítimo sobre uma notícia NOVA — ex.: "fundado em 2020" — NÃO torna a notícia antiga.)
+2. Remova QUALQUER frase vazia, repetição ou clichê de IA (${ANTI_CLICHE_LIST}).
+3. Remova ou corrija qualquer dado não sustentado pelas fontes.
+4. Quebre parágrafos longos em blocos curtos (2–3 linhas) adequados para celular e anúncios in-article. Garanta que o 1º <p> NÃO repita o lead ("description"), mantenha <strong> pontual em números/datas/locais, <ul><li> em listas de 3+ itens e <blockquote><p>...</p></blockquote> somente para citações reais das fontes.
+5. Gere exatamente 3 opções de título fortes para Google Discover (60–80 caracteres, factuais, que gerem curiosidade real sem clickbait enganoso e sem CAIXA ALTA). Escolha a melhor em "title".
+6. Dê uma nota honesta "qualityScore" de 0 a 10 (use < 7.5 se faltarem fatos concretos ou o texto estiver raso).
+7. Liste de 2 a 4 observações curtas em "reviewNotes".
+8. Sugira "visualSubject" (o que a foto de capa deve mostrar em PT-BR) e exatamente 3 buscas concretas em INGLÊS ("imageSearchQueries", 2–4 palavras cada, cenas reais fotografáveis para Pexels/Pixabay — sem nomes de pessoas famosas ou marcas protegidas).
 
 ## Responda APENAS com JSON válido:
 {
+  "isOutdatedOrExpired": false,
+  "outdatedReason": "",
   "title": "Melhor título escolhido",
   "titleOptions": ["Opção 1", "Opção 2", "Opção 3"],
   "description": "Lead final direto (máx 160 caracteres)",
@@ -716,6 +919,8 @@ ${draft.content}
 }`;
 
   let finalData: {
+    isOutdatedOrExpired?: boolean;
+    outdatedReason?: string;
     title: string;
     titleOptions: string[];
     description: string;
@@ -730,6 +935,11 @@ ${draft.content}
   try {
     const editedRaw = await callLLM(editorPrompt, provider, SYSTEM_JOURNALIST);
     const edited = parseJsonFromLLM<typeof finalData>(editedRaw);
+    if (edited.isOutdatedOrExpired === true) {
+      throw new OutdatedSourceError(
+        edited.outdatedReason?.trim() || "Editor Chefe recusou matéria antiga ou evento encerrado."
+      );
+    }
     const optionsList = Array.isArray(edited.titleOptions) && edited.titleOptions.length > 0
       ? edited.titleOptions.slice(0, 3)
       : [edited.title || draft.title];
@@ -750,7 +960,8 @@ ${draft.content}
         ? edited.imageSearchQueries.map((q) => String(q || "").trim()).filter(Boolean).slice(0, 3)
         : undefined,
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof OutdatedSourceError) throw err;
     finalData = {
       title: draft.title,
       titleOptions: [draft.title],
@@ -760,6 +971,16 @@ ${draft.content}
       qualityScore: 7.0,
       reviewNotes: ["Revisão automática simplificada (Editor Chefe retornou formato inesperado). Revise manualmente antes de publicar."],
     };
+  }
+
+  // Final deterministic guard against expired events / past-year seasons in the generated output
+  const finalExpiredReason = detectExpiredEventOrPastSeason(
+    `${finalData.title} ${finalData.description}`,
+    `${finalData.title} ${finalData.description} ${finalData.content.replace(/<[^>]+>/g, " ")}`,
+    today
+  );
+  if (finalExpiredReason) {
+    throw new OutdatedSourceError(finalExpiredReason);
   }
 
   // Always fetch a DISTINCT, context-verified image >= 1200px — never reuse source article photos
@@ -805,8 +1026,11 @@ export async function reviewArticleWithAI(input: {
   provider?: AIProvider;
 }): Promise<ReviewResult> {
   const provider = resolveProvider(input.provider || "auto");
+  const today = getSaoPauloToday();
 
   const prompt = `Você é o **Editor Chefe** do Olá Carioca (${input.category.toUpperCase()}). Revise a matéria abaixo mantendo todos os fatos originais.
+
+## Data atual (horário de Brasília): **${today.formatted}** (${today.iso})
 
 ## Matéria atual:
 Título: ${input.title}

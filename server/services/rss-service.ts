@@ -387,6 +387,20 @@ export class RSSService {
               ? rawGuid
               : rawGuid || cleanLink || randomUUID();
 
+            const rawDate = item.isoDate || item.pubDate;
+            const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
+            if (!rawDate || Number.isNaN(parsedMs)) {
+              console.warn(`[RSS] Ignorado sem data confiável (${feedName}): "${String(item.title).slice(0, 60)}"`);
+              return null;
+            }
+            const nowMs = Date.now();
+            const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
+            const maxFutureMs = 24 * 60 * 60 * 1000;
+            if (nowMs - parsedMs > maxAgeMs || parsedMs - nowMs > maxFutureMs) {
+              console.warn(`[RSS] Ignorado fora da janela de 7 dias (${feedName}, ${new Date(parsedMs).toISOString().slice(0, 10)}): "${String(item.title).slice(0, 60)}"`);
+              return null;
+            }
+
             return {
               id: canonicalId,
               title: item.title,
@@ -397,7 +411,7 @@ export class RSSService {
               source: feedName,
               isManual: false,
               isDraft: radarOnly,
-              publishedAt: item.pubDate || item.isoDate || new Date().toISOString(),
+              publishedAt: new Date(parsedMs).toISOString(),
               url: cleanLink || item.link,
               author: item.creator || item.author,
               tags,
