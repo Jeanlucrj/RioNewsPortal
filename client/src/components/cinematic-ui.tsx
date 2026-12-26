@@ -47,9 +47,9 @@ export function useEditorialVideo(
   const isRedacao = isNewsroomArticle(article);
   const guideVideo = getGuideVideo(article.tags);
   const { data, isLoading } = useQuery<EditorialVideoResponse>({
-    queryKey: ["/api/media/editorial-video", "v3", article.id],
+    queryKey: ["/api/media/editorial-video", "v4", article.id, article.title],
     queryFn: () =>
-      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=3`).then((r) =>
+      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=4`).then((r) =>
         r.ok ? r.json() : { videoUrl: null }
       ),
     staleTime: 60 * 60 * 1000,
@@ -153,7 +153,7 @@ export function EditorialVideoLayer({
           const img = e.currentTarget;
           if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
             img.dataset.fallbackApplied = "1";
-            const fallback = getDefaultImage(article.category, article.title, article.description);
+            const fallback = isNewsroomArticle(article) ? "/og-default.png" : getDefaultImage(article.category, article.title, article.description);
             img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
           }
         }}
@@ -161,7 +161,7 @@ export function EditorialVideoLayer({
           const img = e.currentTarget;
           if (img.dataset.fallbackApplied) return;
           img.dataset.fallbackApplied = "1";
-          const fallback = getDefaultImage(article.category, article.title, article.description);
+          const fallback = isNewsroomArticle(article) ? "/og-default.png" : getDefaultImage(article.category, article.title, article.description);
           img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
         }}
       />

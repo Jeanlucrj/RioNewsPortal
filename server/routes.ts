@@ -14,7 +14,7 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
-import { getCachedEditorialVideo, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
@@ -551,12 +551,6 @@ ${articles.map(article => `  <url>
       if (!id) {
         setPublicCache(res, 60, 120);
         return res.json({ videoUrl: null });
-      }
-
-      const cached = await getCachedEditorialVideo(id);
-      if (cached !== undefined) {
-        setPublicCache(res, 86400, 604800);
-        return res.json(cached);
       }
 
       const article = await storage.getNewsById(id);

@@ -364,11 +364,12 @@ async function fromPixabay(query: string, usedUrls: Set<string>): Promise<string
 export async function searchStockCandidates(
   queries: string[],
   usedUrls: Set<string> = new Set(),
-  maxTotal = 24
+  maxTotal = 24,
+  rank?: (description: string) => number
 ): Promise<StockPhotoCandidate[]> {
   const cleanQueries = Array.from(
     new Set(queries.map((q) => q.trim()).filter((q) => q.length >= 2))
-  ).slice(0, 4);
+  ).slice(0, rank ? 5 : 4);
 
   const localSeen = new Set<string>(usedUrls);
   const localKeys = buildUsedKeySet(usedUrls);
@@ -381,6 +382,13 @@ export async function searchStockCandidates(
       fetchPixabayCandidates(q, localSeen, 6),
     ]);
 
+    if (rank) {
+      for (const list of [pexelsList, pixabayList]) {
+        const eligible = list.filter(c => rank(c.description) > 0)
+          .sort((a, b) => rank(b.description) - rank(a.description));
+        list.splice(0, list.length, ...eligible.slice(0, 3));
+      }
+    }
     const maxLen = Math.max(pexelsList.length, pixabayList.length);
     for (let i = 0; i < maxLen && collected.length < maxTotal; i++) {
       if (i < pexelsList.length && !isUrlUsed(localKeys, pexelsList[i].url)) {

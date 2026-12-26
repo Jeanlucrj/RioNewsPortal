@@ -1,3 +1,5 @@
+import { mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { createHash } from "node:crypto";
 import { eq, isNotNull } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
@@ -58,6 +60,7 @@ interface VideoCandidate {
 }
 
 interface AIBrief {
+  people?: string[];
   canUseStockVideo?: boolean;
   visualSubject?: string;
   videoSearchQueries?: string[];
@@ -340,6 +343,8 @@ Lead: ${article.description}
 Categoria: ${article.category}
 Tags: ${tagsList || "(nenhuma)"}
 
+${mediaBrief}
+Quando houver protagonistas, tente identificá-los inclusive se canUseStockVideo for false. Permita cenas temáticas sem pessoas quando o assunto for ilustrável por si só.
 ## Regras OBRIGATÓRIAS:
 1. Defina "canUseStockVideo": false para:
    - Franquias ficcionais, filmes, séries, jogos, personagens protegidos ou trailers específicos (ex.: Harry Potter, Zelda, Marvel, anime, novela específica).
@@ -357,6 +362,7 @@ Tags: ${tagsList || "(nenhuma)"}
 
 ## Responda APENAS com JSON válido:
 {
+  "people": [],
   "canUseStockVideo": true,
   "visualSubject": "Descrição curta em PT-BR da cena real exata que ilustra a reportagem",
   "videoSearchQueries": ["query 1", "query 2", "query 3"],
@@ -378,14 +384,17 @@ Tags: ${tagsList || "(nenhuma)"}
     return empty("Resposta inválida do diretor de vídeo IA.", null, true);
   }
 
-  if (brief.canUseStockVideo === false) {
+  const exactOnly = brief.canUseStockVideo !== true;
+  if (exactOnly && !brief.people?.length) {
     return empty(brief.rejectReason?.trim() || "Tema específico/ficcional — vídeo genérico evitado.", null, false);
   }
 
-  const queries = Array.isArray(brief.videoSearchQueries)
+  const topics = Array.isArray(brief.videoSearchQueries)
     ? brief.videoSearchQueries.map((q) => String(q || "").trim()).filter((q) => q.length >= 3).slice(0, 3)
     : [];
 
+  const plan = mediaPlan(article, brief.people, topics);
+  const queries = exactOnly ? plan.names : plan.queries.slice(0, 5);
   if (queries.length === 0) {
     return empty("Sem consultas visuais específicas para esta reportagem.", null, false);
   }
@@ -403,14 +412,17 @@ Tags: ${tagsList || "(nenhuma)"}
     if (pexelsRes.failed || pixabayRes.failed) {
       anySearchFailed = true;
     }
-    for (const c of [...pexelsRes.candidates, ...pixabayRes.candidates]) {
+    const batch = [...pexelsRes.candidates, ...pixabayRes.candidates]
+      .sort((a, b) => plan.rank(b.description) - plan.rank(a.description));
+    const start = candidates.length;
+    for (const c of batch) {
       if (seen.has(c.videoUrl)) continue;
-      if (c.description.trim().length < 4) continue;
+      if (plan.rank(c.description) < (exactOnly ? 2 : 1)) continue;
       seen.add(c.videoUrl);
       candidates.push(c);
-      if (candidates.length >= 20) break;
+      if (candidates.length - start >= 5) break;
     }
-    if (candidates.length >= 20) break;
+    if (candidates.length >= 25) break;
   }
 
   if (candidates.length === 0) {
@@ -420,9 +432,10 @@ Tags: ${tagsList || "(nenhuma)"}
     return empty("Nenhum vídeo candidato encontrado com descrição válida.", queries[0], false);
   }
 
+  candidates.sort((a, b) => plan.rank(b.description) - plan.rank(a.description));
   // Step C: Strict AI Relevance Gate
   const listText = candidates
-    .map((c, idx) => `${idx + 1}. [${c.provider}] "${c.description}" (query: "${c.query}")`)
+    .map((c, idx) => `${idx + 1}. [${c.provider}] "${c.description}"`)
     .join("\n");
 
   const pickPrompt = `Você é um editor-chefe RIGOROSO aprovando vídeos de capa para uma reportagem de jornal.
@@ -435,6 +448,7 @@ Cena ideal: ${brief.visualSubject || "(baseada no título)"}
 ## Candidatos de vídeo (descrição literal do que aparece no vídeo):
 ${listText}
 
+${mediaSelection}
 ## Regras RIGOROSAS:
 - Escolha "selectedIndex" (1 a ${candidates.length}) SOMENTE se a descrição do vídeo corresponder CLARAMENTE ao assunto exato da reportagem.
 - REJEITE qualquer aproximação vaga ou objeto errado! Exemplos do que REJEITAR:
@@ -479,7 +493,7 @@ ${listText}
       indices.push(sIdx - 1);
     }
   }
-  if (pick?.backupIndex !== null && pick?.backupIndex !== undefined) {
+  if (indices.length && pick?.backupIndex !== null && pick?.backupIndex !== undefined) {
     const bIdx = Number(pick.backupIndex);
     if (Number.isInteger(bIdx) && bIdx >= 1 && bIdx <= candidates.length && !indices.includes(bIdx - 1)) {
       indices.push(bIdx - 1);
@@ -490,6 +504,7 @@ ${listText}
     return empty(reason, queries[0], false);
   }
 
+  indices.sort((a, b) => plan.rank(candidates[b].description) - plan.rank(candidates[a].description));
   for (const idx of indices) {
     const chosen = candidates[idx];
     const ok = await verifyVideoPlayable(chosen.videoUrl);
@@ -510,7 +525,7 @@ ${listText}
   return empty(`Vídeo selecionado indisponível: ${reason}`, queries[0], true);
 }
 
-export async function getCachedEditorialVideo(articleId: string): Promise<EditorialVideoResult | undefined> {
+async function getCachedEditorialVideo(articleId: string, version: string): Promise<EditorialVideoResult | undefined> {
   const rows = await db
     .select()
     .from(editorialVideos)
@@ -519,7 +534,9 @@ export async function getCachedEditorialVideo(articleId: string): Promise<Editor
 
   if (rows.length === 0) return undefined;
   const row = rows[0];
-  if (!row.videoUrl && isTransientFailureReason(row.matchReason)) {
+  if (!row.matchReason?.startsWith(version)) return undefined;
+  const reason = row.matchReason.slice(version.length);
+  if (!row.videoUrl && isTransientFailureReason(reason)) {
     return undefined;
   }
   return {
@@ -528,7 +545,7 @@ export async function getCachedEditorialVideo(articleId: string): Promise<Editor
     provider: (row.provider as "pexels" | "pixabay" | null) ?? null,
     query: row.query ?? null,
     description: row.description ?? null,
-    matchReason: row.matchReason ?? null,
+    matchReason: reason,
   };
 }
 
@@ -536,8 +553,9 @@ export async function resolveAndCacheEditorialVideo(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
   options?: { forceRefresh?: boolean }
 ): Promise<EditorialVideoResult> {
+  const version = "media-v4:" + createHash("sha256").update(JSON.stringify([article.title, article.description, article.category])).digest("hex").slice(0, 16) + " ";
   if (!options?.forceRefresh) {
-    const cached = await getCachedEditorialVideo(article.id);
+    const cached = await getCachedEditorialVideo(article.id, version);
     if (cached !== undefined) return cached;
 
     const failedAt = transientCooldownMap.get(article.id);
@@ -588,7 +606,7 @@ export async function resolveAndCacheEditorialVideo(
       provider: result.provider,
       query: result.query,
       description: result.description,
-      matchReason: result.matchReason,
+      matchReason: version + (result.matchReason || ""),
     })
     .onConflictDoUpdate({
       target: editorialVideos.articleId,
@@ -598,7 +616,7 @@ export async function resolveAndCacheEditorialVideo(
         provider: result.provider,
         query: result.query,
         description: result.description,
-        matchReason: result.matchReason,
+        matchReason: version + (result.matchReason || ""),
         createdAt: new Date(),
       },
     });

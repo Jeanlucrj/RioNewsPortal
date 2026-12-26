@@ -2,7 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import axios from "axios";
 import type { NewsArticle } from "../../shared/schema.js";
-import { fetchStockImage, searchStockCandidates } from "./stock-image-service.js";
+import { mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { searchStockCandidates } from "./stock-image-service.js";
 
 export type AIProvider = "auto" | "anthropic" | "gemini" | "groq";
 
@@ -176,6 +177,9 @@ async function callFastLLM(
       return resp.data?.choices?.[0]?.message?.content || "";
     } catch (err: any) {
       const apiMsg = err?.response?.data?.error?.message;
+      if (err?.response?.status === 429 && model !== (process.env.GROQ_MODEL || "openai/gpt-oss-120b")) {
+        return callLLM(prompt, provider, systemPrompt);
+      }
       throw new Error(apiMsg ? `Groq Fast (${model}): ${apiMsg}` : err.message);
     }
   }
@@ -510,13 +514,14 @@ export async function selectContextualImageWithAI(input: {
   category: string;
   tags?: string[];
   originalPhotoHint?: string;
+  people?: string[];
   imageSearchQueries?: string[];
   visualSubject?: string;
   usedImageUrls?: string[];
   provider?: AIProvider;
 }): Promise<{ imageUrl: string | null; provider?: string; matchedDescription?: string; queriesUsed: string[] }> {
   const usedSet = new Set(input.usedImageUrls || []);
-  const tags = input.tags || [];
+  let people = input.people;
   let aiProvider: "anthropic" | "gemini" | "groq" | null = null;
   try {
     aiProvider = resolveProvider(input.provider || "auto");
@@ -528,7 +533,7 @@ export async function selectContextualImageWithAI(input: {
   let queries = (input.imageSearchQueries || []).map((q) => q.trim()).filter((q) => q.length >= 2).slice(0, 3);
 
   // Step A: Generate 3 concrete visual English queries when not provided
-  if (queries.length === 0 && aiProvider) {
+  if ((!queries.length || !Array.isArray(people)) && aiProvider) {
     try {
       const queryPrompt = `Você é o **Editor de Fotografia** de um jornal brasileiro (Olá Carioca).
 Defina o que a foto de capa deve mostrar (diferente da foto original, mas 100% no mesmo contexto visual) e crie 3 buscas em INGLÊS curtas e concretas para bancos de imagem (Pexels / Pixabay).
@@ -539,6 +544,7 @@ Título: ${input.title}
 Lead: ${input.description}
 ${input.originalPhotoHint ? `Pista visual da foto original: ${input.originalPhotoHint}` : ""}
 
+${mediaBrief}
 ## Regras para as buscas:
 1. Cada busca deve ter 2 a 4 palavras em INGLÊS descrevendo uma CENA REAL fotografável (nunca nomes de pessoas famosas, marcas protegidas ou franquias de games/filmes que não existem em banco grátis).
    Exemplos:
@@ -551,6 +557,7 @@ ${input.originalPhotoHint ? `Pista visual da foto original: ${input.originalPhot
 
 ## Responda APENAS com JSON válido:
 {
+  "people": [],
   "visualSubject": "Descrição curta em PT-BR do que a foto deve mostrar",
   "imageSearchQueries": ["query 1", "query 2", "query 3"]
 }`;
@@ -559,7 +566,8 @@ ${input.originalPhotoHint ? `Pista visual da foto original: ${input.originalPhot
         aiProvider,
         "Você é um editor de fotojornalismo objetivo. Sempre responde apenas JSON válido."
       );
-      const parsed = parseJsonFromLLM<{ visualSubject?: string; imageSearchQueries?: string[] }>(raw);
+      const parsed = parseJsonFromLLM<{ people?: string[]; visualSubject?: string; imageSearchQueries?: string[] }>(raw);
+      people = parsed.people ?? people;
       if (parsed.visualSubject) visualSubject = parsed.visualSubject.trim();
       if (Array.isArray(parsed.imageSearchQueries)) {
         queries = parsed.imageSearchQueries
@@ -573,18 +581,20 @@ ${input.originalPhotoHint ? `Pista visual da foto original: ${input.originalPhot
   }
 
   // Step B: Search Pexels + Pixabay candidates with descriptions (alt / tags)
-  const candidates = queries.length > 0 ? await searchStockCandidates(queries, usedSet, 24) : [];
+  const plan = mediaPlan(input, people, queries);
+  queries = plan.queries;
+  const candidates = await searchStockCandidates(queries, usedSet, 30, plan.rank);
 
   // Step C: Let the AI Photo Editor pick the single best-matching candidate
   if (candidates.length > 0) {
     const described = candidates.filter((c) => c.description.trim().length >= 3);
-    const pool = described.length >= 4 ? described : candidates;
+    const pool = described.sort((a, b) => plan.rank(b.description) - plan.rank(a.description));
 
     let rankedIndices: number[] = [];
     if (aiProvider) {
       try {
         const listText = pool
-          .map((c, idx) => `${idx + 1}. [${c.provider}] ${c.description || "(sem descrição)"} (busca: "${c.query}")`)
+          .map((c, idx) => `${idx + 1}. [${c.provider}] ${c.description || "(sem descrição)"}`)
           .join("\n");
 
         const pickPrompt = `Escolha a MELHOR foto de capa para a notícia abaixo. Rejeite fotos genéricas, retratos desconexos ou esportes/lugares errados.
@@ -595,6 +605,7 @@ Lead: ${input.description}
 ${visualSubject ? `Cena ideal: ${visualSubject}` : ""}
 ${input.originalPhotoHint ? `Pista da foto original: ${input.originalPhotoHint}` : ""}
 
+${mediaSelection}
 ## Candidatas disponíveis:
 ${listText}
 
@@ -615,7 +626,7 @@ ${listText}
         if (Number.isInteger(sIdx) && sIdx >= 1 && sIdx <= pool.length) {
           rankedIndices.push(sIdx - 1);
         }
-        if (Number.isInteger(bIdx) && bIdx >= 1 && bIdx <= pool.length && !rankedIndices.includes(bIdx - 1)) {
+        if (rankedIndices.length && Number.isInteger(bIdx) && bIdx >= 1 && bIdx <= pool.length && !rankedIndices.includes(bIdx - 1)) {
           rankedIndices.push(bIdx - 1);
         }
         if (picked.reason) {
@@ -626,10 +637,7 @@ ${listText}
       }
     }
 
-    // Add remaining candidates as fallback order
-    for (let i = 0; i < pool.length; i++) {
-      if (!rankedIndices.includes(i)) rankedIndices.push(i);
-    }
+    rankedIndices.sort((a, b) => plan.rank(pool[b].description) - plan.rank(pool[a].description));
 
     for (const idx of rankedIndices.slice(0, 5)) {
       const candidate = pool[idx];
@@ -653,20 +661,8 @@ ${listText}
     }
   }
 
-  // Step D: Clean fallback to standard stock search
-  const fallback = await fetchStockImage(input.category, tags, input.title, usedSet, undefined, {
-    allowFreeSearch: true,
-  });
-  return {
-    imageUrl: fallback,
-    provider: fallback?.includes("pexels.com")
-      ? "pexels"
-      : fallback?.includes("pixabay.com")
-        ? "pixabay"
-        : "fallback",
-    matchedDescription: "",
-    queriesUsed: queries,
-  };
+  // Never replace a rejected photo with a random stock portrait.
+  return { imageUrl: (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "") + "/og-default.png", provider: "fallback", queriesUsed: queries };
 }
 
 function countWords(html: string): number {
@@ -901,6 +897,7 @@ ${draft.content}
 5. Gere exatamente 3 opções de título fortes para Google Discover (60–80 caracteres, factuais, que gerem curiosidade real sem clickbait enganoso e sem CAIXA ALTA). Escolha a melhor em "title".
 6. Dê uma nota honesta "qualityScore" de 0 a 10 (use < 7.5 se faltarem fatos concretos ou o texto estiver raso).
 7. Liste de 2 a 4 observações curtas em "reviewNotes".
+${mediaBrief}
 8. Sugira "visualSubject" (o que a foto de capa deve mostrar em PT-BR) e exatamente 3 buscas concretas em INGLÊS ("imageSearchQueries", 2–4 palavras cada, cenas reais fotografáveis para Pexels/Pixabay — sem nomes de pessoas famosas ou marcas protegidas).
 
 ## Responda APENAS com JSON válido:
@@ -914,6 +911,7 @@ ${draft.content}
   "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
   "qualityScore": 8.4,
   "reviewNotes": ["Observação 1", "Observação 2"],
+  "people": [],
   "visualSubject": "Cena visual ideal para a capa",
   "imageSearchQueries": ["query 1", "query 2", "query 3"]
 }`;
@@ -928,6 +926,7 @@ ${draft.content}
     tags: string[];
     qualityScore: number;
     reviewNotes: string[];
+    people?: string[];
     visualSubject?: string;
     imageSearchQueries?: string[];
   };
@@ -955,6 +954,7 @@ ${draft.content}
         ? Math.max(0, Math.min(10, Number(edited.qualityScore.toFixed(1))))
         : 7.5,
       reviewNotes: Array.isArray(edited.reviewNotes) ? edited.reviewNotes.slice(0, 5) : [],
+      people: edited.people,
       visualSubject: edited.visualSubject,
       imageSearchQueries: Array.isArray(edited.imageSearchQueries)
         ? edited.imageSearchQueries.map((q) => String(q || "").trim()).filter(Boolean).slice(0, 3)
@@ -995,6 +995,7 @@ ${draft.content}
     tags: finalData.tags,
     originalPhotoHint: primaryPhotoHint,
     imageSearchQueries: finalData.imageSearchQueries,
+    people: finalData.people,
     visualSubject: finalData.visualSubject,
     usedImageUrls: Array.from(usedSet),
     provider,
