@@ -2,7 +2,7 @@ import "dotenv/config";
 import { handleSchedule } from "@vercel/schedules";
 import { RSSService } from "../../server/services/rss-service.js";
 import { EventsService } from "../../server/services/events-service.js";
-import { translateArticlesList } from "../../server/services/translation-service.js";
+import { translateArticlesList, translateEventsList } from "../../server/services/translation-service.js";
 import { storage } from "../../server/storage.js";
 
 export const POST = handleSchedule(async (metadata) => {
@@ -19,11 +19,14 @@ export const POST = handleSchedule(async (metadata) => {
   const deletedEvents = await storage.cleanupOldEvents(30);
   await storage.clearCache();
 
-  // Incrementally pre-warm ES & EN translations for the top 16 newest articles
+  // Incrementally pre-warm ES & EN translations for the top 16 newest articles + top 12 events
   try {
     const latest = await storage.getNews(undefined, 16, 0);
     await translateArticlesList(latest, "es");
     await translateArticlesList(latest, "en");
+    const events = (await storage.getEvents()).slice(0, 12);
+    await translateEventsList(events, "es");
+    await translateEventsList(events, "en");
   } catch (err: any) {
     console.warn("⚠️  [Schedule:rss-sync] Pre-warm i18n falhou:", err?.message || err);
   }

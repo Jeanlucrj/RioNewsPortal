@@ -64,7 +64,9 @@ export default function Home() {
   });
 
   const { data: events, isLoading: eventsLoading } = useQuery<Event[]>({
-    queryKey: ["/api/events"],
+    queryKey: ["/api/events", lang],
+    queryFn: () => fetch(withLangParam("/api/events", lang)).then((r) => r.json()),
+    placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
   });
 

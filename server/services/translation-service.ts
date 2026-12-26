@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { articleTranslations, type NewsArticle } from "../../shared/schema.js";
+import { articleTranslations, type NewsArticle, type Event } from "../../shared/schema.js";
 
 export type SupportedLang = "pt" | "en" | "es";
 
@@ -381,6 +381,43 @@ export async function translateArticlesList(
 
   const complete = articles.every((a) => cacheMap.has(a.id));
   return { articles: localized, complete };
+}
+
+export async function translateEventsList(
+  events: Event[],
+  lang: SupportedLang
+): Promise<{ events: Event[]; complete: boolean }> {
+  if (lang === "pt" || events.length === 0) {
+    return { events, complete: true };
+  }
+
+  const pseudoArticles: NewsArticle[] = events.map((e) => ({
+    id: `event:${e.id}`,
+    title: e.title,
+    description: e.description,
+    category: e.category,
+    source: "events",
+    publishedAt: e.date,
+    url: e.ticketUrl || "",
+  }));
+
+  const { articles: translated, complete } = await translateArticlesList(pseudoArticles, lang);
+  const byId = new Map<string, { title: string; description: string }>();
+  for (const a of translated) {
+    byId.set(a.id, { title: a.title, description: a.description });
+  }
+
+  const localized = events.map((e) => {
+    const tr = byId.get(`event:${e.id}`);
+    if (!tr) return e;
+    return {
+      ...e,
+      title: tr.title || e.title,
+      description: tr.description || e.description,
+    };
+  });
+
+  return { events: localized, complete };
 }
 
 export async function translateSingleArticle(

@@ -13,7 +13,7 @@ import { RSSService } from "./services/rss-service.js";
 import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from "./services/ai-editorial-service.js";
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
-import { parseLang, translateArticlesList, translateSingleArticle } from "./services/translation-service.js";
+import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
 import { getCachedEditorialVideo, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { injectArticleOG, injectHomeSSR, injectCategorySSR, buildLlmsTxt } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
@@ -1048,9 +1048,10 @@ ${articles.map(article => `  <url>
     }
   });
 
-  // Get all events (with caching)
+  // Get all events (with caching + optional EN/ES translation)
   app.get("/api/events", async (req, res) => {
     try {
+      const lang = parseLang(req.query.lang);
       let events = await storage.getCachedEvents();
 
       if (!events) {
@@ -1058,8 +1059,13 @@ ${articles.map(article => `  <url>
         await storage.setCachedEvents(events);
       }
 
-      setPublicCache(res, 300, 900);
-      res.json(events);
+      const { events: localized, complete } = await translateEventsList(events, lang);
+      if (complete) {
+        setPublicCache(res, lang === "pt" ? 300 : 600, 1800);
+      } else {
+        setNoStoreCache(res);
+      }
+      res.json(localized);
     } catch (error) {
       console.error("Error fetching events:", error);
       res.status(500).json({ error: "Failed to fetch events" });
@@ -1070,8 +1076,15 @@ ${articles.map(article => `  <url>
   app.get("/api/events/category/:category", async (req, res) => {
     try {
       const category = req.params.category as NewsCategory;
+      const lang = parseLang(req.query.lang);
       const events = await eventsService.fetchEvents(category);
-      res.json(events);
+      const { events: localized, complete } = await translateEventsList(events, lang);
+      if (complete) {
+        setPublicCache(res, lang === "pt" ? 300 : 600, 1800);
+      } else {
+        setNoStoreCache(res);
+      }
+      res.json(localized);
     } catch (error) {
       console.error("Error fetching events by category:", error);
       res.status(500).json({ error: "Failed to fetch events" });
