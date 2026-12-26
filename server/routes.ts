@@ -566,12 +566,24 @@ ${articles.map(article => `  <url>
       }
 
       const video = await resolveAndCacheEditorialVideo(article);
+      if (video.transientFailure) {
+        setNoStoreCache(res);
+        return res.json({
+          videoUrl: null,
+          posterUrl: null,
+          provider: null,
+          query: video.query,
+          description: null,
+          matchReason: video.matchReason,
+          retryable: true,
+        });
+      }
       setPublicCache(res, 86400, 604800);
       return res.json(video);
     } catch (error) {
       console.error("Error fetching editorial video:", error);
-      setPublicCache(res, 60, 120);
-      return res.json({ videoUrl: null });
+      setNoStoreCache(res);
+      return res.json({ videoUrl: null, retryable: true });
     }
   });
 

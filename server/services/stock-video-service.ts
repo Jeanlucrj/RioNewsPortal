@@ -8,7 +8,8 @@ import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
  * - Searches Pexels Video API (slug descriptions) + Pixabay Video API (tags).
  * - Requires the AI Video Director to confirm genuine visual relevance; otherwise returns videoUrl: null
  *   so the article cleanly keeps its curated cover photo + Ken Burns motion (never an off-topic video).
- * - Persists every decision (including null) in Neon Postgres (`editorial_videos`).
+ * - Persists editorial decisions (approved videos and genuine editorial rejections) in Neon Postgres
+ *   (`editorial_videos`). Transient failures (LLM/API/network/HEAD) are NOT persisted so they retry.
  */
 
 export interface EditorialVideoResult {
@@ -18,7 +19,32 @@ export interface EditorialVideoResult {
   query: string | null;
   description: string | null;
   matchReason: string | null;
+  transientFailure?: boolean;
 }
+
+interface StockSearchOutcome {
+  candidates: VideoCandidate[];
+  failed: boolean;
+}
+
+const TRANSIENT_REASON_PREFIXES = [
+  "GROQ_API_KEY ausente",
+  "PEXELS_API_KEY e PIXABAY_API_KEY ausentes",
+  "Falha ao consultar diretor de vídeo IA",
+  "Resposta inválida do diretor de vídeo IA",
+  "Falha temporária na busca de vídeos",
+  "Falha na validação de relevância do vídeo",
+  "Resposta inválida na validação de relevância do vídeo",
+  "Vídeo selecionado indisponível",
+];
+
+function isTransientFailureReason(reason?: string | null): boolean {
+  if (!reason) return false;
+  return TRANSIENT_REASON_PREFIXES.some((prefix) => reason.startsWith(prefix));
+}
+
+const transientCooldownMap = new Map<string, number>();
+const TRANSIENT_RETRY_COOLDOWN_MS = 60_000;
 
 interface VideoCandidate {
   videoUrl: string;
@@ -134,9 +160,9 @@ async function searchPexelsVideoCandidates(
   query: string,
   usedUrls: Set<string>,
   limit = 8
-): Promise<VideoCandidate[]> {
+): Promise<StockSearchOutcome> {
   const key = process.env.PEXELS_API_KEY;
-  if (!key) return [];
+  if (!key) return { candidates: [], failed: false };
 
   try {
     const url =
@@ -200,10 +226,10 @@ async function searchPexelsVideoCandidates(
       if (results.length >= limit) break;
     }
 
-    return results;
+    return { candidates: results, failed: false };
   } catch (e: any) {
     console.warn(`⚠️  [Pexels Video] "${query}":`, e?.message || "request failed");
-    return [];
+    return { candidates: [], failed: true };
   }
 }
 
@@ -211,9 +237,9 @@ async function searchPixabayVideoCandidates(
   query: string,
   usedUrls: Set<string>,
   limit = 8
-): Promise<VideoCandidate[]> {
+): Promise<StockSearchOutcome> {
   const key = process.env.PIXABAY_API_KEY;
-  if (!key) return [];
+  if (!key) return { candidates: [], failed: false };
 
   try {
     const url =
@@ -258,10 +284,10 @@ async function searchPixabayVideoCandidates(
       if (results.length >= limit) break;
     }
 
-    return results;
+    return { candidates: results, failed: false };
   } catch (e: any) {
     console.warn(`⚠️  [Pixabay Video] "${query}":`, e?.message || "request failed");
-    return [];
+    return { candidates: [], failed: true };
   }
 }
 
@@ -282,17 +308,26 @@ async function runAIVideoDirector(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
   usedUrls: Set<string>
 ): Promise<EditorialVideoResult> {
-  const empty = (reason: string, query: string | null = null): EditorialVideoResult => ({
+  const empty = (
+    reason: string,
+    query: string | null = null,
+    transientFailure = false
+  ): EditorialVideoResult => ({
     videoUrl: null,
     posterUrl: null,
     provider: null,
     query,
     description: null,
     matchReason: reason,
+    transientFailure,
   });
 
   if (!process.env.GROQ_API_KEY) {
-    return empty("GROQ_API_KEY ausente — vídeo desativado para evitar conteúdo fora de contexto.");
+    return empty("GROQ_API_KEY ausente — vídeo desativado temporariamente.", null, true);
+  }
+
+  if (!process.env.PEXELS_API_KEY && !process.env.PIXABAY_API_KEY) {
+    return empty("PEXELS_API_KEY e PIXABAY_API_KEY ausentes.", null, true);
   }
 
   // Step A: AI Visual Brief & Literal Search Queries
@@ -336,15 +371,15 @@ Tags: ${tagsList || "(nenhuma)"}
     );
     brief = parseJsonObject<AIBrief>(rawBrief);
   } catch (err: any) {
-    return empty(`Falha ao consultar diretor de vídeo IA: ${err?.message || "erro"}`);
+    return empty(`Falha ao consultar diretor de vídeo IA: ${err?.message || "erro"}`, null, true);
   }
 
   if (!brief) {
-    return empty("Resposta inválida do diretor de vídeo IA.");
+    return empty("Resposta inválida do diretor de vídeo IA.", null, true);
   }
 
   if (brief.canUseStockVideo === false) {
-    return empty(brief.rejectReason?.trim() || "Tema específico/ficcional — vídeo genérico evitado.");
+    return empty(brief.rejectReason?.trim() || "Tema específico/ficcional — vídeo genérico evitado.", null, false);
   }
 
   const queries = Array.isArray(brief.videoSearchQueries)
@@ -352,19 +387,23 @@ Tags: ${tagsList || "(nenhuma)"}
     : [];
 
   if (queries.length === 0) {
-    return empty("Sem consultas visuais específicas para esta reportagem.");
+    return empty("Sem consultas visuais específicas para esta reportagem.", null, false);
   }
 
   // Step B: Gather candidates from Pexels + Pixabay across AI queries
   const seen = new Set<string>();
   const candidates: VideoCandidate[] = [];
+  let anySearchFailed = false;
 
   for (const q of queries) {
-    const [pexelsList, pixabayList] = await Promise.all([
+    const [pexelsRes, pixabayRes] = await Promise.all([
       searchPexelsVideoCandidates(q, usedUrls, 6),
       searchPixabayVideoCandidates(q, usedUrls, 4),
     ]);
-    for (const c of [...pexelsList, ...pixabayList]) {
+    if (pexelsRes.failed || pixabayRes.failed) {
+      anySearchFailed = true;
+    }
+    for (const c of [...pexelsRes.candidates, ...pixabayRes.candidates]) {
       if (seen.has(c.videoUrl)) continue;
       if (c.description.trim().length < 4) continue;
       seen.add(c.videoUrl);
@@ -375,7 +414,10 @@ Tags: ${tagsList || "(nenhuma)"}
   }
 
   if (candidates.length === 0) {
-    return empty("Nenhum vídeo candidato encontrado com descrição válida.", queries[0]);
+    if (anySearchFailed) {
+      return empty("Falha temporária na busca de vídeos (Pexels/Pixabay indisponíveis).", queries[0], true);
+    }
+    return empty("Nenhum vídeo candidato encontrado com descrição válida.", queries[0], false);
   }
 
   // Step C: Strict AI Relevance Gate
@@ -421,7 +463,11 @@ ${listText}
     );
     pick = parseJsonObject<AIPick>(rawPick);
   } catch (err: any) {
-    return empty(`Falha na validação de relevância do vídeo: ${err?.message || "erro"}`, queries[0]);
+    return empty(`Falha na validação de relevância do vídeo: ${err?.message || "erro"}`, queries[0], true);
+  }
+
+  if (!pick) {
+    return empty("Resposta inválida na validação de relevância do vídeo.", queries[0], true);
   }
 
   const reason = (pick?.reason || "").trim() || "Nenhum vídeo fiel ao contexto da reportagem.";
@@ -441,7 +487,7 @@ ${listText}
   }
 
   if (indices.length === 0) {
-    return empty(reason, queries[0]);
+    return empty(reason, queries[0], false);
   }
 
   for (const idx of indices) {
@@ -456,11 +502,12 @@ ${listText}
         query: chosen.query,
         description: chosen.description,
         matchReason: reason,
+        transientFailure: false,
       };
     }
   }
 
-  return empty(`Vídeo selecionado indisponível: ${reason}`, queries[0]);
+  return empty(`Vídeo selecionado indisponível: ${reason}`, queries[0], true);
 }
 
 export async function getCachedEditorialVideo(articleId: string): Promise<EditorialVideoResult | undefined> {
@@ -472,6 +519,9 @@ export async function getCachedEditorialVideo(articleId: string): Promise<Editor
 
   if (rows.length === 0) return undefined;
   const row = rows[0];
+  if (!row.videoUrl && isTransientFailureReason(row.matchReason)) {
+    return undefined;
+  }
   return {
     videoUrl: row.videoUrl ?? null,
     posterUrl: row.posterUrl ?? null,
@@ -489,6 +539,19 @@ export async function resolveAndCacheEditorialVideo(
   if (!options?.forceRefresh) {
     const cached = await getCachedEditorialVideo(article.id);
     if (cached !== undefined) return cached;
+
+    const failedAt = transientCooldownMap.get(article.id);
+    if (failedAt && Date.now() - failedAt < TRANSIENT_RETRY_COOLDOWN_MS) {
+      return {
+        videoUrl: null,
+        posterUrl: null,
+        provider: null,
+        query: null,
+        description: null,
+        matchReason: "Falha temporária recente — nova tentativa automática em instantes.",
+        transientFailure: true,
+      };
+    }
   }
 
   // Collect all already-used video URLs (excluding this article) to avoid duplicate clips across articles
@@ -505,6 +568,16 @@ export async function resolveAndCacheEditorialVideo(
   }
 
   const result = await runAIVideoDirector(article, usedUrls);
+
+  if (result.transientFailure) {
+    transientCooldownMap.set(article.id, Date.now());
+    console.warn(
+      `⚠️  [VideoDirector] Falha transitória em "${article.title.slice(0, 45)}" — não salvo no cache (tentará novamente): ${result.matchReason}`
+    );
+    return result;
+  }
+
+  transientCooldownMap.delete(article.id);
 
   await db
     .insert(editorialVideos)
