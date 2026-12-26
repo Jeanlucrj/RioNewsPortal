@@ -1,6 +1,6 @@
 import axios from "axios";
 import Anthropic from "@anthropic-ai/sdk";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { geminiJson } from "./gemini.js";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { articleTranslations, type NewsArticle, type Event } from "../../shared/schema.js";
@@ -188,7 +188,7 @@ async function callTranslateLLM(
           "https://api.groq.com/openai/v1/chat/completions",
           body,
           {
-            timeout: 25000,
+            timeout: process.env.GEMINI_API_KEY ? 9000 : 25000,
             headers: {
               Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
               "Content-Type": "application/json",
@@ -196,24 +196,20 @@ async function callTranslateLLM(
           }
         );
         const content = resp.data?.choices?.[0]?.message?.content || "";
-        if (content.trim()) return content;
+        if (content.trim() && parseJsonObject(content)) return content;
         lastErr = new Error(`Empty response from ${model}`);
       } catch (err: any) {
         lastErr = err;
         const status = err?.response?.status;
+        if (process.env.GEMINI_API_KEY) break;
         console.warn(`[i18n] Groq model ${model} failed (${status || err?.message}), trying next...`);
       }
     }
-    throw lastErr || new Error("All Groq translation models failed");
+    if (!process.env.GEMINI_API_KEY) throw lastErr || new Error("All Groq translation models failed");
   }
 
   if (process.env.GEMINI_API_KEY) {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({
-      model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-    });
-    const res = await model.generateContent(prompt);
-    return res.response.text();
+    return geminiJson(prompt, "Translate faithfully. Preserve names, numbers and HTML tags. Return only the requested JSON.");
   }
 
   if (process.env.ANTHROPIC_API_KEY) {

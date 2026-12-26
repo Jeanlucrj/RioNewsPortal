@@ -37,3 +37,47 @@ export function mediaPlan(article: { title: string; description: string }, peopl
   }
   return { queries, names, rank };
 }
+
+// Conservative fallback when the external editor is unavailable. Never infer a
+// person's identity from a stock search result, clothing, role or appearance.
+const scenes: Array<[RegExp, string, RegExp]> = [
+  [/\b(futebol|chuteira|craque|artilheiro|bola de ouro|brasileirao|libertadores|champions league)\b/, "soccer ball grass", /\b(soccer|football)\b.*\b(ball|stadium|pitch|goalpost)\b/],
+  [/\b(praia de copacabana|orla de copacabana)\b/, "Copacabana beach", /\bcopacabana\b.*\b(beach|ocean|coast)\b/],
+  [/\b(praia de ipanema|orla de ipanema)\b/, "Ipanema beach", /\bipanema\b.*\b(beach|ocean|coast)\b/],
+  [/\b(cristo redentor|corcovado)\b/, "Christ the Redeemer Rio", /\bchrist (the )?redeemer\b/],
+  [/\bpao de acucar\b/, "Sugarloaf mountain Rio", /\bsugarloaf\b.*\b(mountain|rio)\b/],
+  [/\b(engarrafamento|congestionamento|transito lento)\b/, "traffic jam aerial", /\btraffic (jam|congestion)\b/],
+  [/\b(temporal|chuva forte|chuvas fortes|chuva intensa)\b/, "heavy rain street", /\b(heavy rain|torrential rain|rainstorm)\b/],
+  [/\b(raios e trovoes|tempestade eletrica)\b/, "lightning storm", /\blightning\b.*\b(storm|sky|clouds)\b/],
+  [/\b(ondas gigantes|ressaca do mar|ressaca no litoral)\b/, "storm ocean waves", /\b(rough sea|ocean waves|storm waves)\b/],
+  [/\b(fogos de artificio|queima de fogos)\b/, "fireworks night sky", /\bfireworks\b.*\b(sky|night|display)\b/],
+  [/\b(bolsa de valores|ibovespa|mercado de acoes)\b/, "stock market chart", /\b(stock market|stock exchange)\b.*\b(graph|chart|screen|ticker)\b/],
+  [/\b(petroleo|barril de brent)\b/, "oil drilling rig", /\boil (rig|drilling|pump|platform)\b/],
+  [/\b(energia solar|paineis solares)\b/, "solar panels", /\bsolar panels?\b/],
+  [/\b(energia eolica|parque eolico)\b/, "wind turbines", /\bwind turbines?\b/],
+  [/\b(eclipse solar|eclipse do sol)\b/, "solar eclipse", /\bsolar eclipse\b/],
+  [/\b(eclipse lunar|eclipse da lua)\b/, "lunar eclipse", /\blunar eclipse\b/],
+  [/\b(satelite artificial|satelites em orbita)\b/, "satellite orbit earth", /\bsatellite\b.*\b(earth|orbit)\b/],
+  [/\b(aeroporto|voos cancelados)\b/, "airplane airport runway", /\b(airplane|aircraft|plane)\b.*\b(runway|airport)\b/],
+  [/\b(quadra de tenis|torneio de tenis|tenista)\b/, "tennis ball court", /\btennis (ball|court|racket)\b/],
+  [/\b(basquete|nba)\b/, "basketball hoop", /\bbasketball (hoop|court|net)\b/],
+  [/\b(violao|guitarra)\b/, "acoustic guitar close up", /\b(acoustic guitar|guitar strings)\b/],
+];
+
+export function localVideoScene(article: { title: string; description: string }) {
+  const headline = words(article.title);
+  const text = headline + " " + words(article.description);
+  if (/\b(morte|morre|assassinato|crime|vitima|preso|prisao|acidente|guerra|ataque|denuncia|abuso|tragedia|futebol americano|super bowl)\b/.test(text)) return;
+  const rule = scenes.find(([pattern]) => pattern.test(headline))
+    ?? scenes.find(([pattern]) => pattern.test(text));
+  if (!rule) return;
+  const [, query, evidence] = rule;
+  return {
+    query,
+    accepts(description: string) {
+      const d = words(description);
+      if (human.test(d) || imitation.test(d) || /\b(playing|kicking|running|training|team|fans|match|hands|group|family|couple|american|rugby|cartoon|animation|animated|render|3d|ai|cgi|graphic|banner|title card|intro|outro)\b/.test(d)) return false;
+      return evidence.test(d);
+    },
+  };
+}

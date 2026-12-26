@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { geminiJson } from "./gemini.js";
 import axios from "axios";
 import type { NewsArticle } from "../../shared/schema.js";
 import { mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
@@ -53,7 +53,7 @@ export function getAvailableAIProviders() {
     anthropic,
     gemini,
     groq,
-    defaultProvider: (anthropic ? "anthropic" : gemini ? "gemini" : groq ? "groq" : null) as
+    defaultProvider: (groq ? "groq" : gemini ? "gemini" : anthropic ? "anthropic" : null) as
       | "anthropic"
       | "gemini"
       | "groq"
@@ -72,6 +72,7 @@ function resolveProvider(requested: AIProvider = "auto"): "anthropic" | "gemini"
     return "gemini";
   }
   if (requested === "groq") {
+    if (!avail.groq && avail.gemini) return "gemini";
     if (!avail.groq) throw new Error("GROQ_API_KEY não configurada no servidor.");
     return "groq";
   }
@@ -86,7 +87,8 @@ function resolveProvider(requested: AIProvider = "auto"): "anthropic" | "gemini"
 async function callLLM(
   prompt: string,
   provider: "anthropic" | "gemini" | "groq",
-  systemPrompt?: string
+  systemPrompt?: string,
+  onFallback?: () => void
 ): Promise<string> {
   if (provider === "anthropic") {
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
@@ -121,27 +123,23 @@ async function callLLM(
           max_tokens: 4096,
         },
         {
-          timeout: 45000,
+          timeout: process.env.GEMINI_API_KEY ? 18000 : 45000,
           headers: {
             Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
             "Content-Type": "application/json",
           },
         }
       );
-      return resp.data?.choices?.[0]?.message?.content || "";
+      const content = resp.data?.choices?.[0]?.message?.content?.trim();
+      if (!content) throw new Error("Groq sem resposta válida");
+      parseJsonFromLLM(content);
+      return content;
     } catch (err: any) {
-      const apiMsg = err?.response?.data?.error?.message;
-      throw new Error(apiMsg ? `Groq (${model}): ${apiMsg}` : err.message);
+      if (!process.env.GEMINI_API_KEY) throw new Error("Groq indisponível (" + (err?.response?.status || "sem resposta") + ")");
+      onFallback?.();
     }
   }
-
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-  const model = genAI.getGenerativeModel({
-    model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-    systemInstruction: systemPrompt,
-  });
-  const result = await model.generateContent(prompt);
-  return result.response.text();
+  return geminiJson(prompt, systemPrompt);
 }
 
 async function callFastLLM(
@@ -167,15 +165,19 @@ async function callFastLLM(
           response_format: { type: "json_object" },
         },
         {
-          timeout: 30000,
+          timeout: process.env.GEMINI_API_KEY ? 9000 : 30000,
           headers: {
             Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
             "Content-Type": "application/json",
           },
         }
       );
-      return resp.data?.choices?.[0]?.message?.content || "";
+      const content = resp.data?.choices?.[0]?.message?.content?.trim();
+      if (!content) throw new Error("Groq sem resposta válida");
+      parseJsonFromLLM(content);
+      return content;
     } catch (err: any) {
+      if (process.env.GEMINI_API_KEY) return geminiJson(prompt, systemPrompt);
       const apiMsg = err?.response?.data?.error?.message;
       if (err?.response?.status === 429 && model !== (process.env.GROQ_MODEL || "openai/gpt-oss-120b")) {
         return callLLM(prompt, provider, systemPrompt);
@@ -740,7 +742,7 @@ export async function generateArticle(options: GenerateOptions): Promise<Generat
     throw new Error("Nenhum artigo fonte fornecido para geração");
   }
 
-  const provider = resolveProvider(requestedProvider);
+  let provider = resolveProvider(requestedProvider);
   const focusedSources = selectFocusedSources(sourceArticles, primaryArticleId, focus);
 
   // Enrich sources with real article body text + original publication date + visual clues
@@ -853,7 +855,7 @@ ${sourceSummary}
   "sources": ["Nome da fonte 1"]
 }`;
 
-  const draftRaw = await callLLM(writerPrompt, provider, SYSTEM_JOURNALIST);
+  const draftRaw = await callLLM(writerPrompt, provider, SYSTEM_JOURNALIST, () => { provider = "gemini"; });
   const draft = parseJsonFromLLM<{
     isOutdatedOrExpired?: boolean;
     outdatedReason?: string;
@@ -932,7 +934,7 @@ ${mediaBrief}
   };
 
   try {
-    const editedRaw = await callLLM(editorPrompt, provider, SYSTEM_JOURNALIST);
+    const editedRaw = await callLLM(editorPrompt, provider, SYSTEM_JOURNALIST, () => { provider = "gemini"; });
     const edited = parseJsonFromLLM<typeof finalData>(editedRaw);
     if (edited.isOutdatedOrExpired === true) {
       throw new OutdatedSourceError(
@@ -1026,7 +1028,7 @@ export async function reviewArticleWithAI(input: {
   category: string;
   provider?: AIProvider;
 }): Promise<ReviewResult> {
-  const provider = resolveProvider(input.provider || "auto");
+  let provider = resolveProvider(input.provider || "auto");
   const today = getSaoPauloToday();
 
   const prompt = `Você é o **Editor Chefe** do Olá Carioca (${input.category.toUpperCase()}). Revise a matéria abaixo mantendo todos os fatos originais.
@@ -1057,7 +1059,7 @@ ${input.content}
   "reviewNotes": ["Nota 1", "Nota 2"]
 }`;
 
-  const raw = await callLLM(prompt, provider, SYSTEM_JOURNALIST);
+  const raw = await callLLM(prompt, provider, SYSTEM_JOURNALIST, () => { provider = "gemini"; });
   const parsed = parseJsonFromLLM<{
     title: string;
     titleOptions?: string[];

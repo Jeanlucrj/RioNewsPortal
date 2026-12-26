@@ -1383,12 +1383,8 @@ ${articles.map(article => `  <url>
     // Test Gemini
     try {
       if (process.env.GEMINI_API_KEY) {
-        const { GoogleGenerativeAI } = await import("@google/generative-ai");
-        const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
-        const result = await model.generateContent("ping");
-        const text = result.response.text();
-        
+        const { geminiJson } = await import("./services/gemini.js");
+        const text = await geminiJson('Retorne {"ok":true}');
         if (text) {
           diagnostics.apis.gemini.status = "active";
           diagnostics.apis.gemini.message = "API working correctly";

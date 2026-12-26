@@ -1,4 +1,5 @@
-import { mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { geminiJson } from "./gemini.js";
+import { localVideoScene, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
 import { createHash } from "node:crypto";
 import { eq, isNotNull } from "drizzle-orm";
 import { db } from "../../db/index.js";
@@ -90,7 +91,7 @@ function parseJsonObject<T>(raw: string): T | null {
 async function callVideoDirectorLLM(prompt: string, system: string): Promise<string> {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
-    throw new Error("GROQ_API_KEY not configured");
+    return geminiJson(prompt, system);
   }
 
   const models = Array.from(
@@ -125,7 +126,7 @@ async function callVideoDirectorLLM(prompt: string, system: string): Promise<str
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(process.env.GEMINI_API_KEY ? 9000 : 15000),
       });
 
       if (!resp.ok) {
@@ -136,14 +137,16 @@ async function callVideoDirectorLLM(prompt: string, system: string): Promise<str
         choices?: Array<{ message?: { content?: string } }>;
       };
       const content = data?.choices?.[0]?.message?.content || "";
-      if (content.trim()) return content;
+      if (content.trim() && parseJsonObject(content)) return content;
       lastErr = new Error(`Empty response from ${model}`);
     } catch (err: any) {
       lastErr = err;
+      if (process.env.GEMINI_API_KEY) break;
       console.warn(`[VideoDirector] Groq model ${model} failed (${err?.message || err}), trying next...`);
     }
   }
 
+  if (process.env.GEMINI_API_KEY) return geminiJson(prompt, system);
   throw lastErr || new Error("All Groq video director models failed");
 }
 
@@ -324,10 +327,6 @@ async function runAIVideoDirector(
     matchReason: reason,
     transientFailure,
   });
-
-  if (!process.env.GROQ_API_KEY) {
-    return empty("GROQ_API_KEY ausente — vídeo desativado temporariamente.", null, true);
-  }
 
   if (!process.env.PEXELS_API_KEY && !process.env.PIXABAY_API_KEY) {
     return empty("PEXELS_API_KEY e PIXABAY_API_KEY ausentes.", null, true);
@@ -525,6 +524,29 @@ ${mediaSelection}
   return empty(`Vídeo selecionado indisponível: ${reason}`, queries[0], true);
 }
 
+// Only replace temporary AI failures. A deliberate editorial rejection stands.
+export async function selectEditorialVideo(
+  article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
+  usedUrls: Set<string>
+): Promise<EditorialVideoResult> {
+  const decision = await runAIVideoDirector(article, usedUrls);
+  if (!decision.transientFailure || (!process.env.PEXELS_API_KEY && !process.env.PIXABAY_API_KEY)) return decision;
+  const scene = localVideoScene(article);
+  if (!scene) return decision;
+  const [pexels, pixabay] = await Promise.all([
+    searchPexelsVideoCandidates(scene.query, usedUrls),
+    searchPixabayVideoCandidates(scene.query, usedUrls),
+  ]);
+  const matches = [...pexels.candidates, ...pixabay.candidates].filter(c => scene.accepts(c.description));
+  for (const candidate of matches.slice(0, 2)) {
+    if (await verifyVideoPlayable(candidate.videoUrl)) {
+      const { videoUrl, posterUrl, provider, query, description } = candidate;
+      return { videoUrl, posterUrl, provider, query, description, matchReason: "Cena temática por descrição: " + description };
+    }
+  }
+  return decision;
+}
+
 async function getCachedEditorialVideo(articleId: string, version: string): Promise<EditorialVideoResult | undefined> {
   const rows = await db
     .select()
@@ -585,7 +607,7 @@ export async function resolveAndCacheEditorialVideo(
     }
   }
 
-  const result = await runAIVideoDirector(article, usedUrls);
+  const result = await selectEditorialVideo(article, usedUrls);
 
   if (result.transientFailure) {
     transientCooldownMap.set(article.id, Date.now());

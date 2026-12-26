@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mediaPlan } from "./editorial-media.js";
+import { localVideoScene, mediaPlan } from "./editorial-media.js";
 
 test("busca protagonistas antes do tema e rejeita sósias e retratos genéricos", () => {
   const plan = mediaPlan({ title: "Lula diz que Neymar foi o último craque brasileiro",
@@ -24,4 +24,13 @@ test("exige ligação com o assunto e preserva nomes completos", () => {
 test("mantém cenas coletivas quando não há protagonista específico", () => {
   const plan = mediaPlan({title: "Mutirão de doação", description: ""}, [], ["volunteers serving food"]);
   assert.equal(plan.rank("people serving food"), 1);
+});
+
+test("sem IA aceita apenas cenas do tema e preserva casos sensíveis", () => {
+  const scene = localVideoScene({title: "A formação de craques no futebol", description: ""});
+  assert.ok(scene?.accepts("soccer ball on grass"));
+  assert.equal(scene.accepts("man holding soccer ball"), false);
+  assert.equal(scene.accepts("soccer ball animated banner"), false);
+  assert.equal(scene.accepts("soccer player with microphone"), false);
+  assert.equal(localVideoScene({title: "Acidente em estádio de futebol", description: ""}), undefined);
 });
