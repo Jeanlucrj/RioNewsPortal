@@ -109,6 +109,9 @@ const MESSAGES: Record<SupportedLang, Record<string, string>> = {
     "footer.subError": "Erro",
     "footer.subErrorDesc": "Não foi possível realizar a inscrição. Tente novamente.",
     "ad.label": "Publicidade",
+    "video.badge": "Redação · Vídeo",
+    "event.at": "às",
+    "event.tickets": "Ingressos",
   },
   en: {
     "nav.home": "Home",
@@ -171,6 +174,9 @@ const MESSAGES: Record<SupportedLang, Record<string, string>> = {
     "footer.subError": "Error",
     "footer.subErrorDesc": "Could not subscribe right now. Please try again.",
     "ad.label": "Advertisement",
+    "video.badge": "Newsroom · Video",
+    "event.at": "at",
+    "event.tickets": "Tickets",
   },
   es: {
     "nav.home": "Inicio",
@@ -233,6 +239,9 @@ const MESSAGES: Record<SupportedLang, Record<string, string>> = {
     "footer.subError": "Error",
     "footer.subErrorDesc": "No se pudo completar la suscripción. Intenta nuevamente.",
     "ad.label": "Publicidad",
+    "video.badge": "Redacción · Video",
+    "event.at": "a las",
+    "event.tickets": "Entradas",
   },
 };
 

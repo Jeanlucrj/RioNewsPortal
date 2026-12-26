@@ -19,9 +19,9 @@ export const POST = handleSchedule(async (metadata) => {
   const deletedEvents = await storage.cleanupOldEvents(30);
   await storage.clearCache();
 
-  // Incrementally pre-warm ES & EN translations for the top 8 newest articles
+  // Incrementally pre-warm ES & EN translations for the top 16 newest articles
   try {
-    const latest = await storage.getNews(undefined, 8, 0);
+    const latest = await storage.getNews(undefined, 16, 0);
     await translateArticlesList(latest, "es");
     await translateArticlesList(latest, "en");
   } catch (err: any) {

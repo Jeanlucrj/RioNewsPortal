@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Cloud, CloudRain, Sun, CloudLightning, Snowflake, Wind } from "lucide-react";
+import { useLanguage, type SupportedLang } from "@/lib/i18n";
 
 interface WeatherData {
   current: {
@@ -9,7 +10,6 @@ interface WeatherData {
 }
 
 function getWeatherIcon(code: number) {
-  // WMO Weather interpretation codes
   if (code === 0) return <Sun className="h-4 w-4 text-yellow-400" />;
   if (code <= 3) return <Cloud className="h-4 w-4 text-gray-400" />;
   if (code <= 67) return <CloudRain className="h-4 w-4 text-blue-400" />;
@@ -19,26 +19,33 @@ function getWeatherIcon(code: number) {
   return <Wind className="h-4 w-4 text-gray-400" />;
 }
 
-function getWeatherLabel(code: number): string {
-  if (code === 0) return "Ensolarado";
-  if (code <= 2) return "Poucas nuvens";
-  if (code <= 3) return "Nublado";
-  if (code <= 49) return "Neblina";
-  if (code <= 67) return "Chuva";
-  if (code <= 77) return "Neve";
-  if (code <= 82) return "Pancadas";
-  if (code <= 99) return "Trovoada";
-  return "Variável";
+function getWeatherLabel(code: number, lang: SupportedLang): string {
+  const labels: Record<SupportedLang, string[]> = {
+    pt: ["Ensolarado", "Poucas nuvens", "Nublado", "Neblina", "Chuva", "Neve", "Pancadas", "Trovoada", "Variável"],
+    en: ["Sunny", "Partly cloudy", "Cloudy", "Fog", "Rain", "Snow", "Showers", "Thunderstorm", "Variable"],
+    es: ["Soleado", "Pocas nubes", "Nublado", "Niebla", "Lluvia", "Nieve", "Chubascos", "Tormenta", "Variable"],
+  };
+  const l = labels[lang];
+  if (code === 0) return l[0];
+  if (code <= 2) return l[1];
+  if (code <= 3) return l[2];
+  if (code <= 49) return l[3];
+  if (code <= 67) return l[4];
+  if (code <= 77) return l[5];
+  if (code <= 82) return l[6];
+  if (code <= 99) return l[7];
+  return l[8];
 }
 
 export function WeatherWidget() {
+  const { lang } = useLanguage();
   const { data } = useQuery<WeatherData>({
     queryKey: ["weather-rio"],
     queryFn: () =>
       fetch(
         "https://api.open-meteo.com/v1/forecast?latitude=-22.9068&longitude=-43.1729&current=temperature_2m,weathercode&timezone=America%2FSao_Paulo"
       ).then((r) => r.json()),
-    staleTime: 10 * 60 * 1000, // 10 min
+    staleTime: 10 * 60 * 1000,
     refetchInterval: 10 * 60 * 1000,
   });
 
@@ -50,11 +57,11 @@ export function WeatherWidget() {
   return (
     <div
       className="hidden sm:flex items-center gap-1.5 text-sm text-muted-foreground px-2"
-      title={`Rio de Janeiro — ${getWeatherLabel(weathercode)}`}
+      title={`Rio de Janeiro — ${getWeatherLabel(weathercode, lang)}`}
     >
       {getWeatherIcon(weathercode)}
       <span className="font-medium tabular-nums">{temp}°C</span>
-      <span className="hidden lg:inline text-xs">Rio</span>
+      <span className="hidden lg:inline text-xs">{lang === "es" ? "Río" : "Rio"}</span>
     </div>
   );
 }

@@ -19,6 +19,116 @@ const LANG_NAMES: Record<"en" | "es", string> = {
   es: "Spanish (neutral Latin American journalistic style)",
 };
 
+const SPANISH_STRICT_RULES = `
+IMPORTANT FOR SPANISH: Translate 100% into natural Spanish. NEVER leave Portuguese words or Portuñol (e.g., Prefeitura->Alcaldía, Prefeito->Alcalde, quarta-feira->miércoles, terça-feira->martes, quinta-feira->jueves, sexta-feira->viernes, trânsito->tránsito, operação->operativo, ceias->cenas, às->a las, entrou em->entró en, terá->tendrá, acompanhar->seguir, do/da/no/na->del/de la/en el/en la, município->municipio, hemodiálise->hemodiálisis, saúde->salud, notícias->noticias, ônibus->autobuses, cobradores->cobradores, ingressos->entradas, próximo->próximo, amanhã->mañana, ontem->ayer, hoje->hoy). Keep ONLY official proper names unchanged (Rio de Janeiro / Río de Janeiro, Copacabana, Largo da Carioca, Maracanã, Sopão do Bem, MetrôRio, CET-Rio, Flamengo, Fluminense, Vasco, Botafogo, São Paulo, Campo Grande).`;
+
+const WHITELIST_PROPER_NOUNS = [
+  "São Paulo",
+  "Maracanã",
+  "Pão de Açúcar",
+  "Réveillon",
+  "Sopão do Bem",
+  "Largo da Carioca",
+  "Rio de Janeiro",
+  "Río de Janeiro",
+  "Diário do Carioca",
+  "Flamengo",
+  "Fluminense",
+  "Vasco",
+  "Botafogo",
+  "Copacabana",
+  "Ipanema",
+  "Leblon",
+  "Tijuca",
+  "Campo Grande",
+  "Cariocão",
+  "MetrôRio",
+  "Pandeirodê",
+  "Mangueirão",
+  "Veja Rio",
+  "Lapa",
+  "Barra da Tijuca",
+  "Gávea",
+  "São Cristóvão",
+  "Baixada Fluminense",
+  "CET-Rio",
+  "Riotur",
+  "Liesa",
+  "Praça Onze",
+  "Praça Mauá",
+  "Fundição Progresso",
+  "João Nogueira",
+  "Estação",
+];
+
+function stripWhitelisted(text: string): string {
+  let cleaned = (text || "").replace(/<[^>]*>/g, " ");
+  for (const name of WHITELIST_PROPER_NOUNS) {
+    cleaned = cleaned.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ");
+  }
+  return cleaned.replace(/\s+/g, " ").trim();
+}
+
+function normalizeComparable(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9áéíóúâêôãõçñü]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const ES_LEAK_WORDS_RE =
+  /\b(prefeito|prefeitura|quarta-feira|segunda-feira|terça-feira|quinta-feira|sexta-feira|entrou\s+em|às\s+\d|desta|nesta|neste|deste|terá|será\s+montada|estão|foram|não|também|após|através|acompanhar|ceias|município|trânsito|operação|hemodiálise|notícias|saúde|ônibus|metrô|amanhã|ontem|hoje|você|pelo|pela|pelos|pelas|no\s+largo|do\s+encontro|no\s+rio|do\s+rio|da\s+cidade)\b/i;
+
+const EN_LEAK_WORDS_RE =
+  /\b(prefeito|prefeitura|quarta-feira|não|também|após|através|acompanhar|notícias|saúde|trânsito|operação|município|amanhã|ontem|hoje|você|para\s+o|para\s+a|com\s+o|com\s+a)\b/i;
+
+// Check Portuguese-only orthography on lowercase/common words (skip capitalized Brazilian proper nouns like Mendonça, Galeão, Maranhão, São)
+const PT_LOWER_ORTHOGRAPHY_RE = /[A-Za-zÀ-ÿ]*[ãõç][A-Za-zÀ-ÿ]*/g;
+
+function hasPortugueseOrthographyLeak(text: string): boolean {
+  const matches = text.match(PT_LOWER_ORTHOGRAPHY_RE);
+  if (!matches) return false;
+  for (const word of matches) {
+    // Allow capitalized proper nouns (e.g. Mendonça, Galeão, Maranhão, São, Conceição)
+    if (word[0] && word[0] === word[0].toUpperCase() && word[0] !== word[0].toLowerCase()) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function isPortugueseLeak(translated: string, original: string, lang: SupportedLang): boolean {
+  if (lang === "pt") return false;
+  if (!translated || !translated.trim()) return true;
+
+  const cleanTr = stripWhitelisted(translated);
+  const cleanOrig = stripWhitelisted(original || "");
+
+  // Exact/near-exact echo of original Portuguese
+  const normTr = normalizeComparable(cleanTr);
+  const normOrig = normalizeComparable(cleanOrig);
+  if (normOrig.length >= 16 && normTr === normOrig) {
+    return true;
+  }
+
+  // Portuguese-only characters (ã, õ, ç) on non-proper-noun words
+  if (hasPortugueseOrthographyLeak(cleanTr)) {
+    return true;
+  }
+
+  if (lang === "es" && ES_LEAK_WORDS_RE.test(cleanTr)) {
+    return true;
+  }
+
+  if (lang === "en" && EN_LEAK_WORDS_RE.test(cleanTr)) {
+    return true;
+  }
+
+  return false;
+}
+
 function parseJsonObject<T>(raw: string): T | null {
   try {
     return JSON.parse(raw) as T;
@@ -33,15 +143,17 @@ function parseJsonObject<T>(raw: string): T | null {
   }
 }
 
-async function callTranslateLLM(prompt: string, maxTokens = 2400): Promise<string> {
+async function callTranslateLLM(
+  prompt: string,
+  maxTokens = 2400,
+  preferStrongerModel = false
+): Promise<string> {
   if (process.env.GROQ_API_KEY) {
-    const models = Array.from(
-      new Set([
-        process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b",
-        "qwen/qwen3.8-27b",
-        "openai/gpt-oss-120b",
-      ])
-    );
+    const fast = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
+    const ordered = preferStrongerModel
+      ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", fast]
+      : [fast, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"];
+    const models = Array.from(new Set(ordered));
 
     let lastErr: any;
     for (const model of models) {
@@ -52,11 +164,11 @@ async function callTranslateLLM(prompt: string, maxTokens = 2400): Promise<strin
             {
               role: "system",
               content:
-                "You are a precise Brazilian news translator. Preserve facts, names, places, numbers, and HTML tags exactly. Always reply with valid JSON only.",
+                "You are a precise Brazilian news translator. Never leave Portuguese words untranslated or mix languages (no Portuñol). Preserve official proper nouns, numbers, and HTML tags exactly. Always reply with valid JSON only.",
             },
             { role: "user", content: prompt },
           ],
-          temperature: 0.2,
+          temperature: 0.15,
           max_tokens: maxTokens,
           response_format: { type: "json_object" },
         };
@@ -111,6 +223,62 @@ async function callTranslateLLM(prompt: string, maxTokens = 2400): Promise<strin
   throw new Error("No AI provider configured for translation");
 }
 
+async function runBatchChunk(
+  chunk: NewsArticle[],
+  lang: "en" | "es",
+  preferStrongerModel: boolean
+): Promise<{
+  good: Array<{ id: string; title: string; description: string }>;
+  failed: NewsArticle[];
+}> {
+  const payload = chunk.map((a, idx) => ({
+    i: idx,
+    t: a.title,
+    d: (a.description || "").slice(0, 200),
+  }));
+
+  const prompt = `Translate each news headline ("t") and short summary ("d") from Portuguese to ${LANG_NAMES[lang]}.
+Keep proper nouns (Rio de Janeiro, Copacabana, Flamengo, Fluminense, Vasco, Botafogo, Maracanã, Brazil, etc.) accurate.${lang === "es" ? SPANISH_STRICT_RULES : ""}
+Return ONLY valid JSON: {"items":[{"i":0,"t":"...","d":"..."}]}
+
+Input:
+${JSON.stringify(payload)}`;
+
+  const raw = await callTranslateLLM(prompt, 2400, preferStrongerModel);
+  const parsed = parseJsonObject<{ items?: Array<{ i: number; t: string; d: string }> }>(raw);
+  const items = Array.isArray(parsed?.items) ? parsed!.items : [];
+
+  const byIdx = new Map<number, { t: string; d: string }>();
+  for (const item of items) {
+    if (typeof item?.i === "number" && item?.t) {
+      byIdx.set(item.i, { t: String(item.t).trim(), d: String(item.d ?? "").trim() });
+    }
+  }
+
+  const good: Array<{ id: string; title: string; description: string }> = [];
+  const failed: NewsArticle[] = [];
+
+  for (let idx = 0; idx < chunk.length; idx++) {
+    const src = chunk[idx];
+    const got = byIdx.get(idx);
+    if (!got || !got.t) {
+      failed.push(src);
+      continue;
+    }
+    const desc = got.d || src.description || "";
+    const titleLeaks = isPortugueseLeak(got.t, src.title, lang);
+    const descLeaks = desc.length > 0 && isPortugueseLeak(desc, src.description || "", lang);
+    if (titleLeaks || descLeaks) {
+      console.warn(`[i18n] Rejected leaking ${lang} batch row for "${src.title.slice(0, 40)}"`);
+      failed.push(src);
+      continue;
+    }
+    good.push({ id: src.id, title: got.t, description: desc });
+  }
+
+  return { good, failed };
+}
+
 export async function translateArticlesList(
   articles: NewsArticle[],
   lang: SupportedLang
@@ -124,6 +292,9 @@ export async function translateArticlesList(
     return { articles, complete: true };
   }
 
+  const byId = new Map<string, NewsArticle>();
+  for (const a of articles) byId.set(a.id, a);
+
   const cacheMap = new Map<string, { title: string; description: string }>();
   try {
     const cachedRows = await db
@@ -136,6 +307,15 @@ export async function translateArticlesList(
       .where(and(eq(articleTranslations.lang, lang), inArray(articleTranslations.articleId, ids)));
 
     for (const row of cachedRows) {
+      const src = byId.get(row.articleId);
+      if (!src) continue;
+      if (
+        isPortugueseLeak(row.title, src.title, lang) ||
+        (row.description && isPortugueseLeak(row.description, src.description || "", lang))
+      ) {
+        // Treat leaking cached row as cache miss so it gets repaired and overwritten
+        continue;
+      }
       cacheMap.set(row.articleId, { title: row.title, description: row.description });
     }
   } catch (err: any) {
@@ -143,56 +323,39 @@ export async function translateArticlesList(
   }
 
   const missingAll = articles.filter((a) => !cacheMap.has(a.id)).slice(0, 16);
-  // Process in compact chunks of 8 to stay safely inside Groq's per-minute token window
   for (let i = 0; i < missingAll.length; i += 8) {
     const chunk = missingAll.slice(i, i + 8);
     try {
-      const payload = chunk.map((a, idx) => ({
-        i: idx,
-        t: a.title,
-        d: (a.description || "").slice(0, 200),
-      }));
+      const firstPass = await runBatchChunk(chunk, lang, false);
+      const allGood = [...firstPass.good];
 
-      const prompt = `Translate each news headline ("t") and short summary ("d") from Portuguese to ${LANG_NAMES[lang]}.
-Keep proper nouns (Rio de Janeiro, Copacabana, Flamengo, Fluminense, Vasco, Botafogo, Maracanã, Brazil, etc.) accurate.
-Return ONLY valid JSON: {"items":[{"i":0,"t":"...","d":"..."}]}
-
-Input:
-${JSON.stringify(payload)}`;
-
-      const raw = await callTranslateLLM(prompt, 2200);
-      const parsed = parseJsonObject<{ items?: Array<{ i: number; t: string; d: string }> }>(raw);
-      const items = Array.isArray(parsed?.items) ? parsed!.items : [];
-
-      const rowsToInsert: Array<{
-        articleId: string;
-        lang: string;
-        title: string;
-        description: string;
-        content: null;
-      }> = [];
-
-      for (const item of items) {
-        const src = chunk[item?.i];
-        if (!src || !item?.t) continue;
-        const title = String(item.t).trim();
-        const description = String(item.d ?? src.description).trim();
-        cacheMap.set(src.id, { title, description });
-        rowsToInsert.push({
-          articleId: src.id,
-          lang,
-          title,
-          description,
-          content: null,
-        });
+      if (firstPass.failed.length > 0) {
+        try {
+          const retryPass = await runBatchChunk(firstPass.failed, lang, true);
+          allGood.push(...retryPass.good);
+        } catch (retryErr: any) {
+          console.warn(`[i18n] Retry batch (${lang}) failed:`, retryErr?.message || retryErr);
+        }
       }
 
-      if (rowsToInsert.length > 0) {
+      for (const row of allGood) {
+        cacheMap.set(row.id, { title: row.title, description: row.description });
         await db
           .insert(articleTranslations)
-          .values(rowsToInsert)
-          .onConflictDoNothing({
+          .values({
+            articleId: row.id,
+            lang,
+            title: row.title,
+            description: row.description,
+            content: null,
+          })
+          .onConflictDoUpdate({
             target: [articleTranslations.articleId, articleTranslations.lang],
+            set: {
+              title: row.title,
+              description: row.description,
+              content: sql`${articleTranslations.content}`,
+            },
           });
       }
     } catch (err: any) {
@@ -231,25 +394,38 @@ export async function translateSingleArticle(
       .limit(1);
 
     if (cached && (!needsContent || (cached.content && cached.content.trim().length > 0))) {
-      return {
-        article: {
-          ...article,
-          title: cached.title,
-          description: cached.description,
-          content: cached.content ?? article.content,
-        },
-        complete: true,
-      };
+      const titleBad = isPortugueseLeak(cached.title, article.title, lang);
+      const descBad = Boolean(cached.description && isPortugueseLeak(cached.description, article.description || "", lang));
+      const contentBad =
+        needsContent &&
+        Boolean(cached.content) &&
+        isPortugueseLeak(
+          (cached.content || "").replace(/<[^>]*>/g, " ").slice(0, 800),
+          (article.content || "").replace(/<[^>]*>/g, " ").slice(0, 800),
+          lang
+        );
+
+      if (!titleBad && !descBad && !contentBad) {
+        return {
+          article: {
+            ...article,
+            title: cached.title,
+            description: cached.description,
+            content: cached.content ?? article.content,
+          },
+          complete: true,
+        };
+      }
+      console.warn(`[i18n] Cached ${lang} single article leaks PT, re-translating: "${article.title.slice(0, 45)}"`);
     }
   } catch (err: any) {
     console.warn("[i18n] Single cache lookup failed:", err?.message || err);
   }
 
-  try {
-    const prompt = `Translate this Brazilian news article from Portuguese to ${LANG_NAMES[lang]}.
+  const prompt = `Translate this Brazilian news article from Portuguese to ${LANG_NAMES[lang]}.
 Rules:
 1. Keep all proper nouns, numbers, dates, and URLs accurate.
-2. Preserve all HTML tags (<p>, <h2>, <h3>, <strong>, <ul>, <li>, <a>) inside "content" verbatim (translate only the readable text inside them).
+2. Preserve all HTML tags (<p>, <h2>, <h3>, <strong>, <ul>, <li>, <a>) inside "content" verbatim (translate only the readable text inside them).${lang === "es" ? SPANISH_STRICT_RULES : ""}
 3. Reply ONLY with valid JSON: {"title":"...","description":"...","content":"..."}
 
 Input:
@@ -259,45 +435,70 @@ ${JSON.stringify({
   content: article.content || "",
 })}`;
 
-    const raw = await callTranslateLLM(prompt, needsContent ? 4096 : 1200);
-    const parsed = parseJsonObject<{ title?: string; description?: string; content?: string }>(raw);
-    if (!parsed?.title) return { article, complete: false };
+  for (const preferStronger of [false, true]) {
+    try {
+      const raw = await callTranslateLLM(prompt, needsContent ? 4096 : 1200, preferStronger);
+      const parsed = parseJsonObject<{ title?: string; description?: string; content?: string }>(raw);
+      if (!parsed?.title) continue;
 
-    const translatedTitle = String(parsed.title).trim();
-    const translatedDesc = String(parsed.description ?? article.description).trim();
-    const translatedContent = needsContent
-      ? String(parsed.content ?? article.content).trim()
-      : null;
+      const translatedTitle = String(parsed.title).trim();
+      const translatedDesc = String(parsed.description ?? article.description).trim();
+      const translatedContent = needsContent
+        ? String(parsed.content ?? article.content).trim()
+        : null;
 
-    await db
-      .insert(articleTranslations)
-      .values({
-        articleId: article.id,
-        lang,
-        title: translatedTitle,
-        description: translatedDesc,
-        content: translatedContent,
-      })
-      .onConflictDoUpdate({
-        target: [articleTranslations.articleId, articleTranslations.lang],
-        set: {
+      const leaks =
+        isPortugueseLeak(translatedTitle, article.title, lang) ||
+        isPortugueseLeak(translatedDesc, article.description || "", lang) ||
+        (needsContent &&
+          Boolean(translatedContent) &&
+          isPortugueseLeak(
+            (translatedContent || "").replace(/<[^>]*>/g, " ").slice(0, 800),
+            (article.content || "").replace(/<[^>]*>/g, " ").slice(0, 800),
+            lang
+          ));
+
+      if (leaks) {
+        console.warn(
+          `[i18n] Rejected leaking ${lang} single output (stronger=${preferStronger}) for "${article.title.slice(0, 45)}"`
+        );
+        continue;
+      }
+
+      await db
+        .insert(articleTranslations)
+        .values({
+          articleId: article.id,
+          lang,
           title: translatedTitle,
           description: translatedDesc,
-          content: sql`coalesce(excluded.content, ${articleTranslations.content})`,
-        },
-      });
+          content: translatedContent,
+        })
+        .onConflictDoUpdate({
+          target: [articleTranslations.articleId, articleTranslations.lang],
+          set: {
+            title: translatedTitle,
+            description: translatedDesc,
+            content: sql`coalesce(excluded.content, ${articleTranslations.content})`,
+          },
+        });
 
-    return {
-      article: {
-        ...article,
-        title: translatedTitle,
-        description: translatedDesc,
-        content: translatedContent ?? article.content,
-      },
-      complete: true,
-    };
-  } catch (err: any) {
-    console.warn(`[i18n] Single translation (${lang}) failed:`, err?.message || err);
-    return { article, complete: false };
+      return {
+        article: {
+          ...article,
+          title: translatedTitle,
+          description: translatedDesc,
+          content: translatedContent ?? article.content,
+        },
+        complete: true,
+      };
+    } catch (err: any) {
+      console.warn(
+        `[i18n] Single translation (${lang}, stronger=${preferStronger}) failed:`,
+        err?.message || err
+      );
+    }
   }
+
+  return { article, complete: false };
 }

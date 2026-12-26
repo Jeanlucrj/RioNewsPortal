@@ -4,19 +4,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Event } from "@shared/schema";
 import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { useLanguage } from "@/lib/i18n";
 
 interface EventCardProps {
   event: Event;
 }
-
-const categoryLabels: Record<string, string> = {
-  cultura: "Cultura",
-  esportes: "Esportes",
-  shows: "Shows",
-  "vida-noturna": "Vida Noturna",
-  geral: "Geral",
-};
 
 const categoryColors: Record<string, string> = {
   cultura: "bg-cultura",
@@ -27,11 +19,16 @@ const categoryColors: Record<string, string> = {
 };
 
 export function EventCard({ event }: EventCardProps) {
+  const { lang, t, categoryLabel, dateLocale } = useLanguage();
   const eventDate = new Date(event.date);
-  const day = format(eventDate, "dd", { locale: ptBR });
-  const month = format(eventDate, "MMM", { locale: ptBR }).toUpperCase();
-  const year = format(eventDate, "yyyy", { locale: ptBR });
-  const fullDate = format(eventDate, "dd 'de' MMMM 'de' yyyy", { locale: ptBR });
+  const day = format(eventDate, "dd", { locale: dateLocale });
+  const month = format(eventDate, "MMM", { locale: dateLocale }).toUpperCase();
+  const year = format(eventDate, "yyyy", { locale: dateLocale });
+  const fullDate = format(
+    eventDate,
+    lang === "en" ? "MMMM dd, yyyy" : "dd 'de' MMMM 'de' yyyy",
+    { locale: dateLocale }
+  );
 
   return (
     <Card
@@ -61,7 +58,7 @@ export function EventCard({ event }: EventCardProps) {
               className="w-full h-full object-cover"
               data-testid={`img-event-${event.id}`}
               onError={(e) => {
-                e.currentTarget.style.display = 'none';
+                e.currentTarget.style.display = "none";
               }}
             />
           </div>
@@ -69,10 +66,10 @@ export function EventCard({ event }: EventCardProps) {
 
         <div className="flex-1 min-w-0">
           <Badge
-            className={`mb-2 uppercase text-xs font-bold tracking-wide ${categoryColors[event.category]} text-white`}
+            className={`mb-2 uppercase text-xs font-bold tracking-wide ${categoryColors[event.category] || "bg-primary"} text-white`}
             data-testid={`badge-event-category-${event.id}`}
           >
-            {categoryLabels[event.category]}
+            {categoryLabel(event.category)}
           </Badge>
           <h3
             className="text-lg font-semibold mb-2 line-clamp-1"
@@ -90,7 +87,10 @@ export function EventCard({ event }: EventCardProps) {
           <div className="space-y-1 text-sm text-muted-foreground">
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4" />
-              <span data-testid={`text-event-fulldate-${event.id}`}>{fullDate}{event.time && ` às ${event.time}`}</span>
+              <span data-testid={`text-event-fulldate-${event.id}`}>
+                {fullDate}
+                {event.time && ` ${t("event.at")} ${event.time}`}
+              </span>
             </div>
             {event.venue && (
               <div className="flex items-center gap-2">
@@ -110,7 +110,7 @@ export function EventCard({ event }: EventCardProps) {
             >
               <a href={event.ticketUrl} target="_blank" rel="noopener noreferrer">
                 <Ticket className="h-4 w-4 mr-2" />
-                Ingressos
+                {t("event.tickets")}
               </a>
             </Button>
           )}

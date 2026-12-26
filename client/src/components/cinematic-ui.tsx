@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, typ
 import { useQuery } from "@tanstack/react-query";
 import type { NewsArticle } from "@shared/schema";
 import { FALLBACK_RIO_IMAGE, getDefaultImage } from "@/lib/image-service";
+import { useLanguage } from "@/lib/i18n";
 
 export function isNewsroomArticle(article: Pick<NewsArticle, "isManual" | "source">): boolean {
   return Boolean(article.isManual || article.source === "Diário do Carioca");
@@ -59,6 +60,7 @@ export function EditorialVideoLayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [inView, setInView] = useState(eager);
   const [videoReady, setVideoReady] = useState(false);
+  const { t } = useLanguage();
 
   useEffect(() => {
     if (eager) {
@@ -170,7 +172,7 @@ export function EditorialVideoLayer({
       {showBadge && videoReady && (
         <span className="absolute top-3 right-3 z-10 backdrop-blur-md bg-black/50 border border-white/20 text-white/95 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5 pointer-events-none shadow-md">
           <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-          Redação · Vídeo
+          {t("video.badge")}
         </span>
       )}
     </div>

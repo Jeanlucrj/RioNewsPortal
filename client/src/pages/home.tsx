@@ -101,6 +101,7 @@ export default function Home() {
   const shownIds = new Set([
     ...(featuredNews ? [featuredNews.id] : []),
     ...newsroomStrip.map(a => a.id),
+    ...guides.map(g => g.id),
   ]);
   const gridNews = page === 1 ? news.filter(a => !shownIds.has(a.id)) : news;
 
