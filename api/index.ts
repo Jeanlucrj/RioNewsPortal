@@ -32,6 +32,14 @@ function isPublicReadRequest(req: Request): boolean {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
   const p = req.path || "";
   return (
+    p === "/" ||
+    p === "/llms.txt" ||
+    p === "/sobre" ||
+    p === "/contato" ||
+    p === "/privacidade" ||
+    p === "/termos" ||
+    p.startsWith("/categoria/") ||
+    p.startsWith("/tag/") ||
     p.startsWith("/api/news") ||
     p.startsWith("/api/media") ||
     p.startsWith("/api/events") ||

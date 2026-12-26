@@ -4,7 +4,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 60,
-      "includeFiles": "dist/index.html"
+      "includeFiles": "dist/*.html"
     },
     "api/schedules/rss-sync.ts": {
       "maxDuration": 60,
@@ -41,12 +41,24 @@
       "destination": "/api/index.ts"
     },
     {
+      "source": "/llms.txt",
+      "destination": "/api/index.ts"
+    },
+    {
       "source": "/noticia/:path*",
       "destination": "/api/index.ts"
     },
     {
+      "source": "/categoria/:path*",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/",
+      "destination": "/api/index.ts"
+    },
+    {
       "source": "/:path*",
-      "destination": "/index.html"
+      "destination": "/api/index.ts"
     }
   ]
 }

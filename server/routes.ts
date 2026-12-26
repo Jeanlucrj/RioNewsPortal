@@ -15,7 +15,7 @@ import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle } from "./services/translation-service.js";
 import { getCachedEditorialVideo, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
-import { injectArticleOG } from "./og-ssr.js";
+import { injectArticleOG, injectHomeSSR, injectCategorySSR, buildLlmsTxt } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
@@ -1522,28 +1522,94 @@ ${urlEntries}
     }
   });
 
-  // Serve article pages with injected canonical + OG tags + NewsArticle JSON-LD (Vercel / production)
+  // ========== LLMS.TXT (AI Search / GEO discovery) ==========
+  app.get("/llms.txt", async (req, res) => {
+    try {
+      const baseUrl = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+      const body = await buildLlmsTxt(baseUrl);
+      res.set("Content-Type", "text/plain; charset=utf-8");
+      setPublicCache(res, 900, 3600);
+      return res.send(body);
+    } catch (error) {
+      console.error("Erro ao gerar llms.txt:", error);
+      return res.status(500).send("# Diário do Carioca\n");
+    }
+  });
+
+  // Helper to read built SPA HTML template once and cache in memory
+  let cachedSpaTemplate = "";
+  async function readSpaTemplate(req: Request): Promise<string> {
+    if (cachedSpaTemplate) return cachedSpaTemplate;
+    const candidates = [
+      path.resolve(process.cwd(), "dist", "app.html"),
+      path.resolve(process.cwd(), "dist", "index.html"),
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "app.html"),
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.html"),
+    ];
+    for (const p of candidates) {
+      if (fs.existsSync(p)) {
+        cachedSpaTemplate = await fs.promises.readFile(p, "utf-8");
+        return cachedSpaTemplate;
+      }
+    }
+    const axios = (await import("axios")).default;
+    const baseUrl = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+    for (const file of ["/app.html", "/index.html"]) {
+      try {
+        const r = await axios.get(`${baseUrl}${file}`, { timeout: 5000, responseType: "text" });
+        if (typeof r.data === "string" && r.data.includes("id=\"root\"")) {
+          cachedSpaTemplate = r.data;
+          return cachedSpaTemplate;
+        }
+      } catch {
+        // try next
+      }
+    }
+    return "";
+  }
+
+  // Serve SSR HTML for Home, Categories, Articles + SPA fallback (Vercel / production)
   if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    app.get("/", async (req: Request, res: Response) => {
+      let baseHtml = "";
+      try {
+        baseHtml = await readSpaTemplate(req);
+        if (!baseHtml) return res.status(404).send("Not found");
+        const html = await injectHomeSSR(baseHtml, req);
+        setPublicCache(res, 300, 3600);
+        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
+      } catch (err) {
+        console.error("[SSR /] error:", err);
+        if (baseHtml) {
+          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
+        }
+        res.status(500).send("Error");
+      }
+    });
+
+    app.get("/categoria/:category", async (req: Request, res: Response) => {
+      let baseHtml = "";
+      try {
+        baseHtml = await readSpaTemplate(req);
+        if (!baseHtml) return res.status(404).send("Not found");
+        const category = decodeURIComponent(req.params.category);
+        const html = await injectCategorySSR(baseHtml, category, req);
+        setPublicCache(res, 300, 3600);
+        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
+      } catch (err) {
+        console.error("[SSR /categoria] error:", err);
+        if (baseHtml) {
+          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
+        }
+        res.status(500).send("Error");
+      }
+    });
+
     app.get("/noticia/:slug(*)", async (req: Request, res: Response) => {
       let baseHtml = "";
       try {
         const articleId = decodeURIComponent(req.params.slug);
-        const candidates = [
-          path.resolve(process.cwd(), "dist", "index.html"),
-          path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.html"),
-        ];
-        for (const p of candidates) {
-          if (fs.existsSync(p)) {
-            baseHtml = await fs.promises.readFile(p, "utf-8");
-            break;
-          }
-        }
-        if (!baseHtml) {
-          const axios = (await import("axios")).default;
-          const baseUrl = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
-          const r = await axios.get(`${baseUrl}/index.html`, { timeout: 5000, responseType: "text" });
-          baseHtml = typeof r.data === "string" ? r.data : "";
-        }
+        baseHtml = await readSpaTemplate(req);
         if (!baseHtml) return res.status(404).send("Not found");
         const html = await injectArticleOG(baseHtml, articleId, req);
         setPublicCache(res, 300, 3600);
@@ -1553,6 +1619,24 @@ ${urlEntries}
         if (baseHtml) {
           return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
         }
+        res.status(500).send("Error");
+      }
+    });
+
+    // SPA fallback for /sobre, /contato, /privacidade, /termos, /tag/*, /admin, /login, etc.
+    app.get(/^\/(?!api\/|assets\/).*/, async (req: Request, res: Response) => {
+      try {
+        const baseHtml = await readSpaTemplate(req);
+        if (!baseHtml) return res.status(404).send("Not found");
+        const p = req.path || "";
+        if (p.startsWith("/admin") || p.startsWith("/login") || p.startsWith("/register")) {
+          setNoStoreCache(res);
+        } else {
+          setPublicCache(res, 60, 300);
+        }
+        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
+      } catch (err) {
+        console.error("[SSR fallback] error:", err);
         res.status(500).send("Error");
       }
     });

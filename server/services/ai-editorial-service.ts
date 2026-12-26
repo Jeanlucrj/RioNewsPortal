@@ -653,7 +653,7 @@ ${sourceSummary}
 2. ZERO invenção: não crie datas, horários, ruas, números ou declarações ausentes nas fontes.
 3. Escreva 100% com suas palavras, sem copiar frases das fontes.
 4. Tamanho proporcional aos fatos: entre 380 e 680 palavras densas (nunca encha linguiça).
-5. Estrutura mobile: parágrafos curtos (2 a 3 linhas cada), 3 subtítulos <h2> escaneáveis e fechamento prático <h2>O que muda para o carioca</h2> (ou <h2>Serviço</h2>) se houver dados práticos.
+5. Estrutura mobile: parágrafos curtos (2 a 3 linhas cada), 3 subtítulos <h2> escaneáveis e fechamento prático <h2>O que muda para o carioca</h2> (ou <h2>Serviço</h2>) se houver dados práticos. Quando fizer sentido e for 100% sustentado pelas fontes, inclua ao final <h2>Perguntas frequentes</h2> com 2 pares curtos de <h3>Pergunta direta?</h3><p>Resposta objetiva em 1 a 2 frases.</p> (sem inventar fatos).
 6. Cite naturalmente o veículo ou órgão oficial de origem no texto.
 7. PROIBIDO usar clichês de IA: ${ANTI_CLICHE_LIST}.
 

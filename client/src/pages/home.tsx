@@ -238,9 +238,9 @@ export default function Home() {
                       <span className="inline-block px-2 py-0.5 sm:px-3 sm:py-1 bg-primary text-primary-foreground text-xs font-bold uppercase tracking-wide rounded mb-2 sm:mb-4 shadow-md">
                         {(featuredNews.source === "Diário do Carioca" || featuredNews.isManual) ? t("home.ourNewsroom") : t("home.featured")}
                       </span>
-                      <h2 className="text-xl sm:text-2xl md:text-4xl lg:text-5xl font-bold font-serif text-white mb-2 sm:mb-3 md:mb-4 leading-tight line-clamp-3 drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]">
+                      <h1 className="text-xl sm:text-2xl md:text-4xl lg:text-5xl font-bold font-serif text-white mb-2 sm:mb-3 md:mb-4 leading-tight line-clamp-3 drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]">
                         {featuredNews.title}
-                      </h2>
+                      </h1>
                       <p className="hidden sm:block text-sm md:text-base lg:text-lg text-white/90 mb-4 md:mb-6 line-clamp-2 drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">
                         {featuredNews.description}
                       </p>
@@ -431,6 +431,118 @@ export default function Home() {
                       ))}
                     </div>
                   )}
+                </RevealOnScroll>
+              </section>
+            )}
+
+            {/* Editorial FAQ — improves AI search visibility (GEO) & user answers */}
+            {page === 1 && (
+              <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-border/60">
+                <RevealOnScroll>
+                  <h2 className="text-2xl sm:text-3xl font-bold font-serif mb-6">
+                    {lang === "en"
+                      ? "Frequently Asked Questions"
+                      : lang === "es"
+                        ? "Preguntas Frecuentes"
+                        : "Perguntas Frequentes"}
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {(lang === "en"
+                      ? [
+                          {
+                            q: "What is Diário do Carioca?",
+                            a: "Diário do Carioca (odiariocarioca.com.br) is an independent Rio de Janeiro digital newspaper covering city services, sports, culture, concerts, nightlife, gastronomy, and world news.",
+                          },
+                          {
+                            q: "Which Rio de Janeiro topics and neighborhoods are covered?",
+                            a: "We cover traffic, MetrôRio, BRT, health, public services, and events across Zona Sul, Zona Norte, Zona Oeste, Centro, Barra da Tijuca, Copacabana, Ipanema, Lapa, and Maracanã.",
+                          },
+                          {
+                            q: "How often are articles updated?",
+                            a: "Curated news feeds refresh continuously and our newsroom publishes 15 original reports daily across morning, afternoon, and evening shifts (Brasília time).",
+                          },
+                          {
+                            q: "Where can I find concerts, cultural events, and nightlife in Rio?",
+                            a: "Browse Shows, Culture, and Nightlife in the navigation menu for concerts, festivals, theater, museums, bars, and weekend agendas in Rio.",
+                          },
+                          {
+                            q: "Do you cover Flamengo, Fluminense, Vasco, and Botafogo?",
+                            a: "Yes. Our Sports section prioritizes Rio's four major clubs, Maracanã matches, and national championships.",
+                          },
+                          {
+                            q: "Can I read the portal in Portuguese, English, or Spanish?",
+                            a: "Yes. Use the PT | EN | ES selector in the top header to switch the site language at any time.",
+                          },
+                        ]
+                      : lang === "es"
+                        ? [
+                            {
+                              q: "¿Qué es Diário do Carioca?",
+                              a: "Diário do Carioca (odiariocarioca.com.br) es un portal independiente de noticias de Río de Janeiro con reportajes propios y cobertura de ciudad, deportes, cultura, shows, gastronomía y vida nocturna.",
+                            },
+                            {
+                              q: "¿Qué temas y barrios de Río de Janeiro cubre el portal?",
+                              a: "Cubrimos tránsito, transporte público, salud, servicios y eventos en Zona Sur, Zona Norte, Zona Oeste, Centro, Barra da Tijuca, Copacabana, Ipanema, Lapa y Maracaná.",
+                            },
+                            {
+                              q: "¿Con qué frecuencia se actualizan las noticias?",
+                              a: "La curaduría se actualiza continuamente y la Redacción publica 15 reportajes originales al día en tres turnos: mañana, tarde y noche.",
+                            },
+                            {
+                              q: "¿Dónde encontrar shows, cultura y vida nocturna en Río?",
+                              a: "En las secciones Shows, Cultura y Vida Nocturna reunimos conciertos, festivales, teatro, museos, bares y agenda de fin de semana.",
+                            },
+                            {
+                              q: "¿Cubren a Flamengo, Fluminense, Vasco y Botafogo?",
+                              a: "Sí. Nuestra sección de Deportes prioriza los cuatro grandes clubes cariocas y los partidos en el Maracaná.",
+                            },
+                            {
+                              q: "¿Puedo leer el sitio en portugués, inglés o español?",
+                              a: "Sí. En el encabezado puedes cambiar entre PT, EN y ES cuando quieras.",
+                            },
+                          ]
+                        : [
+                            {
+                              q: "O que é o Diário do Carioca?",
+                              a: "O Diário do Carioca (odiariocarioca.com.br) é um portal independente de jornalismo digital do Rio de Janeiro, com reportagens próprias da Redação e cobertura atualizada de cidade, esportes, cultura, shows, gastronomia e vida noturna.",
+                            },
+                            {
+                              q: "Quais assuntos e bairros do Rio de Janeiro o portal cobre?",
+                              a: "Cobrimos trânsito, CET-Rio, MetrôRio, BRT, saúde, obras e serviços públicos da Zona Sul, Zona Norte, Zona Oeste, Centro, Barra da Tijuca e Região Metropolitana, além de eventos em Copacabana, Ipanema, Lapa e Maracanã.",
+                            },
+                            {
+                              q: "Com que frequência as notícias são atualizadas?",
+                              a: "O portal atualiza a curadoria continuamente ao longo do dia e a Redação publica 15 reportagens originais por dia em três turnos: manhã (07h–11h), tarde (13h–17h) e noite (19h–23h).",
+                            },
+                            {
+                              q: "Onde acompanhar a agenda de shows, eventos culturais e vida noturna?",
+                              a: "As editorias Shows, Cultura e Vida Noturna reúnem estreias, festivais, peças, exposições, bares e programações de fim de semana no Rio.",
+                            },
+                            {
+                              q: "O portal cobre Flamengo, Fluminense, Vasco e Botafogo?",
+                              a: "Sim. A editoria Esportes prioriza os quatro grandes clubes do Rio de Janeiro, partidas no Maracanã e campeonatos nacionais.",
+                            },
+                            {
+                              q: "Posso ler as notícias em inglês ou espanhol?",
+                              a: "Sim. O cabeçalho oferece alternância rápida entre Português (PT), Inglês (EN) e Espanhol (ES).",
+                            },
+                          ]
+                    ).map((item, idx) => (
+                      <details
+                        key={item.q}
+                        open={idx < 2}
+                        className="group rounded-lg border border-border/70 bg-card/60 p-4 transition-colors hover:border-primary/40"
+                      >
+                        <summary className="cursor-pointer list-none font-semibold text-sm sm:text-base flex items-center justify-between gap-2">
+                          <span>{item.q}</span>
+                          <span className="text-primary text-lg leading-none transition-transform group-open:rotate-45">+</span>
+                        </summary>
+                        <p className="mt-2.5 text-sm text-muted-foreground leading-relaxed">
+                          {item.a}
+                        </p>
+                      </details>
+                    ))}
+                  </div>
                 </RevealOnScroll>
               </section>
             )}
