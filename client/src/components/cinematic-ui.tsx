@@ -22,6 +22,14 @@ interface EditorialVideoResponse {
 const GUIDE_VIDEOS: Record<string, string> = {
   // Carlos Leandro Ramos / Pexels (35933207)
   "o-que-fazer-no-rio": "/videos/guia-rio-corcovado-v1.mp4",
+  // Pixabay (250307)
+  "reveillon-2027": "/videos/guia-rio-reveillon-v1.mp4",
+  // Pixabay (151031)
+  "carnaval-2027": "/videos/guia-rio-carnaval-v1.mp4",
+  // WeStarMoney Rec / Pexels (29361041)
+  "shows-rio": "/videos/guia-rio-shows-v1.mp4",
+  // Antoni Shkraba / Pexels (7986423)
+  "eventos-culturais": "/videos/guia-rio-cultura-v1.mp4",
 };
 
 function getGuideVideo(tags: NewsArticle["tags"]): string | null {
