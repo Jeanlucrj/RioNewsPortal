@@ -232,17 +232,6 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
             url: `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
           })),
         },
-        {
-          "@type": "FAQPage",
-          mainEntity: HOME_FAQ_ITEMS.map((faq) => ({
-            "@type": "Question",
-            name: faq.question,
-            acceptedAnswer: {
-              "@type": "Answer",
-              text: faq.answer,
-            },
-          })),
-        },
       ],
     };
 
@@ -286,10 +275,6 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
       )
       .join("\n          ");
 
-    const faqHtml = HOME_FAQ_ITEMS.map(
-      (f) => `<article><h3>${escAttr(f.question)}</h3><p>${escAttr(f.answer)}</p></article>`
-    ).join("\n          ");
-
     const bodyHtml = `${renderNavHtml()}
       <main>
         <h1>Diário do Carioca — Notícias do Rio de Janeiro em Tempo Real</h1>
@@ -297,9 +282,6 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
         ${guides.length > 0 ? `<section><h2>Guias Permanentes do Rio de Janeiro</h2>\n          ${guidesHtml}\n        </section>` : ""}
         ${originals.length > 0 ? `<section><h2>Destaques da Redação</h2>\n          ${originalsHtml}\n        </section>` : ""}
         ${recentFiltered.length > 0 ? `<section><h2>Últimas Notícias do Rio de Janeiro</h2>\n          ${recentHtml}\n        </section>` : ""}
-        <section><h2>Perguntas Frequentes sobre o Diário do Carioca e o Rio de Janeiro</h2>
-          ${faqHtml}
-        </section>
       </main>
       ${renderFooterHtml()}`;
 
