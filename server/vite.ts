@@ -4,7 +4,7 @@ import path from "path";
 import { type Server } from "http";
 import { nanoid } from "nanoid";
 import { fileURLToPath } from "url";
-import { injectArticleOG } from "./og-ssr.js";
+import { injectArticleOG, resolvePageSSR } from "./og-ssr.js";
 
 export { injectArticleOG };
 
@@ -61,14 +61,15 @@ export async function setupVite(app: Express, server: Server) {
         `src="/src/main.tsx?v=${nanoid()}"`,
       );
 
-      // Inject dynamic Open Graph meta tags for article pages
-      const articleMatch = url.match(/\/noticia\/([^?#]+)/);
-      if (articleMatch) {
-        template = await injectArticleOG(template, decodeURIComponent(articleMatch[1]), req);
+      const ssr = await resolvePageSSR(req.originalUrl, template, req);
+      const page = await vite.transformIndexHtml(url, ssr.html);
+      if (ssr.status === 503) {
+        res.set("Cache-Control", "no-store");
+        res.set("Retry-After", "60");
+      } else if (ssr.cache === "nostore") {
+        res.set("Cache-Control", "no-store");
       }
-
-      const page = await vite.transformIndexHtml(url, template);
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+      res.status(ssr.status).set({ "Content-Type": "text/html; charset=utf-8" }).end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);
@@ -87,12 +88,15 @@ export function serveStatic(app: Express) {
       app.use("*", async (req, res) => {
         const indexPath = path.resolve(vercelPath, "index.html");
         try {
-          let html = await fs.promises.readFile(indexPath, "utf-8");
-          const articleMatch = req.originalUrl.match(/\/noticia\/([^?#]+)/);
-          if (articleMatch) {
-            html = await injectArticleOG(html, decodeURIComponent(articleMatch[1]), req);
+          const html = await fs.promises.readFile(indexPath, "utf-8");
+          const ssr = await resolvePageSSR(req.originalUrl, html, req);
+          if (ssr.status === 503) {
+            res.set("Cache-Control", "no-store");
+            res.set("Retry-After", "60");
+          } else if (ssr.cache === "nostore") {
+            res.set("Cache-Control", "no-store");
           }
-          res.status(200).set({ "Content-Type": "text/html" }).send(html);
+          res.status(ssr.status).set({ "Content-Type": "text/html; charset=utf-8" }).send(ssr.html);
         } catch {
           res.sendFile(indexPath);
         }
@@ -108,12 +112,15 @@ export function serveStatic(app: Express) {
   app.use("*", async (req, res) => {
     const indexPath = path.resolve(distPath, "index.html");
     try {
-      let html = await fs.promises.readFile(indexPath, "utf-8");
-      const articleMatch = req.originalUrl.match(/\/noticia\/([^?#]+)/);
-      if (articleMatch) {
-        html = await injectArticleOG(html, decodeURIComponent(articleMatch[1]), req);
+      const html = await fs.promises.readFile(indexPath, "utf-8");
+      const ssr = await resolvePageSSR(req.originalUrl, html, req);
+      if (ssr.status === 503) {
+        res.set("Cache-Control", "no-store");
+        res.set("Retry-After", "60");
+      } else if (ssr.cache === "nostore") {
+        res.set("Cache-Control", "no-store");
       }
-      res.status(200).set({ "Content-Type": "text/html" }).send(html);
+      res.status(ssr.status).set({ "Content-Type": "text/html; charset=utf-8" }).send(ssr.html);
     } catch {
       res.sendFile(indexPath);
     }

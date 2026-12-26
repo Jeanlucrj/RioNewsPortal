@@ -292,51 +292,289 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
   }
 }
 
-export async function injectCategorySSR(html: string, category: string, req: any): Promise<string> {
+export interface PageSSRResult {
+  status: 200 | 404 | 503;
+  html: string;
+  cache: "public" | "nostore";
+}
+
+export function isValidCategory(slug: string): boolean {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_META, slug);
+}
+
+type InstitutionalSlug = "sobre" | "contato" | "privacidade" | "termos";
+
+interface InstitutionalMeta {
+  title: string;
+  description: string;
+  schemaType: "AboutPage" | "ContactPage" | "WebPage";
+  bodyHtml: () => string;
+}
+
+const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
+  sobre: {
+    title: "Sobre Nós",
+    description:
+      "Conheça a missão editorial, o expediente e o compromisso com a informação local do Rio de Janeiro.",
+    schemaType: "AboutPage",
+    bodyHtml: () => `
+          <p>O <strong>Diário do Carioca</strong> (odiariocarioca.com.br) é um portal independente de notícias dedicado ao cotidiano do Rio de Janeiro e da Região Metropolitana. Nossa cobertura prioriza informações úteis para quem vive, trabalha e visita a cidade: trânsito, mobilidade, serviços públicos, clima, benefícios estaduais e municipais, cultura, gastronomia, shows e esportes cariocas.</p>
+          <h2>Linha Editorial</h2>
+          <p>Nosso objetivo é entregar notícias claras, diretas e verificadas, com leitura confortável em dispositivos móveis. Trabalhamos com apuração própria, curadoria de múltiplas fontes públicas e revisão editorial para dar contexto prático ao leitor carioca — sem sensacionalismo e sem títulos enganosos.</p>
+          <h2>Expediente e Transparência</h2>
+          <ul>
+            <li><strong>Publicação:</strong> Diário do Carioca</li>
+            <li><strong>Redação:</strong> Rio de Janeiro — RJ, Brasil</li>
+            <li><strong>E-mail editorial:</strong> contato@odiariocarioca.com.br</li>
+          </ul>
+          <h2>Política de Correções</h2>
+          <p>Caso identifique qualquer erro factual, dado desatualizado ou necessidade de direito de resposta, entre em contato pelo e-mail acima informando o link da matéria. Atualizamos e sinalizamos correções com agilidade e transparência.</p>`,
+  },
+  contato: {
+    title: "Contato",
+    description:
+      "Canais diretos com a redação, atendimento ao leitor e área comercial do Diário do Carioca.",
+    schemaType: "ContactPage",
+    bodyHtml: () => `
+          <p>Fale com nossa equipe para sugestões de pauta, correções, envios de assessoria de imprensa, parcerias ou publicidade.</p>
+          <h2>Redação e Sugestões de Pauta</h2>
+          <p>Envie informações, notas oficiais e releases para: <a href="mailto:contato@odiariocarioca.com.br">contato@odiariocarioca.com.br</a></p>
+          <h2>Correções e Direito de Resposta</h2>
+          <p>Inclua no assunto <strong>[Correção]</strong> e o endereço da notícia para atendimento prioritário pela nossa equipe editorial.</p>
+          <h2>Comercial e Publicidade</h2>
+          <p>Para formatos de mídia, patrocínio de seções ou projetos especiais voltados ao público do Rio de Janeiro, utilize o mesmo canal com o assunto <strong>[Comercial]</strong>.</p>
+          <h2>Prazo de Resposta</h2>
+          <p>Respondemos mensagens em horário comercial (segunda a sexta-feira, das 9h às 18h, horário de Brasília), normalmente em até 2 dias úteis.</p>`,
+  },
+  privacidade: {
+    title: "Política de Privacidade",
+    description:
+      "Como coletamos, utilizamos e protegemos seus dados conforme a LGPD (Lei nº 13.709/2018) e diretrizes de publicidade.",
+    schemaType: "WebPage",
+    bodyHtml: () => `
+          <p><em>Última atualização: ${new Date().getFullYear()}.</em></p>
+          <p>O <strong>Diário do Carioca</strong> respeita a privacidade de seus leitores e atua em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).</p>
+          <h2>1. Dados Coletados</h2>
+          <ul>
+            <li><strong>Newsletter:</strong> quando você se inscreve voluntariamente, armazenamos seu endereço de e-mail apenas para envio de boletins de notícias.</li>
+            <li><strong>Métricas de audiência:</strong> utilizamos medição agregada e sem cookies identificadores pessoais para entender quais conteúdos são mais úteis ao público.</li>
+            <li><strong>Dados técnicos de acesso:</strong> registros padrão de servidor (como navegador e horário da requisição) podem ser usados exclusivamente para segurança e estabilidade do portal.</li>
+          </ul>
+          <h2>2. Publicidade e Cookies (Google AdSense)</h2>
+          <p>Este site pode exibir anúncios fornecidos pelo <strong>Google AdSense</strong> e parceiros de publicidade. O Google e seus parceiros podem utilizar cookies (como o cookie DoubleClick) para veicular anúncios com base nas visitas anteriores do usuário a este ou a outros sites na internet.</p>
+          <p>Você pode desativar a publicidade personalizada a qualquer momento acessando as <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">Configurações de Anúncios do Google</a> ou gerenciar cookies diretamente nas configurações do seu navegador.</p>
+          <h2>3. Seus Direitos (LGPD)</h2>
+          <p>Você tem direito a solicitar confirmação, acesso, correção ou exclusão de seus dados pessoais (como descadastramento da newsletter) enviando uma solicitação para <a href="mailto:contato@odiariocarioca.com.br">contato@odiariocarioca.com.br</a>.</p>
+          <h2>4. Links Externos</h2>
+          <p>Algumas matérias contêm links para sites e fontes externas. Não nos responsabilizamos pelas políticas de privacidade ou conteúdo de sites de terceiros.</p>`,
+  },
+  termos: {
+    title: "Termos de Uso",
+    description:
+      "Condições gerais para acesso e utilização do portal Diário do Carioca.",
+    schemaType: "WebPage",
+    bodyHtml: () => `
+          <p>Ao acessar o <strong>Diário do Carioca</strong> (odiariocarioca.com.br), você concorda com os termos e condições abaixo.</p>
+          <h2>1. Uso do Conteúdo</h2>
+          <p>Os textos originais, identidade visual e organização editorial do portal são protegidos por direitos autorais. É permitida a citação de trechos curtos com crédito explícito e link para a matéria original no Diário do Carioca. A reprodução integral automatizada ou comercial sem autorização prévia é proibida.</p>
+          <h2>2. Créditos a Fontes Externas</h2>
+          <p>Quando o portal referencia informações de órgãos públicos, agências ou outros veículos de imprensa, os devidos créditos e links para as fontes originais são informados.</p>
+          <h2>3. Precisão e Responsabilidade</h2>
+          <p>Buscamos manter todas as informações atualizadas e precisas, especialmente em temas de utilidade pública (como trânsito, horários e serviços). Ainda assim, recomendamos sempre confirmar dados críticos diretamente nos canais oficiais antes de tomar decisões importantes.</p>
+          <h2>4. Alterações</h2>
+          <p>Estes Termos de Uso podem ser atualizados periodicamente para refletir mudanças editoriais, legais ou técnicas do portal.</p>`,
+  },
+};
+
+export function injectInstitutionalSSR(html: string, slug: InstitutionalSlug, req: any): string {
+  const page = INSTITUTIONAL_PAGES[slug];
+  const baseUrl = getBaseUrl(req);
+  const pageUrl = `${baseUrl}/${slug}`;
+  const pageTitle = `${page.title} — Diário do Carioca`;
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": page.schemaType,
+        name: pageTitle,
+        description: page.description,
+        url: pageUrl,
+        inLanguage: "pt-BR",
+        isPartOf: {
+          "@type": "WebSite",
+          name: "Diário do Carioca",
+          url: `${baseUrl}/`,
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: `${baseUrl}/` },
+          { "@type": "ListItem", position: 2, name: page.title, item: pageUrl },
+        ],
+      },
+    ],
+  };
+
+  const headTags = `
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="description" content="${escAttr(page.description)}" />
+    <link rel="canonical" href="${pageUrl}" />
+    <meta property="og:title" content="${escAttr(pageTitle)}" />
+    <meta property="og:description" content="${escAttr(page.description)}" />
+    <meta property="og:url" content="${pageUrl}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="${baseUrl}/og-default.png" />
+    <meta property="og:site_name" content="Diário do Carioca" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escAttr(pageTitle)}" />
+    <meta name="twitter:description" content="${escAttr(page.description)}" />
+    <meta name="twitter:image" content="${baseUrl}/og-default.png" />
+    <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>
+    <title>${escAttr(pageTitle)}</title>`;
+
+  const bodyHtml = `${renderNavHtml()}
+      <main>
+        <nav aria-label="Breadcrumb"><a href="/">Home</a> / <span>${escAttr(page.title)}</span></nav>
+        <article>
+          <h1>${escAttr(page.title)}</h1>
+          <p>${escAttr(page.description)}</p>${page.bodyHtml()}
+        </article>
+      </main>
+      ${renderFooterHtml()}`;
+
+  return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
+}
+
+export function injectNotFoundSSR(html: string): string {
+  const headTags = `
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="A página solicitada não foi encontrada no Diário do Carioca." />
+    <title>Página não encontrada — Diário do Carioca</title>`;
+
+  const bodyHtml = `${renderNavHtml()}
+      <main>
+        <h1>404 — Página não encontrada</h1>
+        <p>A página que você está procurando não existe ou foi movida.</p>
+        <p><a href="/">Voltar para a página inicial do Diário do Carioca</a></p>
+      </main>
+      ${renderFooterHtml()}`;
+
+  return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
+}
+
+export function injectServiceUnavailableSSR(html: string): string {
+  const headTags = `
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Serviço temporariamente indisponível. Tente novamente em instantes." />
+    <title>Serviço temporariamente indisponível — Diário do Carioca</title>`;
+
+  const bodyHtml = `${renderNavHtml()}
+      <main>
+        <h1>Serviço temporariamente indisponível</h1>
+        <p>Não foi possível carregar esta página no momento. Tente novamente em instantes.</p>
+      </main>
+      ${renderFooterHtml()}`;
+
+  return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
+}
+
+export function injectTagSSR(html: string, tag: string, req: any): string {
+  const baseUrl = getBaseUrl(req);
+  const cleanTag = String(tag || "").trim();
+  const pageUrl = `${baseUrl}/tag/${encodeURIComponent(cleanTag)}`;
+  const pageTitle = `#${cleanTag} — Diário do Carioca`;
+  const pageDesc = `Matérias marcadas com ${cleanTag} no Diário do Carioca.`;
+
+  const headTags = `
+    <meta name="robots" content="noindex, follow" />
+    <meta name="description" content="${escAttr(pageDesc)}" />
+    <link rel="canonical" href="${pageUrl}" />
+    <meta property="og:title" content="${escAttr(pageTitle)}" />
+    <meta property="og:description" content="${escAttr(pageDesc)}" />
+    <meta property="og:url" content="${pageUrl}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Diário do Carioca" />
+    <title>${escAttr(pageTitle)}</title>`;
+
+  const bodyHtml = `${renderNavHtml()}
+      <main>
+        <h1>#${escAttr(cleanTag)}</h1>
+        <p>${escAttr(pageDesc)}</p>
+      </main>
+      ${renderFooterHtml()}`;
+
+  return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
+}
+
+export function injectNoIndexAppRouteSSR(html: string, label: string): string {
+  const pageTitle = `${label} — Diário do Carioca`;
+  const headTags = `
+    <meta name="robots" content="noindex, nofollow" />
+    <title>${escAttr(pageTitle)}</title>`;
+
+  const bodyHtml = `${renderNavHtml()}
+      <main>
+        <h1>${escAttr(label)}</h1>
+      </main>
+      ${renderFooterHtml()}`;
+
+  return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
+}
+
+export async function renderCategorySSR(html: string, category: string, req: any): Promise<PageSSRResult> {
+  const safeSlug = String(category || "").toLowerCase().trim();
+  if (!isValidCategory(safeSlug)) {
+    return { status: 404, html: injectNotFoundSSR(html), cache: "nostore" };
+  }
+
+  const meta = CATEGORY_META[safeSlug];
+  let items: any[] = [];
   try {
-    const safeSlug = String(category || "geral").toLowerCase().trim();
-    const meta = CATEGORY_META[safeSlug] || {
-      label: safeSlug.charAt(0).toUpperCase() + safeSlug.slice(1),
-      desc: `Últimas notícias de ${safeSlug} no Rio de Janeiro — Diário do Carioca.`,
-    };
     const { storage } = await import("./storage.js");
-    const baseUrl = getBaseUrl(req);
-    const items = await storage.getNews(safeSlug as any, 15, 0);
+    items = await storage.getNews(safeSlug as any, 15, 0);
+  } catch (err) {
+    console.error("[og-ssr] renderCategorySSR db error:", err);
+    return { status: 503, html: injectServiceUnavailableSSR(html), cache: "nostore" };
+  }
 
-    const pageTitle = `${meta.label} no Rio de Janeiro — Diário do Carioca`;
-    const pageUrl = `${baseUrl}/categoria/${encodeURIComponent(safeSlug)}`;
+  const baseUrl = getBaseUrl(req);
+  const pageTitle = `${meta.label} no Rio de Janeiro — Diário do Carioca`;
+  const pageUrl = `${baseUrl}/categoria/${encodeURIComponent(safeSlug)}`;
 
-    const jsonLd = {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "CollectionPage",
-          name: pageTitle,
-          description: meta.desc,
-          url: pageUrl,
-          inLanguage: "pt-BR",
-        },
-        {
-          "@type": "BreadcrumbList",
-          itemListElement: [
-            { "@type": "ListItem", position: 1, name: "Início", item: `${baseUrl}/` },
-            { "@type": "ListItem", position: 2, name: meta.label, item: pageUrl },
-          ],
-        },
-        {
-          "@type": "ItemList",
-          name: `${meta.label} — Diário do Carioca`,
-          itemListElement: items.slice(0, 12).map((a, idx) => ({
-            "@type": "ListItem",
-            position: idx + 1,
-            name: a.title,
-            url: `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
-          })),
-        },
-      ],
-    };
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "CollectionPage",
+        name: pageTitle,
+        description: meta.desc,
+        url: pageUrl,
+        inLanguage: "pt-BR",
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Início", item: `${baseUrl}/` },
+          { "@type": "ListItem", position: 2, name: meta.label, item: pageUrl },
+        ],
+      },
+      {
+        "@type": "ItemList",
+        name: `${meta.label} — Diário do Carioca`,
+        itemListElement: items.slice(0, 12).map((a, idx) => ({
+          "@type": "ListItem",
+          position: idx + 1,
+          name: a.title,
+          url: `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
+        })),
+      },
+    ],
+  };
 
-    const headTags = `
+  const headTags = `
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="description" content="${escAttr(meta.desc)}" />
     <link rel="canonical" href="${pageUrl}" />
@@ -352,14 +590,14 @@ export async function injectCategorySSR(html: string, category: string, req: any
     <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>
     <title>${escAttr(pageTitle)}</title>`;
 
-    const listHtml = items
-      .map(
-        (a) =>
-          `<article><h2><a href="/noticia/${encodeURIComponent(a.slug || a.id)}">${escAttr(a.title)}</a></h2><p>${escAttr(stripTags(a.description || ""))}</p></article>`
-      )
-      .join("\n          ");
+  const listHtml = items
+    .map(
+      (a) =>
+        `<article><h2><a href="/noticia/${encodeURIComponent(a.slug || a.id)}">${escAttr(a.title)}</a></h2><p>${escAttr(stripTags(a.description || ""))}</p></article>`
+    )
+    .join("\n          ");
 
-    const bodyHtml = `${renderNavHtml()}
+  const bodyHtml = `${renderNavHtml()}
       <main>
         <h1>${escAttr(meta.label)} no Rio de Janeiro — Diário do Carioca</h1>
         <p>${escAttr(meta.desc)}</p>
@@ -369,91 +607,105 @@ export async function injectCategorySSR(html: string, category: string, req: any
       </main>
       ${renderFooterHtml()}`;
 
-    return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
-  } catch (err) {
-    console.error("[og-ssr] injectCategorySSR error:", err);
-    return html;
-  }
+  return { status: 200, html: replaceRootContent(replaceHeadTags(html, headTags), bodyHtml), cache: "public" };
 }
 
-export async function injectArticleOG(html: string, articleId: string, req: any): Promise<string> {
+export async function injectCategorySSR(html: string, category: string, req: any): Promise<string> {
+  const result = await renderCategorySSR(html, category, req);
+  return result.html;
+}
+
+export async function renderArticleSSR(html: string, articleId: string, req: any): Promise<PageSSRResult> {
+  const cleanId = String(articleId || "").trim();
+  if (!cleanId) {
+    return { status: 404, html: injectNotFoundSSR(html), cache: "nostore" };
+  }
+
+  let article: any;
   try {
     const { storage } = await import("./storage.js");
-    const article = await storage.getNewsById(articleId);
-    if (!article) return html;
+    article = await storage.getNewsById(cleanId);
+  } catch (err) {
+    console.error("[og-ssr] renderArticleSSR db error:", err);
+    return { status: 503, html: injectServiceUnavailableSSR(html), cache: "nostore" };
+  }
 
-    const baseUrl = getBaseUrl(req);
-    const slugOrId = article.slug || article.id;
-    const pageUrl = `${baseUrl}/noticia/${encodeURIComponent(slugOrId)}`;
-    const title = escAttr(article.title);
-    const plainDesc = stripTags(article.description || "");
-    const description = escAttr(plainDesc.slice(0, 200));
-    const image = escAttr(article.imageUrl || `${baseUrl}/og-default.png`);
-    const publishedIso = new Date(article.publishedAt).toISOString();
-    const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
-    const robotsDirective = isOriginal ? "index, follow, max-image-preview:large" : "noindex, follow";
-    const catMeta = CATEGORY_META[article.category] || { label: article.category, desc: "" };
+  if (!article) {
+    return { status: 404, html: injectNotFoundSSR(html), cache: "nostore" };
+  }
 
-    const graph: any[] = [
-      {
-        "@type": "NewsArticle",
-        headline: article.title,
-        description: plainDesc.slice(0, 200),
-        image: {
+  const baseUrl = getBaseUrl(req);
+  const slugOrId = article.slug || article.id;
+  const pageUrl = `${baseUrl}/noticia/${encodeURIComponent(slugOrId)}`;
+  const title = escAttr(article.title);
+  const plainDesc = stripTags(article.description || "");
+  const description = escAttr(plainDesc.slice(0, 200));
+  const image = escAttr(article.imageUrl || `${baseUrl}/og-default.png`);
+  const publishedIso = new Date(article.publishedAt).toISOString();
+  const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
+  const robotsDirective = isOriginal ? "index, follow, max-image-preview:large" : "noindex, follow";
+  const catMeta = CATEGORY_META[article.category] || { label: article.category, desc: "" };
+
+  const graph: any[] = [
+    {
+      "@type": "NewsArticle",
+      headline: article.title,
+      description: plainDesc.slice(0, 200),
+      image: {
+        "@type": "ImageObject",
+        url: article.imageUrl || `${baseUrl}/og-default.png`,
+        width: 1200,
+        height: 675,
+      },
+      datePublished: publishedIso,
+      dateModified: publishedIso,
+      inLanguage: "pt-BR",
+      mainEntityOfPage: {
+        "@type": "WebPage",
+        "@id": pageUrl,
+      },
+      author: {
+        "@type": "Person",
+        name: article.author || "Redação Diário do Carioca",
+      },
+      publisher: {
+        "@type": "Organization",
+        name: "Diário do Carioca",
+        url: baseUrl,
+        logo: {
           "@type": "ImageObject",
-          url: article.imageUrl || `${baseUrl}/og-default.png`,
-          width: 1200,
-          height: 675,
-        },
-        datePublished: publishedIso,
-        dateModified: publishedIso,
-        inLanguage: "pt-BR",
-        mainEntityOfPage: {
-          "@type": "WebPage",
-          "@id": pageUrl,
-        },
-        author: {
-          "@type": "Person",
-          name: article.author || "Redação Diário do Carioca",
-        },
-        publisher: {
-          "@type": "Organization",
-          name: "Diário do Carioca",
-          url: baseUrl,
-          logo: {
-            "@type": "ImageObject",
-            url: `${baseUrl}/favicon.svg`,
-          },
+          url: `${baseUrl}/favicon.svg`,
         },
       },
-      {
-        "@type": "BreadcrumbList",
-        itemListElement: [
-          { "@type": "ListItem", position: 1, name: "Início", item: `${baseUrl}/` },
-          { "@type": "ListItem", position: 2, name: catMeta.label, item: `${baseUrl}/categoria/${encodeURIComponent(article.category)}` },
-          { "@type": "ListItem", position: 3, name: article.title, item: pageUrl },
-        ],
-      },
-    ];
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Início", item: `${baseUrl}/` },
+        { "@type": "ListItem", position: 2, name: catMeta.label, item: `${baseUrl}/categoria/${encodeURIComponent(article.category)}` },
+        { "@type": "ListItem", position: 3, name: article.title, item: pageUrl },
+      ],
+    },
+  ];
 
-    const detectedFaq = isOriginal ? extractArticleFaq(article.content || "") : [];
-    if (detectedFaq.length > 0) {
-      graph.push({
-        "@type": "FAQPage",
-        mainEntity: detectedFaq.map((f) => ({
-          "@type": "Question",
-          name: f.question,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: f.answer,
-          },
-        })),
-      });
-    }
+  const detectedFaq = isOriginal ? extractArticleFaq(article.content || "") : [];
+  if (detectedFaq.length > 0) {
+    graph.push({
+      "@type": "FAQPage",
+      mainEntity: detectedFaq.map((f) => ({
+        "@type": "Question",
+        name: f.question,
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: f.answer,
+        },
+      })),
+    });
+  }
 
-    const jsonLdSafe = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
+  const jsonLdSafe = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
 
-    const headTags = `
+  const headTags = `
     <meta name="robots" content="${robotsDirective}" />
     <meta name="description" content="${description}" />
     <link rel="canonical" href="${pageUrl}" />
@@ -474,8 +726,8 @@ export async function injectArticleOG(html: string, articleId: string, req: any)
     <script type="application/ld+json">${jsonLdSafe}</script>
     <title>${title} — Diário do Carioca</title>`;
 
-    const bodyContent = isOriginal ? cleanArticleHtml(article.content || "") : `<p>${description}</p>`;
-    const bodyHtml = `${renderNavHtml()}
+  const bodyContent = isOriginal ? cleanArticleHtml(article.content || "") : `<p>${description}</p>`;
+  const bodyHtml = `${renderNavHtml()}
       <main>
         <article>
           <h1>${title}</h1>
@@ -487,11 +739,77 @@ export async function injectArticleOG(html: string, articleId: string, req: any)
       </main>
       ${renderFooterHtml()}`;
 
-    return replaceRootContent(replaceHeadTags(html, headTags), bodyHtml);
-  } catch (err) {
-    console.error("[og-ssr] injectArticleOG error:", err);
-    return html;
+  return { status: 200, html: replaceRootContent(replaceHeadTags(html, headTags), bodyHtml), cache: "public" };
+}
+
+export async function injectArticleOG(html: string, articleId: string, req: any): Promise<string> {
+  const result = await renderArticleSSR(html, articleId, req);
+  return result.html;
+}
+
+export async function resolvePageSSR(reqPath: string, baseHtml: string, req: any): Promise<PageSSRResult> {
+  const raw = String(reqPath || "/").split("?")[0].split("#")[0];
+  const normalized = raw.replace(/\/+$/, "") || "/";
+
+  if (normalized === "/") {
+    try {
+      const html = await injectHomeSSR(baseHtml, req);
+      return { status: 200, html, cache: "public" };
+    } catch (err) {
+      console.error("[og-ssr] resolvePageSSR home error:", err);
+      return { status: 503, html: injectServiceUnavailableSSR(baseHtml), cache: "nostore" };
+    }
   }
+
+  if (normalized === "/sobre" || normalized === "/contato" || normalized === "/privacidade" || normalized === "/termos") {
+    const slug = normalized.slice(1) as InstitutionalSlug;
+    return { status: 200, html: injectInstitutionalSSR(baseHtml, slug, req), cache: "public" };
+  }
+
+  if (normalized === "/admin") {
+    return { status: 200, html: injectNoIndexAppRouteSSR(baseHtml, "Painel Administrativo"), cache: "nostore" };
+  }
+  if (normalized === "/login") {
+    return { status: 200, html: injectNoIndexAppRouteSSR(baseHtml, "Entrar"), cache: "nostore" };
+  }
+  if (normalized === "/register") {
+    return { status: 200, html: injectNoIndexAppRouteSSR(baseHtml, "Cadastro"), cache: "nostore" };
+  }
+
+  const catMatch = normalized.match(/^\/categoria\/([^/]+)$/);
+  if (catMatch) {
+    let decoded = "";
+    try {
+      decoded = decodeURIComponent(catMatch[1]);
+    } catch {
+      return { status: 404, html: injectNotFoundSSR(baseHtml), cache: "nostore" };
+    }
+    return renderCategorySSR(baseHtml, decoded, req);
+  }
+
+  const artMatch = normalized.match(/^\/noticia\/(.+)$/);
+  if (artMatch) {
+    let decoded = "";
+    try {
+      decoded = decodeURIComponent(artMatch[1]);
+    } catch {
+      return { status: 404, html: injectNotFoundSSR(baseHtml), cache: "nostore" };
+    }
+    return renderArticleSSR(baseHtml, decoded, req);
+  }
+
+  const tagMatch = normalized.match(/^\/tag\/([^/]+)$/);
+  if (tagMatch) {
+    let decoded = "";
+    try {
+      decoded = decodeURIComponent(tagMatch[1]);
+    } catch {
+      return { status: 404, html: injectNotFoundSSR(baseHtml), cache: "nostore" };
+    }
+    return { status: 200, html: injectTagSSR(baseHtml, decoded, req), cache: "public" };
+  }
+
+  return { status: 404, html: injectNotFoundSSR(baseHtml), cache: "nostore" };
 }
 
 export async function buildLlmsTxt(baseUrl: string): Promise<string> {

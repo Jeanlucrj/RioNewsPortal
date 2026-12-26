@@ -1,4 +1,4 @@
-import type { Express, Request, Response, NextFunction } from "express";
+import express, { type Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import fs from "fs";
 import path from "path";
@@ -15,7 +15,7 @@ import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
 import { getCachedEditorialVideo, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
-import { injectArticleOG, injectHomeSSR, injectCategorySSR, buildLlmsTxt } from "./og-ssr.js";
+import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
@@ -85,7 +85,7 @@ function requireAuth(req: Request, res: Response, next: NextFunction) {
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Periodic & startup background tasks — skip on Vercel serverless (managed by Vercel Schedules)
-  if (!process.env.VERCEL) {
+  if (!process.env.VERCEL && process.env.DISABLE_STARTUP_JOBS !== "true") {
     setTimeout(() => {
       // Auto-sync RSS feeds on server start
       (async () => {
@@ -184,7 +184,7 @@ ${articles.map(article => `  <url>
     <loc>${baseUrl}/noticia/${encodeURIComponent(article.slug || article.id)}</loc>
     <news:news>
       <news:publication>
-        <news:name>O Diário Carioca</news:name>
+        <news:name>Diário do Carioca</news:name>
         <news:language>pt-BR</news:language>
       </news:publication>
       <news:publication_date>${new Date(article.publishedAt).toISOString()}</news:publication_date>
@@ -1619,76 +1619,38 @@ ${urlEntries}
     return "";
   }
 
-  // Serve SSR HTML for Home, Categories, Articles + SPA fallback (Vercel / production)
+  // Serve SSR HTML for Home, Categories, Institutional, Articles, Tags + real HTTP 404/503 (Vercel / production)
   if (process.env.VERCEL || process.env.NODE_ENV === "production") {
-    app.get("/", async (req: Request, res: Response) => {
-      let baseHtml = "";
-      try {
-        baseHtml = await readSpaTemplate(req);
-        if (!baseHtml) return res.status(404).send("Not found");
-        const html = await injectHomeSSR(baseHtml, req);
-        setHtmlPublicCache(res, 300, 3600);
-        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
-      } catch (err) {
-        console.error("[SSR /] error:", err);
-        if (baseHtml) {
-          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
-        }
-        res.status(500).send("Error");
+    if (!process.env.VERCEL) {
+      const distCandidates = [
+        path.resolve(process.cwd(), "dist"),
+        path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist"),
+      ];
+      const staticDir = distCandidates.find((p) => fs.existsSync(p));
+      if (staticDir) {
+        app.use(express.static(staticDir, { index: false }));
       }
-    });
+    }
 
-    app.get("/categoria/:category", async (req: Request, res: Response) => {
-      let baseHtml = "";
-      try {
-        baseHtml = await readSpaTemplate(req);
-        if (!baseHtml) return res.status(404).send("Not found");
-        const category = decodeURIComponent(req.params.category);
-        const html = await injectCategorySSR(baseHtml, category, req);
-        setHtmlPublicCache(res, 300, 3600);
-        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
-      } catch (err) {
-        console.error("[SSR /categoria] error:", err);
-        if (baseHtml) {
-          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
-        }
-        res.status(500).send("Error");
-      }
-    });
-
-    app.get("/noticia/:slug(*)", async (req: Request, res: Response) => {
-      let baseHtml = "";
-      try {
-        const articleId = decodeURIComponent(req.params.slug);
-        baseHtml = await readSpaTemplate(req);
-        if (!baseHtml) return res.status(404).send("Not found");
-        const html = await injectArticleOG(baseHtml, articleId, req);
-        setHtmlPublicCache(res, 300, 3600);
-        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(html);
-      } catch (err) {
-        console.error("[SSR /noticia] error:", err);
-        if (baseHtml) {
-          return res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
-        }
-        res.status(500).send("Error");
-      }
-    });
-
-    // SPA fallback for /sobre, /contato, /privacidade, /termos, /tag/*, /admin, /login, etc.
-    app.get(/^\/(?!api\/|assets\/).*/, async (req: Request, res: Response) => {
+    app.get(/^\/(?!api\/|assets\/|videos\/).*/, async (req: Request, res: Response) => {
       try {
         const baseHtml = await readSpaTemplate(req);
-        if (!baseHtml) return res.status(404).send("Not found");
-        const p = req.path || "";
-        if (p.startsWith("/admin") || p.startsWith("/login") || p.startsWith("/register")) {
+        if (!baseHtml) return res.status(500).send("Template not found");
+        const ssr = await resolvePageSSR(req.path, baseHtml, req);
+        if (ssr.status === 503) {
+          setNoStoreCache(res);
+          res.set("Retry-After", "60");
+        } else if (ssr.cache === "nostore") {
           setNoStoreCache(res);
         } else {
-          setHtmlPublicCache(res, 60, 300);
+          setHtmlPublicCache(res, 300, 3600);
         }
-        res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).send(baseHtml);
+        return res.status(ssr.status).set({ "Content-Type": "text/html; charset=utf-8" }).send(ssr.html);
       } catch (err) {
-        console.error("[SSR fallback] error:", err);
-        res.status(500).send("Error");
+        console.error("[SSR] error:", err);
+        setNoStoreCache(res);
+        res.set("Retry-After", "60");
+        return res.status(503).send("Service temporarily unavailable");
       }
     });
   }

@@ -1,6 +1,6 @@
 # =============================================================================
 # setup-seo.ps1 — Finaliza SEO em producao (Edge Function + Vercel env vars)
-# O Diario Carioca — odiariocarioca.com.br
+# Diário do Carioca — odiariocarioca.com.br
 #
 # Precisa de 2 tokens (30 segundos para pegar cada um):
 #
@@ -39,7 +39,7 @@ $SCRIPT_DIR      = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host ""
 Write-Host "╔══════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
-Write-Host "║   SEO Setup — O Diario Carioca                          ║" -ForegroundColor Cyan
+Write-Host "║   SEO Setup — Diário do Carioca                          ║" -ForegroundColor Cyan
 Write-Host "╚══════════════════════════════════════════════════════════╝" -ForegroundColor Cyan
 
 # ── 1. Ler service account JSON ──────────────────────────────────────────────

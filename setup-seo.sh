@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup-seo.sh — Finaliza a integração SEO do O Diário Carioca
+# setup-seo.sh — Finaliza a integração SEO do Diário do Carioca
 #
 # Uso:
 #   chmod +x setup-seo.sh
@@ -26,7 +26,7 @@ SA_JSON_FILE="${SA_JSON_FILE:-/c/Users/User/Downloads/rionews-seo-e113430a46c4.j
 
 echo ""
 echo "╔══════════════════════════════════════════════════════════╗"
-echo "║        SEO Setup — O Diário Carioca                     ║"
+echo "║        SEO Setup — Diário do Carioca                     ║"
 echo "╚══════════════════════════════════════════════════════════╝"
 
 # ── 1. Carregar service account JSON ────────────────────────────────────────

@@ -1,5 +1,5 @@
 const SITE_URL = process.env.SITE_URL || "https://odiariocarioca.com.br";
-const FROM     = "O Diário Carioca <newsletter@odiariocarioca.com.br>";
+const FROM     = "Diário do Carioca <newsletter@odiariocarioca.com.br>";
 const RESEND_API = "https://api.resend.com/emails";
 
 export async function sendWelcomeEmail(to: string): Promise<void> {

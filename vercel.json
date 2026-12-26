@@ -27,6 +27,19 @@
       "function": "api/schedules/daily-editorial"
     }
   },
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.odiariocarioca.com.br"
+        }
+      ],
+      "destination": "https://odiariocarioca.com.br/:path*",
+      "statusCode": 308
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/((?!schedules/).*)",

@@ -22,6 +22,37 @@
     <link rel="alternate" type="application/rss+xml" title="Diário do Carioca" href="/rss.xml" />
     <!-- Analytics (Plausible — sem cookies, LGPD compliant) -->
     <script defer data-domain="odiariocarioca.com.br" src="https://plausible.io/js/script.js"></script>
+    <style id="ssr-boot-style">
+      html, body {
+        margin: 0;
+        background: hsl(0 0% 98%);
+        color: hsl(220 15% 15%);
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+      }
+      html.dark, html.dark body {
+        background: hsl(220 20% 8%);
+        color: hsl(0 0% 95%);
+      }
+      #root a { color: inherit; }
+      #root { transition: opacity 120ms ease-out; }
+      html.js-hydrating #root { opacity: 0; }
+    </style>
+    <script>
+      (function () {
+        var root = document.documentElement;
+        try {
+          var saved = localStorage.getItem("theme");
+          var isDark = saved ? saved === "dark" : true;
+          root.classList.toggle("dark", isDark);
+        } catch (e) {
+          root.classList.add("dark");
+        }
+        root.classList.add("js-hydrating");
+        setTimeout(function () {
+          root.classList.remove("js-hydrating");
+        }, 1200);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"><!-- SSR_ROOT_START -->

@@ -3,3 +3,6 @@ import App from "./App";
 import "./index.css";
 
 createRoot(document.getElementById("root")!).render(<App />);
+requestAnimationFrame(() => {
+  document.documentElement.classList.remove("js-hydrating");
+});
