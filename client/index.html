@@ -42,6 +42,9 @@
         text-align: center;
         gap: 1rem;
       }
+      /* Só mostra o aviso se o site demorar mais de 1s, para não piscar ao atualizar. */
+      html.js-hydrating #boot { animation: boot-in 0s 1s both; }
+      @keyframes boot-in { from { visibility: hidden; } to { visibility: visible; } }
       #boot strong { font: bold 2rem Georgia, serif; }
       #boot a { color: inherit; text-decoration: underline; }
       #boot [hidden] { display: none; }
