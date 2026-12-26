@@ -1,6 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type CSSProperties } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
@@ -9,7 +9,7 @@ import { ReadingProgressBar, RevealOnScroll, EditorialVideoLayer, isNewsroomArti
 import type { NewsArticle } from "@shared/schema";
 import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
 import { sanitizeHtml } from "@/lib/sanitize";
-import { Calendar, ExternalLink, Share2, Copy, Check, Tag } from "lucide-react";
+import { Calendar, Clock, ExternalLink, Share2, Copy, Check, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
@@ -27,9 +27,69 @@ const categoryColors: Record<string, string> = {
   geral: "bg-primary text-primary-foreground",
 };
 
+const categoryAccentVars: Record<string, string> = {
+  cultura: "var(--cultura)",
+  esportes: "var(--esportes)",
+  shows: "var(--shows)",
+  gastronomia: "var(--gastronomia)",
+  internacional: "var(--internacional)",
+  "vida-noturna": "var(--vida-noturna)",
+  cidade: "var(--cidade)",
+  geral: "var(--primary)",
+};
+
+type ArticleFontSize = "sm" | "md" | "lg";
+
+const FONT_SIZE_STORAGE_KEY = "ddc_font_size";
+
+const FONT_SIZE_VARS: Record<ArticleFontSize, { desktop: string; mobile: string }> = {
+  sm: { desktop: "1.0625rem", mobile: "0.975rem" },
+  md: { desktop: "1.1875rem", mobile: "1.0625rem" },
+  lg: { desktop: "1.34rem", mobile: "1.1875rem" },
+};
+
+function readInitialFontSize(): ArticleFontSize {
+  if (typeof window === "undefined") return "md";
+  try {
+    const saved = window.localStorage.getItem(FONT_SIZE_STORAGE_KEY);
+    if (saved === "sm" || saved === "md" || saved === "lg") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "md";
+}
+
 function splitHtmlParagraphs(html: string): string[] {
-  const parts = html.split(/(?<=<\/p>)/i).map(p => p.trim()).filter(Boolean);
-  return parts.length > 0 ? parts : [html];
+  const chunks: string[] = [];
+  let cursor = 0;
+  let blockquoteDepth = 0;
+  const tagRe = /<\/?(?:blockquote|p)\b[^>]*>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRe.exec(html)) !== null) {
+    const tag = match[0].toLowerCase();
+    if (tag.startsWith("<blockquote")) {
+      blockquoteDepth++;
+    } else if (tag.startsWith("</blockquote")) {
+      blockquoteDepth = Math.max(0, blockquoteDepth - 1);
+      if (blockquoteDepth === 0) {
+        const end = match.index + match[0].length;
+        const piece = html.slice(cursor, end).trim();
+        if (piece) chunks.push(piece);
+        cursor = end;
+      }
+    } else if (tag.startsWith("</p") && blockquoteDepth === 0) {
+      const end = match.index + match[0].length;
+      const piece = html.slice(cursor, end).trim();
+      if (piece) chunks.push(piece);
+      cursor = end;
+    }
+  }
+
+  const tail = html.slice(cursor).trim();
+  if (tail) chunks.push(tail);
+
+  return chunks.length > 0 ? chunks : [html];
 }
 
 interface NewsPage {
@@ -41,7 +101,17 @@ export default function Article() {
   const [, params] = useRoute("/noticia/:id");
   const articleId = params?.id ? decodeURIComponent(params.id) : undefined;
   const [copied, setCopied] = useState(false);
+  const [fontSize, setFontSize] = useState<ArticleFontSize>(readInitialFontSize);
   const { lang, t, categoryLabel, dateLocale } = useLanguage();
+
+  const handleFontSize = (size: ArticleFontSize) => {
+    setFontSize(size);
+    try {
+      window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, size);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const { data: article, isLoading, isFetching, isPlaceholderData } = useQuery<NewsArticle | null>({
     queryKey: ["/api/news/item", articleId, lang],
@@ -208,6 +278,15 @@ export default function Article() {
   };
 
   const contentChunks = article.content ? splitHtmlParagraphs(article.content) : [];
+  const wordCount = (cleanContent || cleanDesc).split(/\s+/).filter(Boolean).length;
+  const readingMinutes = Math.max(1, Math.round(wordCount / 210));
+  const firstChunkText = contentChunks[0] ? contentChunks[0].replace(/<[^>]+>/g, "").trim() : "";
+  const enableDropCap = Boolean(
+    isOriginalArticle &&
+      contentChunks.length > 0 &&
+      contentChunks[0].trim().toLowerCase().startsWith("<p") &&
+      /^[A-Za-zÀ-ÖØ-öø-ÿ]/.test(firstChunkText)
+  );
   const adSlot1 = import.meta.env.VITE_ADSENSE_SLOT_IN_ARTICLE_1 as string | undefined;
   const adSlot2 = import.meta.env.VITE_ADSENSE_SLOT_IN_ARTICLE_2 as string | undefined;
   const adSlotEnd = import.meta.env.VITE_ADSENSE_SLOT_END as string | undefined;
@@ -239,14 +318,27 @@ export default function Article() {
             )}
           </div>
 
-          <h1 className="text-4xl md:text-5xl font-bold font-serif mb-6 leading-tight" data-testid="text-article-title">
+          <h1 className="text-4xl md:text-5xl font-bold font-serif mb-4 leading-tight" data-testid="text-article-title">
             {article.title}
           </h1>
+
+          {article.description && contentChunks.length > 0 && (
+            <p
+              className="font-editorial text-lg sm:text-xl leading-relaxed text-muted-foreground mb-6 max-w-3xl"
+              data-testid="text-article-description"
+            >
+              {article.description}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center gap-4 mb-8 text-sm text-muted-foreground">
             <span className="flex items-center gap-2">
               <Calendar className="h-4 w-4" />
               {timeAgo}
+            </span>
+            <span className="flex items-center gap-1.5" data-testid="text-reading-time">
+              <Clock className="h-4 w-4" />
+              {readingMinutes} {t("art.minRead")}
             </span>
             {article.source && <span data-testid="text-article-source">{t("art.source")}: {article.source}</span>}
             {article.author && <span data-testid="text-article-author">{t("art.by")} {article.author}</span>}
@@ -320,64 +412,102 @@ export default function Article() {
               {copied ? <Check className="h-4 w-4 mr-2 text-green-500" /> : <Copy className="h-4 w-4 mr-2" />}
               {copied ? t("art.copied") : t("art.copyLink")}
             </Button>
+
+            <div
+              className="ml-auto inline-flex items-center rounded-md border bg-muted/40 p-0.5 gap-0.5"
+              role="group"
+              aria-label={t("art.fontSize")}
+              title={t("art.fontSize")}
+            >
+              {(["sm", "md", "lg"] as ArticleFontSize[]).map((size) => {
+                const label = size === "sm" ? "A-" : size === "md" ? "A" : "A+";
+                const isActive = fontSize === size;
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => handleFontSize(size)}
+                    aria-pressed={isActive}
+                    data-testid={`button-font-size-${size}`}
+                    className={`px-2 py-1 text-xs font-semibold rounded transition-colors ${
+                      isActive
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Tags */}
-          {article.tags && article.tags.length > 0 && (
-            <div className="flex items-center flex-wrap gap-2 mb-8">
-              <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
-              {article.tags.map(tag => (
-                <a
-                  key={tag}
-                  href={`/tag/${encodeURIComponent(tag)}`}
-                  className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground transition-colors capitalize"
-                >
-                  #{tag}
-                </a>
-              ))}
-            </div>
-          )}
-
-          {/* Content */}
-          <div className="prose prose-lg dark:prose-invert max-w-none mb-8">
-            {!hideDescription && article.description && (
-              <p className="text-lg text-foreground leading-relaxed" data-testid="text-article-description">
-                {article.description}
-              </p>
-            )}
-            {contentChunks.length > 0 && (
-              <div
-                className="mt-6 leading-relaxed text-foreground [&_p]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_strong]:text-foreground [&_li]:text-foreground"
-                data-testid="text-article-content"
-              >
-                {contentChunks.map((chunk, idx) => (
-                  <div key={idx}>
-                    <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(chunk) }} />
-                    {idx === 1 && contentChunks.length >= 3 && (
-                      <AdSlot format="in-article" slot={adSlot1} />
-                    )}
-                    {idx === 4 && contentChunks.length >= 6 && (
-                      <AdSlot format="in-article" slot={adSlot2} />
-                    )}
-                  </div>
+          <div className="max-w-[680px] mx-auto">
+            {/* Tags */}
+            {article.tags && article.tags.length > 0 && (
+              <div className="flex items-center flex-wrap gap-2 mb-8">
+                <Tag className="h-4 w-4 text-muted-foreground shrink-0" />
+                {article.tags.map(tag => (
+                  <a
+                    key={tag}
+                    href={`/tag/${encodeURIComponent(tag)}`}
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted hover:bg-muted/70 text-muted-foreground hover:text-foreground transition-colors capitalize"
+                  >
+                    #{tag}
+                  </a>
                 ))}
               </div>
             )}
-          </div>
 
-          <AdSlot format="rectangle" slot={adSlotEnd} />
-
-          {article.url && article.url.startsWith("http") && (
-            <div className="mt-8 p-6 bg-muted rounded-lg">
-              <p className="text-sm text-muted-foreground mb-3">{t("art.readOriginalPrompt")}</p>
-              <Button asChild data-testid="button-read-original">
-                <a href={article.url} target="_blank" rel="noopener noreferrer nofollow">
-                  <ExternalLink className="h-4 w-4 mr-2" />
-                  {t("art.readOriginalBtn")}
-                </a>
-              </Button>
+            {/* Content */}
+            <div
+              className={`editorial-body mb-10 ${enableDropCap ? "editorial-dropcap" : ""}`}
+              style={
+                {
+                  "--article-accent": categoryAccentVars[article.category] || "var(--primary)",
+                  "--article-font-size": FONT_SIZE_VARS[fontSize].desktop,
+                  "--article-font-size-sm": FONT_SIZE_VARS[fontSize].mobile,
+                } as CSSProperties
+              }
+              data-testid="text-article-content"
+            >
+              {contentChunks.length === 0 && !hideDescription && article.description && (
+                <p data-testid="text-article-description">{article.description}</p>
+              )}
+              {contentChunks.map((chunk, idx) => (
+                <Fragment key={idx}>
+                  <div
+                    className={idx === 0 ? "contents editorial-chunk-first" : "contents"}
+                    dangerouslySetInnerHTML={{ __html: sanitizeHtml(chunk) }}
+                  />
+                  {idx === 1 && contentChunks.length >= 3 && (
+                    <div className="my-6">
+                      <AdSlot format="in-article" slot={adSlot1} />
+                    </div>
+                  )}
+                  {idx === 4 && contentChunks.length >= 6 && (
+                    <div className="my-6">
+                      <AdSlot format="in-article" slot={adSlot2} />
+                    </div>
+                  )}
+                </Fragment>
+              ))}
             </div>
-          )}
+
+            <AdSlot format="rectangle" slot={adSlotEnd} />
+
+            {article.url && article.url.startsWith("http") && (
+              <div className="mt-8 p-6 bg-muted rounded-lg">
+                <p className="text-sm text-muted-foreground mb-3">{t("art.readOriginalPrompt")}</p>
+                <Button asChild data-testid="button-read-original">
+                  <a href={article.url} target="_blank" rel="noopener noreferrer nofollow">
+                    <ExternalLink className="h-4 w-4 mr-2" />
+                    {t("art.readOriginalBtn")}
+                  </a>
+                </Button>
+              </div>
+            )}
+          </div>
         </article>
 
         {/* Related articles */}

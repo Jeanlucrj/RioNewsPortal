@@ -655,13 +655,14 @@ ${sourceSummary}
 4. Tamanho proporcional aos fatos: entre 380 e 680 palavras densas (nunca encha linguiça).
 5. Estrutura mobile: parágrafos curtos (2 a 3 linhas cada), 3 subtítulos <h2> escaneáveis e fechamento prático <h2>O que muda para o carioca</h2> (ou <h2>Serviço</h2>) se houver dados práticos. Quando fizer sentido e for 100% sustentado pelas fontes, inclua ao final <h2>Perguntas frequentes</h2> com 2 pares curtos de <h3>Pergunta direta?</h3><p>Resposta objetiva em 1 a 2 frases.</p> (sem inventar fatos).
 6. Cite naturalmente o veículo ou órgão oficial de origem no texto.
-7. PROIBIDO usar clichês de IA: ${ANTI_CLICHE_LIST}.
+7. Formatação editorial limpa: NÃO repita o texto de "description" (lead) no primeiro parágrafo (ele já aparece como linha fina acima da foto). Destaque 1 a 2 dados, datas ou locais-chave por seção com <strong> (nunca frases inteiras). Use <ul><li> ao enumerar 3 ou mais itens concretos (horários, serviço, cardápio, roteiro). Use <blockquote><p>...</p></blockquote> apenas para falas diretas reais presentes nas fontes (nunca invente citações).
+8. PROIBIDO usar clichês de IA: ${ANTI_CLICHE_LIST}.
 
 ## Responda APENAS com JSON válido:
 {
   "title": "Título factual entre 60 e 80 caracteres",
   "description": "Lead direto em até 160 caracteres",
-  "content": "HTML semântico (<p>, <h2>, <strong>, <ul><li>). Sem <h1>.",
+  "content": "HTML semântico (<p>, <h2>, <h3>, <strong>, <ul><li>, <blockquote>). Sem <h1>.",
   "tags": ["tag1", "tag2", "tag3", "tag4"],
   "sources": ["Nome da fonte 1"]
 }`;
@@ -695,7 +696,7 @@ ${draft.content}
 ## Checklist do Editor Chefe:
 1. Remova QUALQUER frase vazia, repetição ou clichê de IA (${ANTI_CLICHE_LIST}).
 2. Remova ou corrija qualquer dado não sustentado pelas fontes.
-3. Quebre parágrafos longos em blocos curtos (2–3 linhas) adequados para celular e anúncios in-article.
+3. Quebre parágrafos longos em blocos curtos (2–3 linhas) adequados para celular e anúncios in-article. Garanta que o 1º <p> NÃO repita o lead ("description"), mantenha <strong> pontual em números/datas/locais, <ul><li> em listas de 3+ itens e <blockquote><p>...</p></blockquote> somente para citações reais das fontes.
 4. Gere exatamente 3 opções de título fortes para Google Discover (60–80 caracteres, factuais, que gerem curiosidade real sem clickbait enganoso e sem CAIXA ALTA). Escolha a melhor em "title".
 5. Dê uma nota honesta "qualityScore" de 0 a 10 (use < 7.5 se faltarem fatos concretos ou o texto estiver raso).
 6. Liste de 2 a 4 observações curtas em "reviewNotes".
@@ -706,7 +707,7 @@ ${draft.content}
   "title": "Melhor título escolhido",
   "titleOptions": ["Opção 1", "Opção 2", "Opção 3"],
   "description": "Lead final direto (máx 160 caracteres)",
-  "content": "HTML final revisado (<p>, <h2>, <strong>, <ul><li>)",
+  "content": "HTML final revisado (<p>, <h2>, <h3>, <strong>, <ul><li>, <blockquote>)",
   "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
   "qualityScore": 8.4,
   "reviewNotes": ["Observação 1", "Observação 2"],

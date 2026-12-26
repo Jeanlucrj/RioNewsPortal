@@ -78,7 +78,11 @@
 
   --font-sans: Inter, sans-serif;
   --font-serif: Playfair Display, serif;
+  --font-editorial: "Source Serif 4", Georgia, "Times New Roman", serif;
   --font-mono: Menlo, monospace;
+  --article-body: 220 15% 24%;
+  --article-strong: 220 20% 10%;
+  --article-rule: 220 15% 86%;
   --radius: .5rem;
   --shadow-2xs: 0px 1px 2px 0px hsl(220 15% 15% / 0.05);
   --shadow-xs: 0px 1px 3px 0px hsl(220 15% 15% / 0.08);
@@ -98,6 +102,7 @@
   --gastronomia: 25 90% 55%;
   --internacional: 210 70% 50%;
   --cidade: 195 85% 45%;
+  --vida-noturna: 245 70% 55%;
 
   /* Automatically computed borders - intensity can be controlled by the user by the --opaque-button-border-intensity setting */
 
@@ -218,6 +223,10 @@
   --gastronomia: 25 90% 60%;
   --internacional: 210 70% 60%;
   --cidade: 195 80% 55%;
+  --vida-noturna: 245 75% 68%;
+  --article-body: 215 16% 82%;
+  --article-strong: 210 20% 96%;
+  --article-rule: 220 16% 22%;
 
   /* Automatically computed borders - intensity can be controlled by the user by the --opaque-button-border-intensity setting */
   --sidebar-primary-border: hsl(var(--sidebar-primary));
@@ -601,5 +610,150 @@
 
   .redacao-cinema-ring {
     box-shadow: 0 12px 32px -12px hsl(var(--primary) / 0.28);
+  }
+}
+
+@layer components {
+  .editorial-body {
+    font-family: var(--font-editorial);
+    font-size: var(--article-font-size, 1.1875rem);
+    line-height: 1.8;
+    color: hsl(var(--article-body));
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
+    letter-spacing: -0.004em;
+  }
+
+  @media (max-width: 640px) {
+    .editorial-body {
+      font-size: var(--article-font-size-sm, 1.0625rem);
+      line-height: 1.74;
+    }
+  }
+
+  .editorial-body p {
+    margin-top: 0;
+    margin-bottom: 1.35em;
+    color: hsl(var(--article-body));
+    text-wrap: pretty;
+  }
+
+  .editorial-body p:last-child {
+    margin-bottom: 0;
+  }
+
+  .editorial-body strong,
+  .editorial-body b {
+    color: hsl(var(--article-strong));
+    font-weight: 600;
+  }
+
+  .editorial-body em,
+  .editorial-body i {
+    font-style: italic;
+  }
+
+  .editorial-body.editorial-dropcap .editorial-chunk-first > p:first-child::first-letter {
+    float: left;
+    font-family: var(--font-serif);
+    font-size: 3.6em;
+    line-height: 0.84;
+    font-weight: 700;
+    padding-right: 0.14em;
+    padding-top: 0.06em;
+    color: hsl(var(--article-accent, var(--primary)));
+  }
+
+  .editorial-body h2 {
+    font-family: var(--font-serif);
+    font-size: clamp(1.42rem, 2.3vw, 1.72rem);
+    line-height: 1.25;
+    font-weight: 700;
+    color: hsl(var(--article-strong));
+    margin-top: 2.35rem;
+    margin-bottom: 0.85rem;
+    padding-top: 1.35rem;
+    border-top: 1px solid hsl(var(--article-rule));
+    position: relative;
+    letter-spacing: -0.015em;
+  }
+
+  .editorial-body h2::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 0;
+    width: 44px;
+    height: 2px;
+    background: hsl(var(--article-accent, var(--primary)));
+  }
+
+  .editorial-body h3 {
+    font-family: var(--font-sans);
+    font-size: 1.1rem;
+    line-height: 1.4;
+    font-weight: 600;
+    color: hsl(var(--article-strong));
+    margin-top: 1.6rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .editorial-body ul,
+  .editorial-body ol {
+    margin: 1.25rem 0 1.5rem 0;
+    padding-left: 1.55rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .editorial-body ul {
+    list-style-type: disc;
+  }
+
+  .editorial-body ol {
+    list-style-type: decimal;
+  }
+
+  .editorial-body li {
+    color: hsl(var(--article-body));
+    padding-left: 0.2rem;
+  }
+
+  .editorial-body li::marker {
+    color: hsl(var(--article-accent, var(--primary)));
+    font-weight: 600;
+  }
+
+  .editorial-body blockquote {
+    margin: 1.85rem 0;
+    padding: 1rem 1.35rem;
+    border-left: 3px solid hsl(var(--article-accent, var(--primary)));
+    background: hsl(var(--muted) / 0.45);
+    border-radius: 0 0.5rem 0.5rem 0;
+    font-style: italic;
+    font-size: 1.05em;
+    line-height: 1.68;
+    color: hsl(var(--article-strong) / 0.92);
+  }
+
+  .editorial-body blockquote p:last-child {
+    margin-bottom: 0;
+  }
+
+  .editorial-body a {
+    color: hsl(var(--article-accent, var(--primary)));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+
+  .editorial-body a:hover {
+    opacity: 0.82;
+  }
+
+  .editorial-body hr {
+    margin: 2rem 0;
+    border-color: hsl(var(--article-rule));
   }
 }
