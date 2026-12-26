@@ -18,11 +18,24 @@ interface EditorialVideoResponse {
   query?: string;
 }
 
+/** Guides with their own hosted clip, keyed by tag, instead of a stock video picked by the API. */
+const GUIDE_VIDEOS: Record<string, string> = {
+  // Carlos Leandro Ramos / Pexels (35933207)
+  "o-que-fazer-no-rio": "/videos/guia-rio-corcovado-v1.mp4",
+};
+
+function getGuideVideo(tags: NewsArticle["tags"]): string | null {
+  if (!tags?.includes("guia-rio")) return null;
+  const tag = tags.find((t) => GUIDE_VIDEOS[t]);
+  return tag ? GUIDE_VIDEOS[tag] : null;
+}
+
 export function useEditorialVideo(
-  article: Pick<NewsArticle, "id" | "category" | "title" | "isManual" | "source">,
+  article: Pick<NewsArticle, "id" | "category" | "title" | "isManual" | "source" | "tags">,
   enabled = true
 ) {
   const isRedacao = isNewsroomArticle(article);
+  const guideVideo = getGuideVideo(article.tags);
   const { data, isLoading } = useQuery<EditorialVideoResponse>({
     queryKey: ["/api/media/editorial-video", "v3", article.id],
     queryFn: () =>
@@ -31,14 +44,15 @@ export function useEditorialVideo(
       ),
     staleTime: 60 * 60 * 1000,
     retry: 1,
-    enabled: enabled && isRedacao,
+    enabled: enabled && isRedacao && !guideVideo,
   });
 
+  if (guideVideo) return { videoUrl: enabled ? guideVideo : null, isLoading: false };
   return { videoUrl: data?.videoUrl ?? null, isLoading };
 }
 
 interface EditorialVideoLayerProps {
-  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source">;
+  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source" | "tags">;
   posterUrl: string;
   active?: boolean;
   eager?: boolean;
