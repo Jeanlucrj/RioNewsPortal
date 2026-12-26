@@ -116,7 +116,7 @@ export function NewsCard({ article, featured = false, cinematicVideo = false, on
             </span>
             {article.source && (
               <span className="truncate" data-testid={`text-source-${article.id}`}>
-                {article.source}
+                {article.source === "Diário do Carioca" ? "Olá Carioca" : article.source}
               </span>
             )}
           </div>

@@ -82,19 +82,28 @@ export interface IStorage {
   addNewsletterSubscriber(email: string): Promise<void>;
 }
 
+function normalizeBrandText(text?: string | null): string | undefined {
+  if (text === null || text === undefined) return undefined;
+  return text
+    .replace(/\bReda[çc][ãa]o\s+(?:do\s+)?Di[áa]rio\s+do\s+Carioca\b/gi, "Redação Olá Carioca")
+    .replace(/\b(?:O\s+)?Di[áa]rio\s+do\s+Carioca\b/gi, "Olá Carioca");
+}
+
 function mapArticle(article: any): NewsArticle {
   return {
     id: article.id,
-    title: article.title,
+    title: article.isManual ? (normalizeBrandText(article.title) || article.title) : article.title,
     slug: article.slug || undefined,
-    description: article.description,
-    content: article.isManual ? (article.content || undefined) : undefined,
+    description: article.isManual
+      ? (normalizeBrandText(article.description) || article.description)
+      : article.description,
+    content: article.isManual ? normalizeBrandText(article.content) : undefined,
     imageUrl: article.imageUrl || undefined,
     category: article.category as NewsCategory,
-    source: article.source,
+    source: normalizeBrandText(article.source) || article.source,
     publishedAt: article.publishedAt.toISOString(),
     url: article.url,
-    author: article.author || undefined,
+    author: normalizeBrandText(article.author),
     views: article.views ?? 0,
     tags: Array.isArray(article.tags) ? article.tags : [],
     isManual: article.isManual,

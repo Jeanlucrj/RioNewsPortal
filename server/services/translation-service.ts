@@ -22,6 +22,13 @@ const LANG_NAMES: Record<"en" | "es", string> = {
 const SPANISH_STRICT_RULES = `
 IMPORTANT FOR SPANISH: Translate 100% into natural Spanish. NEVER leave Portuguese words or Portuñol (e.g., Prefeitura->Alcaldía, Prefeito->Alcalde, quarta-feira->miércoles, terça-feira->martes, quinta-feira->jueves, sexta-feira->viernes, trânsito->tránsito, operação->operativo, ceias->cenas, às->a las, entrou em->entró en, terá->tendrá, acompanhar->seguir, do/da/no/na->del/de la/en el/en la, município->municipio, hemodiálise->hemodiálisis, saúde->salud, notícias->noticias, ônibus->autobuses, cobradores->cobradores, ingressos->entradas, próximo->próximo, amanhã->mañana, ontem->ayer, hoje->hoy). Keep ONLY official proper names unchanged (Rio de Janeiro / Río de Janeiro, Copacabana, Largo da Carioca, Maracanã, Sopão do Bem, MetrôRio, CET-Rio, Flamengo, Fluminense, Vasco, Botafogo, São Paulo, Campo Grande).`;
 
+function normalizeBrandName(text?: string | null): string {
+  if (!text) return "";
+  return text
+    .replace(/\bReda[çc][ãa]o\s+(?:do\s+)?Di[áa]rio\s+do\s+Carioca\b/gi, "Redação Olá Carioca")
+    .replace(/\b(?:O\s+)?Di[áa]rio\s+do\s+Carioca\b/gi, "Olá Carioca");
+}
+
 const WHITELIST_PROPER_NOUNS = [
   "São Paulo",
   "Maracanã",
@@ -374,9 +381,9 @@ export async function translateArticlesList(
     if (!tr) return a;
     return {
       ...a,
-      title: tr.title || a.title,
-      description: tr.description || a.description,
-      content: tr.content || a.content,
+      title: normalizeBrandName(tr.title || a.title),
+      description: normalizeBrandName(tr.description || a.description),
+      content: tr.content ? normalizeBrandName(tr.content) : a.content,
     };
   });
 
@@ -453,9 +460,9 @@ export async function translateSingleArticle(
         return {
           article: {
             ...article,
-            title: cached.title,
-            description: cached.description,
-            content: cached.content ?? article.content,
+            title: normalizeBrandName(cached.title),
+            description: normalizeBrandName(cached.description),
+            content: cached.content ? normalizeBrandName(cached.content) : article.content,
           },
           complete: true,
         };
@@ -530,9 +537,9 @@ ${JSON.stringify({
       return {
         article: {
           ...article,
-          title: translatedTitle,
-          description: translatedDesc,
-          content: translatedContent ?? article.content,
+          title: normalizeBrandName(translatedTitle),
+          description: normalizeBrandName(translatedDesc),
+          content: translatedContent ? normalizeBrandName(translatedContent) : article.content,
         },
         complete: true,
       };
