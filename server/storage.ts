@@ -70,6 +70,7 @@ export interface IStorage {
   saveNews(articles: NewsArticle[]): Promise<number>;
   getNews(category?: NewsCategory, limit?: number, offset?: number): Promise<NewsArticle[]>;
   getNewsPage(options: { category?: NewsCategory; limit: number; offset: number; sort?: "recentes" | "popular" }): Promise<{ news: NewsArticle[]; total: number }>;
+  getGuides(): Promise<NewsArticle[]>;
   getOriginalArticles(limit: number, since?: Date): Promise<NewsArticle[]>;
   getNewsById(id: string, includeDrafts?: boolean): Promise<NewsArticle | undefined>;
   getAllNewsForAdmin(category?: NewsCategory): Promise<NewsArticle[]>;
@@ -98,7 +99,8 @@ function mapArticle(article: any): NewsArticle {
       ? (normalizeBrandText(article.description) || article.description)
       : article.description,
     content: article.isManual ? normalizeBrandText(article.content) : undefined,
-    imageUrl: article.imageUrl || undefined,
+    guideUpdate: article.guideUpdate ?? undefined,
+    imageUrl: article.guideUpdate?.poster || article.imageUrl || undefined,
     category: article.category as NewsCategory,
     source: normalizeBrandText(article.source) || article.source,
     publishedAt: article.publishedAt.toISOString(),
@@ -502,6 +504,14 @@ export class MemStorage implements IStorage {
   }
 
   // Published originals with a full body, without the 7-day window (sitemaps and RSS)
+  async getGuides(): Promise<NewsArticle[]> {
+    const guides = await db.select().from(newsArticlesTable).where(and(
+      eq(newsArticlesTable.isManual, true), eq(newsArticlesTable.isDraft, false),
+      sql`${newsArticlesTable.tags}::jsonb @> '["guia-rio"]'::jsonb`
+    )).orderBy(desc(newsArticlesTable.publishedAt));
+    return guides.map(mapArticle);
+  }
+
   async getOriginalArticles(limit: number, since?: Date): Promise<NewsArticle[]> {
     const rows = await db.select().from(newsArticlesTable)
       .where(

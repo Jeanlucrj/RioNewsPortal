@@ -40,10 +40,14 @@ export type User = typeof users.$inferSelect;
 export type RegisterUser = z.infer<typeof registerUserSchema>;
 export type LoginUser = z.infer<typeof loginUserSchema>;
 
+export interface GuideEntry { title: string; slug: string; start: string; end: string; venue: string }
+export interface GuideUpdate { checked: string; updatedAt?: string; entries: GuideEntry[]; mediaMonth?: string; videoUrl?: string; poster?: string; edition?: number }
+
 export const newsArticles = pgTable("news_articles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   title: text("title").notNull(),
   slug: text("slug").unique(),
+  guideUpdate: json("guide_update").$type<GuideUpdate>(),
   description: text("description").notNull(),
   content: text("content"),
   imageUrl: text("image_url"),
@@ -176,6 +180,7 @@ export interface NewsArticle {
   id: string;
   title: string;
   slug?: string;
+  guideUpdate?: GuideUpdate;
   description: string;
   content?: string;
   imageUrl?: string;

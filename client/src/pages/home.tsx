@@ -1,3 +1,4 @@
+import { currentEntries } from "@shared/guides";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
@@ -53,6 +54,14 @@ export default function Home() {
     queryFn: () => fetch(withLangParam("/api/news/guides", lang)).then((r) => (r.ok ? r.json() : [])),
     placeholderData: keepPreviousData,
     staleTime: 10 * 60 * 1000,
+    refetchInterval: 10 * 60 * 1000,
+  });
+
+  const featuredEvents = new Set<string>();
+  const highlights = guides.map(guide => {
+    const entry = currentEntries(guide.guideUpdate).find(item => !featuredEvents.has(item.slug));
+    if (entry) featuredEvents.add(entry.slug);
+    return entry?.slug;
   });
 
   const { data: mostRead } = useQuery<NewsArticle[]>({
@@ -465,7 +474,7 @@ export default function Home() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {guides.map((guide, idx) => (
                       <RevealOnScroll key={guide.id} delayMs={(idx % 3) * 60}>
-                        <NewsCard article={guide} />
+                        <NewsCard article={guide} guideHighlight={highlights[idx]} />
                       </RevealOnScroll>
                     ))}
                   </div>

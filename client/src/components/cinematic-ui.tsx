@@ -36,16 +36,16 @@ const GUIDE_VIDEOS: Record<string, string> = {
 
 function getGuideVideo(tags: NewsArticle["tags"]): string | null {
   if (!tags?.includes("guia-rio")) return null;
-  const tag = tags.find((t) => GUIDE_VIDEOS[t]);
+  const tag = tags.map(t => t.replace(/^(carnaval|reveillon)-20\d{2}$/, "$1-2027")).find(t => GUIDE_VIDEOS[t]);
   return tag ? GUIDE_VIDEOS[tag] : null;
 }
 
 export function useEditorialVideo(
-  article: Pick<NewsArticle, "id" | "category" | "title" | "isManual" | "source" | "tags">,
+  article: Pick<NewsArticle, "id" | "category" | "title" | "isManual" | "source" | "tags" | "guideUpdate">,
   enabled = true
 ) {
   const isRedacao = isNewsroomArticle(article);
-  const guideVideo = getGuideVideo(article.tags);
+  const guideVideo = article.guideUpdate?.videoUrl || getGuideVideo(article.tags);
   const { data, isLoading } = useQuery<EditorialVideoResponse>({
     queryKey: ["/api/media/editorial-video", "v4", article.id, article.title],
     queryFn: () =>
@@ -62,7 +62,7 @@ export function useEditorialVideo(
 }
 
 interface EditorialVideoLayerProps {
-  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source" | "tags">;
+  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source" | "tags" | "guideUpdate">;
   posterUrl: string;
   active?: boolean;
   eager?: boolean;

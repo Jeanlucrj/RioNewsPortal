@@ -1,3 +1,4 @@
+import { currentEntries, guideDate } from "@shared/guides";
 import { Link } from "wouter";
 import { Calendar } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -12,6 +13,7 @@ interface NewsCardProps {
   article: NewsArticle;
   featured?: boolean;
   cinematicVideo?: boolean;
+  guideHighlight?: string;
   onClick?: () => void;
 }
 
@@ -26,14 +28,16 @@ const categoryColors: Record<string, string> = {
   cidade: "bg-teal-500 hover:bg-teal-600 text-white border-0",
 };
 
-export function NewsCard({ article, featured = false, cinematicVideo = false, onClick }: NewsCardProps) {
+export function NewsCard({ article, guideHighlight, featured = false, cinematicVideo = false, onClick }: NewsCardProps) {
   const { lang, categoryLabel, dateLocale } = useLanguage();
 
-  const timeAgo = formatDistanceToNow(new Date(article.publishedAt), {
+  const timeAgo = formatDistanceToNow(new Date(article.guideUpdate?.updatedAt || article.publishedAt), {
     addSuffix: true,
     locale: dateLocale,
   });
 
+  const agenda = currentEntries(article.guideUpdate);
+  const next = agenda.find(e => e.slug === guideHighlight) || agenda[0];
   const imageUrl = article.imageUrl || getDefaultImage(
     article.category,
     article.title,
@@ -107,12 +111,12 @@ export function NewsCard({ article, featured = false, cinematicVideo = false, on
             className={`text-muted-foreground mb-4 ${featured ? "text-base line-clamp-3" : "text-sm line-clamp-2"}`}
             data-testid={`text-description-${article.id}`}
           >
-            {article.description}
+            {next ? guideDate(next, lang) + " · " + next.title : article.description}
           </p>
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <span className="flex items-center gap-1">
               <Calendar className="h-4 w-4" />
-              {timeAgo}
+              {article.guideUpdate?.updatedAt && (lang === "en" ? "Updated " : lang === "es" ? "Actualizado " : "Atualizado ")}{timeAgo}
             </span>
             {article.source && (
               <span className="truncate" data-testid={`text-source-${article.id}`}>

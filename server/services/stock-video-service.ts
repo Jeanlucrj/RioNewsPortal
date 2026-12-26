@@ -162,7 +162,7 @@ function pexelsSlugToDescription(pageUrl?: string): string {
   }
 }
 
-async function searchPexelsVideoCandidates(
+export async function searchPexelsVideoCandidates(
   query: string,
   usedUrls: Set<string>,
   limit = 8
@@ -239,7 +239,7 @@ async function searchPexelsVideoCandidates(
   }
 }
 
-async function searchPixabayVideoCandidates(
+export async function searchPixabayVideoCandidates(
   query: string,
   usedUrls: Set<string>,
   limit = 8
@@ -297,7 +297,7 @@ async function searchPixabayVideoCandidates(
   }
 }
 
-async function verifyVideoPlayable(url: string): Promise<boolean> {
+export async function verifyVideoPlayable(url: string): Promise<boolean> {
   try {
     const resp = await fetch(url, {
       method: "HEAD",

@@ -1,3 +1,4 @@
+import { currentEntries, guideDate, guideLink } from "@shared/guides";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Fragment, useEffect, useState, type CSSProperties } from "react";
@@ -232,7 +233,7 @@ export default function Article() {
     );
   }
 
-  const timeAgo = formatDistanceToNow(new Date(article.publishedAt), {
+  const timeAgo = formatDistanceToNow(new Date(article.guideUpdate?.updatedAt || article.publishedAt), {
     addSuffix: true,
     locale: dateLocale || ptBR,
   });
@@ -262,7 +263,7 @@ export default function Article() {
       "height": 675,
     },
     "datePublished": publishedIso,
-    "dateModified": publishedIso,
+    "dateModified": article.guideUpdate?.updatedAt || publishedIso,
     "mainEntityOfPage": {
       "@type": "WebPage",
       "@id": pageUrl,
@@ -338,7 +339,7 @@ export default function Article() {
           <div className="flex flex-wrap items-center gap-4 mb-8 text-sm text-muted-foreground">
             <span className="flex items-center gap-2">
               <Calendar className="h-4 w-4" />
-              {timeAgo}
+              {article.guideUpdate?.updatedAt && (lang === "en" ? "Updated " : lang === "es" ? "Actualizado " : "Atualizado ")}{timeAgo}
             </span>
             <span className="flex items-center gap-1.5" data-testid="text-reading-time">
               <Clock className="h-4 w-4" />
@@ -388,6 +389,26 @@ export default function Article() {
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
             </div>
+          )}
+
+          {article.guideUpdate && (
+            <section className="mb-8 rounded-xl border border-primary/30 bg-card p-5" aria-labelledby="guide-program">
+              <h2 id="guide-program" className="text-2xl font-serif font-bold">
+                {lang === "en" ? "Upcoming events" : lang === "es" ? "Agenda de eventos" : "Programação no Rio"}
+              </h2>
+              <ul className="divide-y divide-border">
+                {currentEntries(article.guideUpdate).map(item => (
+                  <li key={item.slug} className="py-4">
+                    <span className="block text-sm font-medium text-primary">{guideDate(item, lang)}</span>
+                    <a className="font-semibold hover:underline" href={guideLink(item)} target="_blank" rel="noopener noreferrer">{item.title}</a>
+                    {item.venue && <p className="text-sm text-muted-foreground">{item.venue}</p>}
+                  </li>
+                ))}
+              </ul>
+              <a className="block mt-2 text-sm underline" href="https://www.riotur.rio/ano-inteiro" target="_blank" rel="noopener noreferrer">
+                {lang === "en" ? "Check times and the full schedule at Riotur" : lang === "es" ? "Consulta horarios y agenda completa en Riotur" : "Confira horários e programação completa na Riotur"}
+              </a>
+            </section>
           )}
 
           {/* Share bar */}

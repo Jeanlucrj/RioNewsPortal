@@ -585,10 +585,7 @@ ${articles.map(article => `  <url>
   app.get("/api/news/guides", async (req, res) => {
     const lang = parseLang(req.query.lang);
     try {
-      const originals = await storage.getOriginalArticles(100);
-      const guides = originals.filter(
-        (a) => Array.isArray(a.tags) && a.tags.includes("guia-rio")
-      );
+      const guides = await storage.getGuides();
       const { articles: localized, complete } = await translateArticlesList(guides, lang);
       if (complete) setPublicCache(res, 600, 3600); else setNoStoreCache(res);
       res.json(localized);
@@ -1517,7 +1514,8 @@ ${articles.map(article => `  <url>
   // ========== SITEMAP ==========
   app.get("/sitemap.xml", async (req, res) => {
     try {
-      const articles = await storage.getOriginalArticles(5000);
+      const [originals, guides] = await Promise.all([storage.getOriginalArticles(5000), storage.getGuides()]);
+      const articles = [...guides, ...originals.filter(a => !a.tags?.includes("guia-rio"))];
       const baseUrl = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
       const categories = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade"];
@@ -1539,7 +1537,7 @@ ${articles.map(article => `  <url>
 
       const articleUrls: SitemapUrl[] = articles.map(a => ({
         loc:        `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
-        lastmod:    new Date(a.publishedAt).toISOString().split("T")[0],
+        lastmod:    new Date(a.guideUpdate?.updatedAt || a.publishedAt).toISOString().split("T")[0],
         priority:   Array.isArray(a.tags) && a.tags.includes("guia-rio") ? "0.95" : "0.9",
         changefreq: "weekly",
       }));

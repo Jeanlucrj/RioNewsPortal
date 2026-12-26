@@ -142,7 +142,7 @@ async function callLLM(
   return geminiJson(prompt, systemPrompt);
 }
 
-async function callFastLLM(
+export async function callFastLLM(
   prompt: string,
   provider: "anthropic" | "gemini" | "groq",
   systemPrompt?: string

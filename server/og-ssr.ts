@@ -1,3 +1,5 @@
+import { currentEntries, guideDate, guideLink } from "../shared/guides.js";
+
 function escAttr(value: string): string {
   return String(value || "")
     .replace(/&/g, "&amp;")
@@ -184,12 +186,13 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
   try {
     const { storage } = await import("./storage.js");
     const baseUrl = getBaseUrl(req);
-    const [allOriginals, recent] = await Promise.all([
+    const [allOriginals, recent, guides] = await Promise.all([
       storage.getOriginalArticles(30),
       storage.getNews(undefined, 12, 0),
+      storage.getGuides(),
     ]);
 
-    const guides = allOriginals.filter((a) => Array.isArray(a.tags) && a.tags.includes("guia-rio"));
+
     const originals = allOriginals
       .filter((a) => !(Array.isArray(a.tags) && a.tags.includes("guia-rio")))
       .slice(0, 10);
@@ -661,7 +664,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
         height: 675,
       },
       datePublished: publishedIso,
-      dateModified: publishedIso,
+      dateModified: article.guideUpdate?.updatedAt || publishedIso,
       inLanguage: "pt-BR",
       mainEntityOfPage: {
         "@type": "WebPage",
@@ -737,6 +740,9 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
           <p>${description}</p>
           <p><strong>Fonte:</strong> ${escAttr(displaySource)} | <strong>Editoria:</strong> ${escAttr(catMeta.label)}</p>
           <img src="${image}" width="1200" height="675" alt="${title}" />
+          ${article.guideUpdate ? `<section><h2>Programação no Rio</h2><ul>${currentEntries(article.guideUpdate).map(item =>
+            `<li>${guideDate(item)} · <a href="${guideLink(item)}">${escAttr(item.title)}</a> ${escAttr(item.venue)}</li>`
+          ).join("")}</ul><a href="https://www.riotur.rio/ano-inteiro">Programação completa na Riotur</a></section>` : ""}
           ${bodyContent}
         </article>
       </main>
@@ -819,7 +825,7 @@ export async function buildLlmsTxt(baseUrl: string): Promise<string> {
   const cleanBase = baseUrl.replace(/\/$/, "");
   const { storage } = await import("./storage.js");
   const allOriginals = await storage.getOriginalArticles(40);
-  const guides = allOriginals.filter((a) => Array.isArray(a.tags) && a.tags.includes("guia-rio"));
+  const guides = await storage.getGuides();
   const originals = allOriginals
     .filter((a) => !(Array.isArray(a.tags) && a.tags.includes("guia-rio")))
     .slice(0, 25);
