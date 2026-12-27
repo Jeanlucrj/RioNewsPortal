@@ -86,7 +86,7 @@ export function Header() {
                     size="sm"
                     className={`relative px-2 2xl:px-2.5 text-[13px] 2xl:text-sm whitespace-nowrap ${
                       cat.isMetro
-                        ? "font-serif italic font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300"
+                        ? "font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300"
                         : isActive(`/categoria/${cat.id}`)
                           ? "text-foreground"
                           : ""
@@ -183,20 +183,23 @@ export function Header() {
                 ))}
               </div>
               {categoryIds.map((cat) => (
-                <Link key={cat.id} href={`/categoria/${cat.id}`}>
-                  <Button
-                    variant="ghost"
-                    className={`w-full justify-start ${isActive(`/categoria/${cat.id}`) ? "bg-accent" : ""} ${
-                      cat.isMetro
-                        ? "font-serif italic font-semibold text-rose-600 dark:text-rose-400 border-t border-border/60 rounded-t-none pt-3 mt-2"
-                        : ""
-                    }`}
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    data-testid={`link-mobile-category-${cat.id}`}
-                  >
-                    {categoryLabel(cat.id)}
-                  </Button>
-                </Link>
+                <div key={cat.id}>
+                  {cat.isMetro && <div className="my-2 border-t border-border/60" />}
+                  <Link href={`/categoria/${cat.id}`}>
+                    <Button
+                      variant="ghost"
+                      className={`w-full justify-start ${isActive(`/categoria/${cat.id}`) ? "bg-accent" : ""} ${
+                        cat.isMetro
+                          ? "font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300"
+                          : ""
+                      }`}
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      data-testid={`link-mobile-category-${cat.id}`}
+                    >
+                      {categoryLabel(cat.id)}
+                    </Button>
+                  </Link>
+                </div>
               ))}
             </nav>
           )}

@@ -107,7 +107,7 @@ export function Footer() {
                     href={`/categoria/${cat}`}
                     className={`block text-sm hover:text-foreground ${
                       cat === "regiao-metropolitana"
-                        ? "font-serif italic text-rose-600 dark:text-rose-400"
+                        ? "font-medium text-rose-600 dark:text-rose-400"
                         : "text-muted-foreground"
                     }`}
                     data-testid={`link-footer-${cat}`}
