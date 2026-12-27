@@ -225,6 +225,10 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
           },
           areaServed: "Rio de Janeiro, Brazil",
           publishingPrinciples: `${baseUrl}/sobre`,
+          sameAs: [
+            "https://www.instagram.com/olacarioca.oficial/",
+            "https://www.facebook.com/olacarioca.oficial",
+          ],
           description: pageDesc,
         },
         {

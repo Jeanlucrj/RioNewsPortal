@@ -1,6 +1,6 @@
 import { articleHref } from "@shared/article-languages";
 import { Link } from "wouter";
-import { Facebook, Instagram, Twitter } from "lucide-react";
+import { Facebook, Instagram } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BreakingNewsTicker } from "@/components/breaking-news-ticker";
@@ -139,17 +139,12 @@ export function Footer() {
               <h4 className="font-semibold mb-4">{t("footer.social")}</h4>
               <div className="flex gap-2">
                 <Button variant="outline" size="icon" asChild data-testid="button-social-instagram">
-                  <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+                  <a href="https://www.instagram.com/olacarioca.oficial/" target="_blank" rel="noopener noreferrer" aria-label="Instagram @olacarioca.oficial">
                     <Instagram className="h-5 w-5" />
                   </a>
                 </Button>
-                <Button variant="outline" size="icon" asChild data-testid="button-social-twitter">
-                  <a href="https://twitter.com" target="_blank" rel="noopener noreferrer" aria-label="Twitter">
-                    <Twitter className="h-5 w-5" />
-                  </a>
-                </Button>
                 <Button variant="outline" size="icon" asChild data-testid="button-social-facebook">
-                  <a href="https://facebook.com" target="_blank" rel="noopener noreferrer" aria-label="Facebook">
+                  <a href="https://www.facebook.com/olacarioca.oficial" target="_blank" rel="noopener noreferrer" aria-label="Facebook Olá Carioca">
                     <Facebook className="h-5 w-5" />
                   </a>
                 </Button>
