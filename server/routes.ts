@@ -530,7 +530,7 @@ ${articles.map(article => `  <url>
       ]);
       if (total === 0) throw new Error("empty");
       const { articles: localized, complete } = await translateArticlesList(news, lang);
-      if (complete) {
+      if (complete && category !== "cidade") {
         setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
       } else {
         setNoStoreCache(res);
@@ -538,9 +538,12 @@ ${articles.map(article => `  <url>
       res.json({ news: localized, total, page, limit, lang });
     } catch {
       let all = await getNewsFromRSSCache(category);
+      if (category === "cidade" && sortBy === "recentes") {
+        all = [...all].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+      }
       const total = all.length;
       const { articles: localized, complete } = await translateArticlesList(all.slice(offset, offset + limit), lang);
-      if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
+      if (complete && category !== "cidade") setPublicCache(res, 60, 300); else setNoStoreCache(res);
       res.json({ news: localized, total, page, limit, lang });
     }
   });

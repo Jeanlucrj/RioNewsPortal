@@ -127,7 +127,7 @@ export default function Article() {
 
   // Related articles (same category, excluding current)
   const { data: relatedPage } = useQuery<NewsPage>({
-    queryKey: ["/api/news/category", article?.category, "recentes", 1, lang],
+    queryKey: ["/api/news/category", article?.category, "recentes", 1, lang, 9],
     queryFn: () =>
       fetch(
         withLangParam(`/api/news/category/${article!.category}?page=1&limit=9`, lang)

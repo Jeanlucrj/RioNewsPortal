@@ -120,6 +120,7 @@ function recentNewsFilter(category?: NewsCategory) {
 // Category listings prioritize Redação originals from the last 48h; general feed shows imaged items first
 function recentNewsOrder(category?: NewsCategory) {
   const byDate = [desc(newsArticlesTable.publishedAt), newsArticlesTable.id];
+  if (category === "cidade") return byDate;
   const recentOriginalFirst = sql`(NOT (${newsArticlesTable.isManual} = true AND ${newsArticlesTable.publishedAt} >= NOW() - INTERVAL '48 hours'))`;
   return category
     ? [recentOriginalFirst, ...byDate]

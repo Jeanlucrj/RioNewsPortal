@@ -44,6 +44,7 @@ export default function Category() {
   }, [category]);
 
   const sortParam = filter === "populares" ? "popular" : "recentes";
+  const liveCity = category === "cidade" && sortParam === "recentes";
   const { data: newsPage, isLoading, isFetching, isPlaceholderData } = useQuery<NewsPage>({
     queryKey: ["/api/news/category", category, sortParam, page, lang],
     queryFn: () =>
@@ -54,7 +55,9 @@ export default function Category() {
         )
       ).then((r) => r.json()),
     placeholderData: keepPreviousData,
-    staleTime: 5 * 60 * 1000,
+    staleTime: liveCity ? 0 : 5 * 60 * 1000,
+    refetchOnWindowFocus: liveCity,
+    refetchInterval: liveCity && page === 1 ? 60_000 : false,
     enabled: !!category,
   });
 
