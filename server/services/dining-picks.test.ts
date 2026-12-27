@@ -6,6 +6,7 @@ import { rioDay, type DiningVenue } from "../../shared/dining.js";
 const places: DiningVenue[] = Array.from({ length: 563 }, (_, i) => ({
   id: String(i), slug: "bar-" + i, title: "Bar " + i, kind: "bar",
   neighborhood: "Bairro " + (i % 20), cuisines: [],
+  image: `https://media.riotur.rio/sample-${i}.webp`,
 }));
 
 test("o rodízio percorre todos os 563 locais antes de repetir", () => {
@@ -35,4 +36,14 @@ test("sete novidades ocupam cinco vagas e as duas seguintes, sem repetir", () =>
 test("virada do dia no Rio", () => {
   assert.equal(rioDay(new Date("2026-12-27T02:59:59Z")), "2026-12-26");
   assert.equal(rioDay(new Date("2026-12-27T03:00:00Z")), "2026-12-27");
+});
+
+test("ignora locais sem foto ao sortear as cinco dicas", () => {
+  const mixed = [
+    ...Array.from({ length: 10 }, (_, i) => ({ ...places[i], id: "noimg-" + i, image: undefined })),
+    ...places.slice(10, 20),
+  ];
+  const picks = pickFive(mixed, new Map(), new Map());
+  assert.equal(picks.length, 5);
+  assert.ok(picks.every(p => Boolean(p.image)));
 });

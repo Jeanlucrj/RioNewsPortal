@@ -111,7 +111,7 @@ export function DailyVenue({ venue }: { venue: DiningVenue }) {
         </div>
       )}
       <div className="p-4 sm:p-6">
-        <span className="inline-flex rounded-md bg-orange-700 text-white text-xs font-bold uppercase tracking-wide px-3 py-1">{label} · Riotur</span>
+        <span className="inline-flex rounded-md bg-orange-700 text-white text-xs font-bold uppercase tracking-wide px-3 py-1">{label} - Olá Carioca</span>
         <h3 className="mt-3 text-base sm:text-xl font-semibold leading-snug group-hover:text-orange-500">
           {venue.title} <ArrowUpRight className="inline size-4" />
         </h3>
