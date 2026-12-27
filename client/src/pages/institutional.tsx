@@ -22,15 +22,15 @@ function InstitutionalLayout({
   return (
     <div className="min-h-screen flex flex-col">
       <Header />
-      <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-12">
+      <main className="flex-1 max-w-[680px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-12">
         <nav className="text-sm text-muted-foreground mb-6">
           <Link href="/" className="hover:text-foreground">Home</Link>
           {" / "}
           <span>{title}</span>
         </nav>
         <h1 className="text-3xl sm:text-4xl font-bold font-serif mb-3">{title}</h1>
-        <p className="text-muted-foreground mb-8 pb-6 border-b">{description}</p>
-        <div className="prose prose-lg dark:prose-invert max-w-none space-y-4">
+        <p className="text-lg text-muted-foreground leading-relaxed mb-8 pb-6 border-b">{description}</p>
+        <div className="editorial-body">
           {children}
         </div>
       </main>
