@@ -1287,7 +1287,7 @@ ${articles.map(article => `  <url>
           name: "RSS Feeds (Portais ativos)",
           configured: true,
           status: "active",
-          message: "Agência Brasil, CNN Brasil, Metrópoles, Jornal O Dia, GloboEsporte, Veja Rio, Gazeta do Povo, BBC Brasil, Prefeitura do Rio",
+          message: "Agência Brasil, CNN Brasil, Metrópoles, Jornal O Dia, GloboEsporte, Veja Rio, Gazeta do Povo, BBC Brasil, Prefeitura do Rio (CET-Rio, Transportes e BRT), COR-Rio (trânsito, metrô e Alerta Rio)",
         },
         events_feeds: {
           name: "Eventos RJ (Veja Rio Programe-se + Blogger)",

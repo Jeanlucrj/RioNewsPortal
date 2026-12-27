@@ -4,6 +4,7 @@ import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { detectCategory } from "../../shared/categorization.js";
 import { extractTags } from "../../shared/tags.js";
 import { randomUUID } from "crypto";
+import { newsKey } from "./news-key.js";
 import { normalizeImageKey } from "./stock-image-service.js";
 import { db } from "../../db/index.js";
 import { newsArticles as newsArticlesTable } from "../../shared/schema.js";
@@ -122,6 +123,37 @@ const RSS_FEEDS: RSSFeed[] = [
     url: "https://prefeitura.rio/categoria/noticias/cet-rio/feed",
     category: "cidade",
   },
+  // Canais específicos antes dos gerais para preservar a atribuição na deduplicação.
+  {
+    name: "Prefeitura do Rio - BRT",
+    url: "https://prefeitura.rio/tag/brt/feed/",
+    category: "cidade",
+  },
+  {
+    name: "Prefeitura do Rio - Transportes",
+    url: "https://prefeitura.rio/categoria/transportes/feed/",
+    category: "cidade",
+  },
+  {
+    name: "Prefeitura do Rio",
+    url: "https://prefeitura.rio/feed/",
+    category: "cidade",
+  },
+  {
+    name: "COR-Rio - Trânsito",
+    url: "https://cor.rio/?s=CET-Rio&feed=rss2",
+    category: "cidade",
+  },
+  {
+    name: "COR-Rio - Metrô",
+    url: "https://cor.rio/?s=Metr%C3%B4Rio&feed=rss2",
+    category: "cidade",
+  },
+  {
+    name: "COR-Rio",
+    url: "https://cor.rio/feed/",
+    category: "cidade",
+  },
 ];
 
 export class RSSService {
@@ -166,15 +198,6 @@ export class RSSService {
     } catch {
       return trimmed.replace(/#.*$/, "").trim();
     }
-  }
-
-  private normalizeTitleKey(title: string): string {
-    return title
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
   }
 
   private decodeHtmlEntities(value: string): string {
@@ -340,7 +363,20 @@ export class RSSService {
         feed.items
           .filter((item: any) => item.title && item.link)
           .map(async (item: any): Promise<NewsArticle | null> => {
-            let htmlContent = item['content:encoded'] || item.content || item.summary || "";
+            const htmlContent = item['content:encoded'] || item.content || item.summary || "";
+            const rawDate = item.isoDate || item.pubDate;
+            const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
+            if (!Number.isFinite(parsedMs)) return null;
+
+            // O COR também distribui os boletins do Sistema Alerta Rio.
+            const forecast = feedName.startsWith("COR-Rio") &&
+              item.categories?.includes("Previsão do Tempo");
+            const age = Date.now() - parsedMs;
+            const hour = 3600000;
+            const maxHours = forecast ? 12 : feedName.startsWith("COR-Rio") ? 24 : 7 * 24;
+            if (age < -24 * hour || age > maxHours * hour) return null;
+            const source = forecast && /alerta rio/i.test(htmlContent)
+              ? "COR-Rio - Alerta Rio" : feedName;
             let description = this.stripHtml(item.contentSnippet || htmlContent);
 
             // Clean up RSS garbage text (e.g., Globo feeds)
@@ -434,20 +470,6 @@ export class RSSService {
                 ? rawGuid
                 : cleanLink || (rawGuid && !this.isGenericGuidUrl(rawGuid) ? rawGuid : randomUUID());
 
-            const rawDate = item.isoDate || item.pubDate;
-            const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;
-            if (!rawDate || Number.isNaN(parsedMs)) {
-              console.warn(`[RSS] Ignorado sem data confiável (${feedName}): "${String(item.title).slice(0, 60)}"`);
-              return null;
-            }
-            const nowMs = Date.now();
-            const maxAgeMs = 7 * 24 * 60 * 60 * 1000;
-            const maxFutureMs = 24 * 60 * 60 * 1000;
-            if (nowMs - parsedMs > maxAgeMs || parsedMs - nowMs > maxFutureMs) {
-              console.warn(`[RSS] Ignorado fora da janela de 7 dias (${feedName}, ${new Date(parsedMs).toISOString().slice(0, 10)}): "${String(item.title).slice(0, 60)}"`);
-              return null;
-            }
-
             return {
               id: canonicalId,
               title: item.title,
@@ -455,7 +477,7 @@ export class RSSService {
               content: undefined,
               imageUrl,
               category,
-              source: feedName,
+              source,
               isManual: false,
               isDraft: radarOnly,
               publishedAt: new Date(parsedMs).toISOString(),
@@ -496,10 +518,20 @@ export class RSSService {
       console.warn("⚠️  [RSS] Não foi possível pré-carregar imagens existentes:", e?.message || e);
     }
 
-    for (const feed of RSS_FEEDS) {
-      const articles = await this.fetchRSSFeed(feed.url, feed.name, feed.category, sharedUsedImageUrls);
+    // Limita a concorrência e mantém a ordem de prioridade mesmo com respostas fora de ordem.
+    const results: NewsArticle[][] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < RSS_FEEDS.length) {
+        const index = next++;
+        const feed = RSS_FEEDS[index];
+        results[index] = await this.fetchRSSFeed(feed.url, feed.name, feed.category, sharedUsedImageUrls);
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    for (const articles of results) {
       for (const article of articles) {
-        const titleKey = this.normalizeTitleKey(article.title);
+        const titleKey = newsKey(article);
         if (!titleKey) continue;
 
         const existing = byTitle.get(titleKey);

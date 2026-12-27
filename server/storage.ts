@@ -5,17 +5,9 @@ import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSub
 import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
+import { newsKey } from "./services/news-key.js";
 
 const SITE_URL = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
-
-function normalizeTitleKey(title: string): string {
-  return (title || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
 
 function stripUrlFragment(raw?: string | null): string {
   if (!raw) return "";
@@ -43,7 +35,7 @@ function deduplicateByTitle(articles: NewsArticle[]): NewsArticle[] {
   const seen = new Set<string>();
   const unique: NewsArticle[] = [];
   for (const a of articles) {
-    const key = normalizeTitleKey(a.title);
+    const key = newsKey(a);
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);
     unique.push(a);
@@ -345,6 +337,8 @@ export class MemStorage implements IStorage {
       .select({
         id: newsArticlesTable.id,
         title: newsArticlesTable.title,
+        source: newsArticlesTable.source,
+        publishedAt: newsArticlesTable.publishedAt,
         url: newsArticlesTable.url,
         imageUrl: newsArticlesTable.imageUrl,
         isManual: newsArticlesTable.isManual,
@@ -363,7 +357,7 @@ export class MemStorage implements IStorage {
     for (const row of sortedRows) {
       existingById.set(row.id, { imageUrl: row.imageUrl || null, isManual: Boolean(row.isManual) });
       if (!row.isManual) {
-        const tk = normalizeTitleKey(row.title);
+        const tk = newsKey(row);
         if (tk && !byTitle.has(tk)) byTitle.set(tk, row.id);
         const uk = stripUrlFragment(row.url);
         if (uk && !byUrl.has(uk)) byUrl.set(uk, row.id);
@@ -383,7 +377,7 @@ export class MemStorage implements IStorage {
       !u || /\.svg(\?|$)|ebc\.png|[?&]o=rss|pixel|1x1|logo|assets-ebc|[?&](?:w|width)=(?:[1-9]\d?|[1-3]\d{2})(?:&|$)/i.test(u);
 
     for (const article of articles) {
-      const titleKey = normalizeTitleKey(article.title);
+      const titleKey = newsKey(article);
       const cleanUrl = stripUrlFragment(article.url);
       const existingId = (titleKey ? byTitle.get(titleKey) : undefined) || (cleanUrl ? byUrl.get(cleanUrl) : undefined);
       const targetId = existingId || article.id;
