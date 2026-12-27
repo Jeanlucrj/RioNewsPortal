@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
-import { DailyVenue, DiningGuide, useDining } from "@/components/dining-guide";
+import { DailyVenue, useDining } from "@/components/dining-guide";
 import { RevealOnScroll } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -116,16 +116,6 @@ export default function Category() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          {category === "gastronomia" && (
-            <div id="gastronomia-news" className="scroll-mt-32 flex flex-wrap gap-3 items-center justify-between mb-5">
-              <h2 className="text-2xl font-serif font-bold">
-                {lang === "pt" ? "Notícias e dicas do dia" : lang === "es" ? "Noticias y recomendaciones" : "News and daily picks"}
-              </h2>
-              <Button asChild variant="outline">
-                <a href="#guia-riotur">{lang === "pt" ? "Explorar guia da Riotur ↓" : lang === "es" ? "Explorar guía de Riotur ↓" : "Explore Riotur guide ↓"}</a>
-              </Button>
-            </div>
-          )}
           {/* Filter bar */}
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
@@ -213,9 +203,6 @@ export default function Category() {
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
-          )}
-          {category === "gastronomia" && (
-            <div id="guia-riotur" className="scroll-mt-32 mt-10 border-t pt-8"><DiningGuide /></div>
           )}
         </div>
       </main>

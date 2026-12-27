@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DiningGuide } from "@/components/dining-guide";
 import {
   BarChart,
   Bar,
@@ -555,6 +556,7 @@ export default function Admin() {
             <TabsTrigger value="estudio" className="gap-1.5">
               <Sparkles className="h-4 w-4" /> Estúdio IA
             </TabsTrigger>
+            <TabsTrigger value="gastronomia">Gastronomia</TabsTrigger>
             <TabsTrigger value="metricas" className="gap-1.5">
               <BarChart3 className="h-4 w-4" /> Audiência
             </TabsTrigger>
@@ -562,6 +564,9 @@ export default function Admin() {
               <Activity className="h-4 w-4" /> Saúde & SEO
             </TabsTrigger>
           </TabsList>
+          <TabsContent value="gastronomia">
+            <DiningGuide />
+          </TabsContent>
 
           {/* ── TAB 1: REDAÇÃO (Matérias Originais) ───────────────────────── */}
           <TabsContent value="redacao" className="space-y-4">

@@ -1040,15 +1040,24 @@ ${articles.map(article => `  <url>
     }
   });
 
+  app.get("/api/admin/riotur/dining", requireAuth, async (req, res) => {
+    setNoStoreCache(res);
+    try {
+      res.json(await getDining(parseLang(req.query.lang)));
+    } catch {
+      res.status(503).json({ error: "Riotur indisponível" });
+    }
+  });
+
   app.get("/api/riotur/dining", async (req, res) => {
     try {
       const venues = await getDining(parseLang(req.query.lang));
-      const picks = await dailyIds(venues, rioDay()).catch((): string[] => []);
-      if (picks.length) setPublicCache(res, 900, 60);
-      else setNoStoreCache(res);
-      res.json(venues.map(({ description, ...v }) => {
-        const index = picks.indexOf(v.id);
-        return index < 0 ? v : { ...v, dailyPosition: index + 1, description };
+      const picks = await dailyIds(venues, rioDay());
+      const byId = new Map(venues.map(v => [v.id, v]));
+      setPublicCache(res, 900, 60);
+      res.json(picks.slice(0, 5).flatMap((id, i) => {
+        const venue = byId.get(id);
+        return venue ? [{ ...venue, dailyPosition: i + 1 }] : [];
       }));
     } catch {
       setNoStoreCache(res);

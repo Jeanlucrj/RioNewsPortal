@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide-react";
+import { ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide-react";
 import { diningLink, rioDay, type DiningVenue } from "@shared/dining";
 import { useLanguage, withLangParam } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
@@ -83,7 +83,7 @@ export function useDining(enabled: boolean) {
     enabled,
     queryKey: ["/api/riotur/dining", lang, day],
     queryFn: async () => {
-      const res = await fetch(withLangParam("/api/riotur/dining?day=" + day, lang));
+      const res = await fetch(withLangParam("/api/riotur/dining?daily=1&day=" + day, lang));
       if (!res.ok) throw new Error("Riotur");
       return res.json();
     },
@@ -126,7 +126,16 @@ export function DailyVenue({ venue }: { venue: DiningVenue }) {
 
 function Guide({ lang }: { lang: keyof typeof copy }) {
   const t = copy[lang];
-  const { data, isError, refetch } = useDining(true);
+  const { data, isError, refetch } = useQuery<DiningVenue[]>({
+    queryKey: ["/api/admin/riotur/dining", lang],
+    queryFn: async () => {
+      const res = await fetch(withLangParam("/api/admin/riotur/dining", lang), { credentials: "include" });
+      if (!res.ok) throw new Error("Riotur");
+      return res.json();
+    },
+    gcTime: 0,
+    staleTime: 900000,
+  });
   const [q, setQ] = useState("");
   const [area, setArea] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -174,7 +183,6 @@ function Guide({ lang }: { lang: keyof typeof copy }) {
           <a className="hover:underline" href={diningLink(lang)} target="_blank" rel="noopener noreferrer">
             Riotur <ArrowUpRight className="inline size-4" />
           </a>
-          <a className="text-primary font-semibold" href="#gastronomia-news">{t.news} <ArrowDown className="inline size-4" /></a>
         </div>
       </div>
       {isError ? <p>{t.error} <Button variant="outline" onClick={() => refetch()}>{t.retry}</Button></p>
