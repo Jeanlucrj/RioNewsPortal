@@ -1,9 +1,17 @@
 import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { storage } from "../storage.js";
 import { generateArticle, getAvailableAIProviders, OutdatedSourceError } from "./ai-editorial-service.js";
-import { getDailyEditorialStatus } from "./daily-editorial-planner.js";
+import { getDailyEditorialStatus, getTodayStartBRT } from "./daily-editorial-planner.js";
 import { translateSingleArticle } from "./translation-service.js";
-import { resolveAndCacheEditorialVideo } from "./stock-video-service.js";
+import {
+  DAILY_EDITORIAL_VIDEO_QUOTA,
+  cachePhotoOnlyDecision,
+  isEligibleForSafeThematicVideo,
+  resolveAndCacheEditorialVideo,
+} from "./stock-video-service.js";
+import { db } from "../../db/index.js";
+import { editorialVideos, newsArticles } from "../../shared/schema.js";
+import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
 
 const STOPWORDS = new Set([
   "para", "como", "mais", "pela", "pelo", "pelos", "pelas", "entre", "sobre", "apos",
@@ -116,6 +124,76 @@ export function filterAndPrioritizeRJSources(
 
 let aiGenerationRunning = false;
 let lastAiGenerationMs = 0;
+
+export async function getTodayManualArticlesWithVideoCount() {
+  const todayStart = getTodayStartBRT();
+  const todayRows = await db
+    .select()
+    .from(newsArticles)
+    .where(
+      and(
+        eq(newsArticles.isManual, true),
+        eq(newsArticles.isDraft, false),
+        gte(newsArticles.publishedAt, todayStart)
+      )
+    )
+    .orderBy(desc(newsArticles.publishedAt));
+
+  const nonGuideRows = todayRows.filter((row) => {
+    const tags = Array.isArray(row.tags) ? row.tags : [];
+    return !tags.includes("guia-rio");
+  });
+
+  if (nonGuideRows.length === 0) {
+    return { articles: nonGuideRows, videoCount: 0, videoIds: new Set<string>() };
+  }
+
+  const videoRows = await db
+    .select({ articleId: editorialVideos.articleId })
+    .from(editorialVideos)
+    .where(isNotNull(editorialVideos.videoUrl));
+
+  const videoIds = new Set(videoRows.map((v) => v.articleId));
+  const videoCount = nonGuideRows.filter((r) => videoIds.has(r.id)).length;
+  return { articles: nonGuideRows, videoCount, videoIds };
+}
+
+/**
+ * Guarantees at least DAILY_EDITORIAL_VIDEO_QUOTA (default 2) daily Redação articles
+ * have a verified video; remaining articles keep their HD cover photo + Ken Burns motion.
+ */
+export async function ensureDailyEditorialVideoQuota(quota = DAILY_EDITORIAL_VIDEO_QUOTA): Promise<number> {
+  const { articles, videoCount, videoIds } = await getTodayManualArticlesWithVideoCount();
+  let current = videoCount;
+  if (current >= quota) return current;
+
+  const candidates = articles.filter(
+    (a) => !videoIds.has(a.id) && isEligibleForSafeThematicVideo(a)
+  );
+
+  for (const row of candidates) {
+    if (current >= quota) break;
+    try {
+      const res = await resolveAndCacheEditorialVideo(
+        {
+          id: row.id,
+          title: row.title,
+          description: row.description,
+          category: row.category as NewsCategory,
+          tags: Array.isArray(row.tags) ? row.tags : [],
+        },
+        { allowSafeThematicFallback: true }
+      );
+      if (res.videoUrl) {
+        current++;
+        console.log(`🎬 [AI:VideoQuota] ${current}/${quota} garantido hoje com "${row.title.slice(0, 50)}"`);
+      }
+    } catch (err: any) {
+      console.warn(`⚠️  [AI:VideoQuota] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
+    }
+  }
+  return current;
+}
 
 /**
  * Generates up to 15 original AI articles per day (America/Sao_Paulo):
@@ -282,9 +360,19 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       console.warn(`⚠️  [AI] Pré-tradução ES/EN ignorada:`, trErr?.message || trErr);
     }
 
-    // Auto-curate contextual HD video via strict AI Video Director (persisted in Neon)
+    // Daily media balance out of 15 Redação publications:
+    //   - Exactly 2 videos (DAILY_EDITORIAL_VIDEO_QUOTA = 2)
+    //   - Remaining 13 as curated HD cover photos with Ken Burns motion
     try {
-      await resolveAndCacheEditorialVideo(article);
+      const { videoCount } = await getTodayManualArticlesWithVideoCount();
+      if (videoCount < DAILY_EDITORIAL_VIDEO_QUOTA) {
+        await resolveAndCacheEditorialVideo(article, {
+          allowSafeThematicFallback: true,
+        });
+        await ensureDailyEditorialVideoQuota(DAILY_EDITORIAL_VIDEO_QUOTA);
+      } else {
+        await cachePhotoOnlyDecision(article);
+      }
     } catch (vidErr: any) {
       console.warn(`⚠️  [AI] Curadoria de vídeo ignorada:`, vidErr?.message || vidErr);
     }

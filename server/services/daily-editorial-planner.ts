@@ -52,7 +52,7 @@ export interface DailyEditorialStatus {
   nextSlot: DailyPlanSlot | null;
 }
 
-function getTodayStartBRT(): Date {
+export function getTodayStartBRT(): Date {
   const brtDateStr = new Date().toLocaleDateString("en-CA", {
     timeZone: "America/Sao_Paulo",
   });

@@ -14,7 +14,8 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
-import { resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { DAILY_EDITORIAL_VIDEO_QUOTA, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
 import { seoService } from "./services/seo-service.js";
 
@@ -559,7 +560,19 @@ ${articles.map(article => `  <url>
         return res.json({ videoUrl: null });
       }
 
-      const video = await resolveAndCacheEditorialVideo(article);
+      const isGuide = Array.isArray(article.tags) && article.tags.includes("guia-rio");
+      let dailyCapReached = false;
+      if (!isGuide) {
+        const { videoCount, videoIds } = await getTodayManualArticlesWithVideoCount();
+        if (!videoIds.has(article.id) && videoCount >= DAILY_EDITORIAL_VIDEO_QUOTA) {
+          dailyCapReached = true;
+        }
+      }
+
+      const video = await resolveAndCacheEditorialVideo(article, {
+        dailyCapReached,
+        allowSafeThematicFallback: !isGuide && !dailyCapReached,
+      });
       if (video.transientFailure) {
         setNoStoreCache(res);
         return res.json({
