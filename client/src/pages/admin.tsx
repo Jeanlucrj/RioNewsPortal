@@ -193,6 +193,8 @@ export default function Admin() {
   });
   const { data: stats } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
+    staleTime: 30_000,
+    retry: 1,
   });
   const { data: audienceCities } = useQuery<{
     days: number;
@@ -206,6 +208,8 @@ export default function Admin() {
       return r.json();
     },
     enabled: activeTab === "metricas",
+    staleTime: 30_000,
+    retry: 1,
   });
   const { data: health, refetch: refetchHealth, isFetching: healthLoading } = useQuery<any>({
     queryKey: ["/api/health"],
@@ -260,8 +264,79 @@ export default function Admin() {
     return Array.from(set).sort();
   }, [articles]);
 
-  const topArticles = useMemo(
-    () => [...articles].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 10),
+  const derivedStats = useMemo(() => {
+    const catMap = new Map<string, { category: string; originals: number; rss: number; views: number }>();
+    let originalsPublished = 0;
+    let draftsCount = 0;
+    let discoverReadyCount = 0;
+    let rssCount = 0;
+    let totalViews = 0;
+
+    for (const a of articles) {
+      const cur = catMap.get(a.category) || { category: a.category, originals: 0, rss: 0, views: 0 };
+      if (a.isManual) {
+        cur.originals++;
+        if (a.isDraft) {
+          draftsCount++;
+        } else {
+          originalsPublished++;
+          if (a.content && a.content.trim().length >= 300) discoverReadyCount++;
+        }
+      } else {
+        cur.rss++;
+        rssCount++;
+      }
+      const v = a.views || 0;
+      cur.views += v;
+      totalViews += v;
+      catMap.set(a.category, cur);
+    }
+
+    return {
+      originalsPublished,
+      draftsCount,
+      discoverReadyCount,
+      rssCount,
+      totalViews,
+      byCategory: Array.from(catMap.values()).sort((a, b) => b.views - a.views),
+    };
+  }, [articles]);
+
+  const effectiveOriginalsPublished = stats?.originalsPublished ?? derivedStats.originalsPublished;
+  const effectiveDraftsCount = stats?.draftsCount ?? derivedStats.draftsCount;
+  const effectiveDiscoverReadyCount = stats?.discoverReadyCount ?? derivedStats.discoverReadyCount;
+  const effectiveRssCount = stats?.rssCount ?? derivedStats.rssCount;
+  const effectiveTotalViews = stats?.totalViews ?? derivedStats.totalViews;
+
+  const CATEGORY_SHORT_LABELS: Record<string, string> = {
+    geral: "Geral",
+    cidade: "Cidade",
+    esportes: "Esportes",
+    cultura: "Cultura",
+    shows: "Shows",
+    gastronomia: "Gastron.",
+    internacional: "Internac.",
+    "vida-noturna": "Noite",
+    "regiao-metropolitana": "Metrop.",
+  };
+
+  const chartByCategory = useMemo(() => {
+    const source = stats?.byCategory && stats.byCategory.length > 0 ? stats.byCategory : derivedStats.byCategory;
+    return source.map((item) => ({
+      ...item,
+      label: CATEGORY_SHORT_LABELS[item.category] || item.category,
+    }));
+  }, [stats?.byCategory, derivedStats.byCategory]);
+
+  const accessedArticles = useMemo(
+    () =>
+      [...articles]
+        .filter((a) => (a.views || 0) > 0)
+        .sort((a, b) => {
+          const diff = (b.views || 0) - (a.views || 0);
+          if (diff !== 0) return diff;
+          return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+        }),
     [articles]
   );
 
@@ -527,32 +602,32 @@ export default function Admin() {
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
               <Newspaper className="h-3.5 w-3.5 text-green-600" /> Originais Publicadas
             </p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.originalsPublished ?? 0}</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{effectiveOriginalsPublished}</p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
               <FileEdit className="h-3.5 w-3.5 text-amber-500" /> Rascunhos
             </p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.draftsCount ?? 0}</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{effectiveDraftsCount}</p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-blue-500" /> Prontas p/ Discover
             </p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.discoverReadyCount ?? 0}</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{effectiveDiscoverReadyCount}</p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
               <Radar className="h-3.5 w-3.5 text-purple-500" /> Radar RSS
             </p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">{stats?.rssCount ?? 0}</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{effectiveRssCount}</p>
           </Card>
           <Card className="p-4 col-span-2 lg:col-span-1">
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
               <Eye className="h-3.5 w-3.5 text-primary" /> Leituras Totais
             </p>
             <div className="flex items-baseline justify-between mt-1">
-              <p className="text-2xl font-bold tabular-nums">{(stats?.totalViews ?? 0).toLocaleString("pt-BR")}</p>
+              <p className="text-2xl font-bold tabular-nums">{effectiveTotalViews.toLocaleString("pt-BR")}</p>
               <span className="text-[11px] text-muted-foreground flex items-center gap-1">
                 <Users className="h-3 w-3" /> {stats?.subscribersCount ?? 0}
               </span>
@@ -567,7 +642,7 @@ export default function Admin() {
               <Newspaper className="h-4 w-4" /> Redação
             </TabsTrigger>
             <TabsTrigger value="radar" className="gap-1.5">
-              <Radar className="h-4 w-4" /> Radar RSS ({stats?.rssCount ?? 0})
+              <Radar className="h-4 w-4" /> Radar RSS ({effectiveRssCount})
             </TabsTrigger>
             <TabsTrigger value="estudio" className="gap-1.5">
               <Sparkles className="h-4 w-4" /> Estúdio IA
@@ -1162,31 +1237,57 @@ export default function Admin() {
               <Card className="p-5">
                 <h3 className="text-base font-bold mb-4">Leituras por Editoria</h3>
                 <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={stats?.byCategory ?? []}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                      <XAxis dataKey="category" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="views" name="Leituras" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  {chartByCategory.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                      Carregando dados por editoria...
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartByCategory} margin={{ top: 8, right: 12, left: -12, bottom: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} angle={-25} textAnchor="end" height={48} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "hsl(var(--card))",
+                            borderColor: "hsl(var(--border))",
+                            color: "hsl(var(--foreground))",
+                            borderRadius: "8px",
+                          }}
+                        />
+                        <Bar dataKey="views" name="Leituras" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
                 </div>
               </Card>
 
               <Card className="p-5">
                 <h3 className="text-base font-bold mb-4">Originais vs Radar RSS por Editoria</h3>
                 <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={stats?.byCategory ?? []}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                      <XAxis dataKey="category" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip />
-                      <Bar dataKey="originals" name="Originais" fill="#16a34a" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="rss" name="RSS" fill="#94a3b8" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+                  {chartByCategory.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+                      Carregando dados por editoria...
+                    </div>
+                  ) : (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={chartByCategory} margin={{ top: 8, right: 12, left: -12, bottom: 20 }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                        <XAxis dataKey="label" tick={{ fontSize: 11 }} interval={0} angle={-25} textAnchor="end" height={48} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "hsl(var(--card))",
+                            borderColor: "hsl(var(--border))",
+                            color: "hsl(var(--foreground))",
+                            borderRadius: "8px",
+                          }}
+                        />
+                        <Bar dataKey="originals" name="Originais" fill="#16a34a" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="rss" name="RSS" fill="#94a3b8" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
                 </div>
               </Card>
             </div>
@@ -1196,8 +1297,16 @@ export default function Admin() {
                 <div>
                   <h3 className="text-base font-bold">Cidades dos Leitores</h3>
                   <p className="text-xs text-muted-foreground">
-                    Geolocalização agregada pela Vercel (sem armazenar IP pessoal)
+                    Geolocalização agregada pela Vercel (sem armazenar IP pessoal) · ativo desde 27/12/2026 (leituras de matérias)
                   </p>
+                  {audienceCities && audienceCities.total > 0 && (
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Total no período: <strong>{audienceCities.total}</strong>{" "}
+                      {audienceCities.total === 1 ? "leitura" : "leituras"} em{" "}
+                      <strong>{audienceCities.cities.length}</strong>{" "}
+                      {audienceCities.cities.length === 1 ? "cidade" : "cidades"}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5">
                   {([1, 7, 30] as const).map((d) => (
@@ -1246,18 +1355,24 @@ export default function Admin() {
             </Card>
 
             <Card className="p-5">
-              <h3 className="text-base font-bold mb-4">Top 10 Artigos Mais Acessados</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h3 className="text-base font-bold">Todos os Artigos Acessados</h3>
+                <Badge variant="outline" className="tabular-nums">
+                  {accessedArticles.length} {accessedArticles.length === 1 ? "artigo" : "artigos"} ·{" "}
+                  {accessedArticles.reduce((sum, a) => sum + (a.views || 0), 0).toLocaleString("pt-BR")} leituras
+                </Badge>
+              </div>
               <div className="space-y-2">
-                {topArticles.length === 0 ? (
+                {accessedArticles.length === 0 ? (
                   <p className="text-sm text-muted-foreground text-center py-6">Nenhum dado de acesso ainda.</p>
                 ) : (
-                  topArticles.map((article, idx) => (
+                  accessedArticles.map((article, idx) => (
                     <div
                       key={article.id}
                       className="flex justify-between items-center p-3 border rounded-lg hover:bg-muted/30 transition-colors gap-4"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="text-lg font-bold text-muted-foreground w-6 text-center shrink-0">{idx + 1}º</span>
+                        <span className="text-sm font-bold text-muted-foreground w-8 text-center shrink-0 tabular-nums">{idx + 1}º</span>
                         <div className="min-w-0">
                           <a
                             href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}

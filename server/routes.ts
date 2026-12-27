@@ -881,7 +881,6 @@ ${editions.map(({ article, lang, url }) => `  <url>
         WHERE day >= ${startStr}::date
         GROUP BY city, region, country
         ORDER BY views DESC, city ASC
-        LIMIT 25
       `);
       const list = (Array.isArray(rows) ? rows : []).map((r: any) => ({
         city: String(r.city),
@@ -898,31 +897,56 @@ ${editions.map(({ article, lang, url }) => `  <url>
   });
 
   app.get("/api/admin/stats", requireAuth, async (req, res) => {
+    setNoStoreCache(res);
     try {
-      const all = await storage.getAllNewsForAdmin();
-      const [eventsCount, subscribersCount, dailyPlan] = await Promise.all([
+      const [aggRows, eventsCount, subscribersCount, dailyPlan] = await Promise.all([
+        db.execute(sql`
+          SELECT
+            category,
+            COUNT(*) FILTER (WHERE is_manual AND NOT is_draft)::int AS originals_published,
+            COUNT(*) FILTER (WHERE is_manual AND is_draft)::int AS drafts_count,
+            COUNT(*) FILTER (WHERE is_manual AND NOT is_draft AND LENGTH(BTRIM(COALESCE(content, ''))) >= 300)::int AS discover_ready,
+            COUNT(*) FILTER (WHERE is_manual)::int AS originals,
+            COUNT(*) FILTER (WHERE NOT is_manual)::int AS rss,
+            COALESCE(SUM(views), 0)::int AS views
+          FROM news_articles
+          GROUP BY category
+        `),
         storage.getEventsCount(),
         storage.getNewsletterSubscriberCount(),
-        getDailyEditorialStatus(),
+        getDailyEditorialStatus().catch((err) => {
+          console.warn("Error fetching daily editorial status:", err);
+          return null;
+        }),
       ]);
 
-      const manuals = all.filter((a: any) => a.isManual);
-      const originalsPublished = manuals.filter((a: any) => !a.isDraft).length;
-      const draftsCount = manuals.filter((a: any) => a.isDraft).length;
-      const discoverReadyCount = manuals.filter(
-        (a: any) => !a.isDraft && a.content && a.content.trim().length >= 300
-      ).length;
-      const rssCount = all.filter((a: any) => !a.isManual).length;
-      const totalViews = all.reduce((sum: number, a: any) => sum + (a.views || 0), 0);
+      let originalsPublished = 0;
+      let draftsCount = 0;
+      let discoverReadyCount = 0;
+      let rssCount = 0;
+      let totalViews = 0;
 
-      const catMap = new Map<string, { category: string; originals: number; rss: number; views: number }>();
-      for (const a of all) {
-        const cur = catMap.get(a.category) || { category: a.category, originals: 0, rss: 0, views: 0 };
-        if (a.isManual) cur.originals++;
-        else cur.rss++;
-        cur.views += a.views || 0;
-        catMap.set(a.category, cur);
-      }
+      const byCategory = (Array.isArray(aggRows) ? aggRows : [])
+        .map((row: any) => {
+          const origPub = Number(row.originals_published || 0);
+          const drafts = Number(row.drafts_count || 0);
+          const discover = Number(row.discover_ready || 0);
+          const originals = Number(row.originals || 0);
+          const rss = Number(row.rss || 0);
+          const views = Number(row.views || 0);
+          originalsPublished += origPub;
+          draftsCount += drafts;
+          discoverReadyCount += discover;
+          rssCount += rss;
+          totalViews += views;
+          return {
+            category: String(row.category || "geral"),
+            originals,
+            rss,
+            views,
+          };
+        })
+        .sort((a, b) => b.views - a.views);
 
       res.json({
         originalsPublished,
@@ -932,7 +956,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
         eventsCount,
         subscribersCount,
         totalViews,
-        byCategory: Array.from(catMap.values()).sort((a, b) => b.views - a.views),
+        byCategory,
         aiProviders: getAvailableAIProviders(),
         dailyPlan,
       });
