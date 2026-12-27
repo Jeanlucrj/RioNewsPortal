@@ -4,6 +4,8 @@ import { ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide
 import { diningLink, rioDay, type DiningVenue } from "@shared/dining";
 import { useLanguage, withLangParam } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { TiltCard3D } from "@/components/cinematic-ui";
 
 const DiningMap = lazy(() => import("./dining-map"));
 const copy = {
@@ -99,28 +101,47 @@ export function DailyVenue({ venue }: { venue: DiningVenue }) {
   const label = { pt: "Dica do dia", en: "Today's pick", es: "Recomendación del día" }[lang];
   const kind = venue.kind === "bar" ? "Bar" : copy[lang].restaurant;
   return (
-    <a href={diningLink(lang) + "/" + venue.slug} target="_blank" rel="noopener noreferrer"
-      data-testid={"daily-venue-" + venue.id}
-      className="group block rounded-xl overflow-hidden border bg-card text-card-foreground hover:border-orange-500">
-      {venue.image && !broken ? <img className="w-full h-40 sm:h-48 object-cover" alt=""
-        src={venue.image} onError={() => setBroken(true)} /> : (
-        <div className="relative flex flex-col justify-end overflow-hidden h-40 sm:h-48 p-6 text-white bg-gradient-to-br from-orange-700 via-orange-800 to-stone-950">
-          <Utensils className="absolute -right-3 -top-4 size-40 rotate-12 opacity-10" aria-hidden />
-          <span className="flex gap-1 items-center text-xs tracking-widest uppercase"><MapPin className="size-4" />Rio de Janeiro</span>
-          <span className="font-serif text-3xl font-bold mt-2">{venue.neighborhood || kind}</span>
-        </div>
-      )}
-      <div className="p-4 sm:p-6">
-        <span className="inline-flex rounded-md bg-orange-700 text-white text-xs font-bold uppercase tracking-wide px-3 py-1">{label} - Olá Carioca</span>
-        <h3 className="mt-3 text-base sm:text-xl font-semibold leading-snug group-hover:text-orange-500">
-          {venue.title} <ArrowUpRight className="inline size-4" />
-        </h3>
-        {venue.description && <p className="mt-2 line-clamp-3 text-muted-foreground text-sm">{venue.description}</p>}
-        <p className="mt-4 text-sm text-muted-foreground">
-          {[kind, ...venue.cuisines, venue.neighborhood].filter(Boolean).join(" · ")}
-        </p>
-      </div>
-    </a>
+    <TiltCard3D className="h-full rounded-xl">
+      <a
+        href={diningLink(lang) + "/" + venue.slug}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid={"daily-venue-" + venue.id}
+        className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <Card className="group cinematic-card h-full overflow-hidden hover-elevate active-elevate-2 border-border/75 hover:border-primary/40">
+          <div className="relative overflow-hidden h-40 sm:h-48">
+            {venue.image && !broken ? (
+              <img
+                className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
+                loading="lazy"
+                decoding="async"
+                alt={venue.title}
+                src={venue.image}
+                onError={() => setBroken(true)}
+              />
+            ) : (
+              <div className="relative flex flex-col justify-end overflow-hidden w-full h-full p-6 text-white bg-gradient-to-br from-orange-700 via-orange-800 to-stone-950">
+                <Utensils className="absolute -right-3 -top-4 size-40 rotate-12 opacity-10" aria-hidden />
+                <span className="flex gap-1 items-center text-xs tracking-widest uppercase"><MapPin className="size-4" />Rio de Janeiro</span>
+                <span className="font-serif text-3xl font-bold mt-2">{venue.neighborhood || kind}</span>
+              </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500 pointer-events-none" />
+          </div>
+          <div className="p-4 sm:p-6">
+            <span className="inline-flex rounded-md bg-orange-700 text-white text-xs font-bold uppercase tracking-wide px-3 py-1">{label} - Olá Carioca</span>
+            <h3 className="mt-3 text-base sm:text-xl font-semibold leading-snug line-clamp-2 transition-colors duration-300 group-hover:text-primary">
+              {venue.title} <ArrowUpRight className="inline size-4" />
+            </h3>
+            {venue.description && <p className="mt-2 line-clamp-2 text-muted-foreground text-sm">{venue.description}</p>}
+            <p className="mt-4 text-sm text-muted-foreground">
+              {[kind, ...venue.cuisines, venue.neighborhood].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+        </Card>
+      </a>
+    </TiltCard3D>
   );
 }
 
