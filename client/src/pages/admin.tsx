@@ -181,9 +181,25 @@ export default function Admin() {
   const [aiTone, setAiTone] = useState("jornalistico");
   const [aiProvider, setAiProvider] = useState<"auto" | "anthropic" | "gemini" | "groq">("auto");
   const [aiFocus, setAiFocus] = useState("");
+  const [aiMediaPreference, setAiMediaPreference] = useState<"auto" | "photo" | "video">("auto");
   const [generatedArticle, setGeneratedArticle] = useState<GeneratedArticle | null>(null);
   const [selectedTitle, setSelectedTitle] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+
+  // Automatic AI Editorial Settings state
+  const [draftEnabledCategories, setDraftEnabledCategories] = useState<string[]>([
+    "cidade",
+    "geral",
+    "esportes",
+    "shows",
+    "gastronomia",
+    "cultura",
+    "vida-noturna",
+    "internacional",
+  ]);
+  const [draftDailyMediaMode, setDraftDailyMediaMode] = useState<"auto" | "photo" | "video">("auto");
+  const [draftDailyVideoQuota, setDraftDailyVideoQuota] = useState<number>(2);
+  const [settingsDirty, setSettingsDirty] = useState(false);
 
   const [cityDays, setCityDays] = useState<1 | 7 | 30>(7);
   const { data: user } = useQuery<any>({ queryKey: ["/api/auth/me"] });
@@ -205,6 +221,74 @@ export default function Admin() {
     staleTime: 30_000,
     retry: 2,
   });
+  const { data: editorialSettings } = useQuery<{
+    enabledCategories: string[];
+    dailyMediaMode: "auto" | "photo" | "video";
+    dailyVideoQuota: number;
+  }>({
+    queryKey: ["/api/admin/editorial-settings"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/editorial-settings", { credentials: "include" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    },
+    enabled: activeTab === "estudio",
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    if (editorialSettings && !settingsDirty) {
+      setDraftEnabledCategories(editorialSettings.enabledCategories);
+      setDraftDailyMediaMode(editorialSettings.dailyMediaMode);
+      setDraftDailyVideoQuota(editorialSettings.dailyVideoQuota);
+    }
+  }, [editorialSettings, settingsDirty]);
+
+  const saveEditorialSettingsMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("PUT", "/api/admin/editorial-settings", {
+        enabledCategories: draftEnabledCategories,
+        dailyMediaMode: draftDailyMediaMode,
+        dailyVideoQuota: draftDailyVideoQuota,
+      });
+      return res.json();
+    },
+    onSuccess: (updated) => {
+      setSettingsDirty(false);
+      queryClient.setQueryData(["/api/admin/editorial-settings"], updated);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
+      toast({
+        title: "Configurações salvas!",
+        description: "A Meta Diária Automática já vai respeitar suas editorias e escolha de mídia.",
+      });
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Erro ao salvar configurações",
+        description: err.message || "Tente novamente.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const toggleAiCategory = (catValue: string) => {
+    setDraftEnabledCategories((prev) => {
+      if (prev.includes(catValue)) {
+        if (prev.length <= 1) {
+          toast({
+            title: "Mínimo 1 editoria",
+            description: "Mantenha pelo menos uma aba ativa para a IA.",
+            variant: "destructive",
+          });
+          return prev;
+        }
+        setSettingsDirty(true);
+        return prev.filter((c) => c !== catValue);
+      }
+      setSettingsDirty(true);
+      return [...prev, catValue];
+    });
+  };
   const { data: audienceCities } = useQuery<{
     days: number;
     total: number;
@@ -480,6 +564,7 @@ export default function Admin() {
         tags: generatedArticle.tags,
         imageUrl: generatedArticle.imageUrl,
         isDraft: asDraft,
+        mediaPreference: aiMediaPreference,
       });
       return res.json();
     },
@@ -1022,6 +1107,97 @@ export default function Admin() {
                     </Badge>
                   ))}
                 </div>
+
+                {/* User-controlled AI Sections & Media Preference */}
+                <div className="border-t border-primary/20 pt-3 space-y-3">
+                  <div>
+                    <p className="text-xs font-semibold mb-2">
+                      Abas permitidas para a IA publicar automaticamente ({draftEnabledCategories.length} ativas)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CATEGORIES.map((c) => {
+                        const active = draftEnabledCategories.includes(c.value);
+                        return (
+                          <button
+                            key={c.value}
+                            type="button"
+                            onClick={() => toggleAiCategory(c.value)}
+                            aria-pressed={active}
+                            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium border transition-colors ${
+                              active
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-background text-muted-foreground border-border hover:text-foreground"
+                            }`}
+                          >
+                            {active && <Check className="h-3 w-3" />}
+                            {c.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="w-full sm:w-64">
+                      <label className="text-xs font-semibold mb-1 block">Mídia automática da IA</label>
+                      <Select
+                        value={draftDailyMediaMode}
+                        onValueChange={(v) => {
+                          setDraftDailyMediaMode(v as "auto" | "photo" | "video");
+                          setSettingsDirty(true);
+                        }}
+                      >
+                        <SelectTrigger className="h-9 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">Automático (cota de vídeos/dia + fotos)</SelectItem>
+                          <SelectItem value="photo">Somente fotos em movimento</SelectItem>
+                          <SelectItem value="video">Priorizar vídeo seguro em todas</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {draftDailyMediaMode === "auto" && (
+                      <div className="w-28">
+                        <label className="text-xs font-semibold mb-1 block">Vídeos / dia</label>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={15}
+                          className="h-9 text-xs"
+                          value={draftDailyVideoQuota}
+                          onChange={(e) => {
+                            const n = Math.max(0, Math.min(15, Math.round(Number(e.target.value) || 0)));
+                            setDraftDailyVideoQuota(n);
+                            setSettingsDirty(true);
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant={settingsDirty ? "default" : "outline"}
+                      disabled={saveEditorialSettingsMutation.isPending || (!settingsDirty && Boolean(editorialSettings))}
+                      onClick={() => saveEditorialSettingsMutation.mutate()}
+                    >
+                      {saveEditorialSettingsMutation.isPending ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                          Salvando...
+                        </>
+                      ) : settingsDirty ? (
+                        "Salvar regras da IA"
+                      ) : (
+                        <>
+                          <Check className="h-3.5 w-3.5 mr-1.5" />
+                          Regras salvas
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
               </Card>
             )}
 
@@ -1091,7 +1267,7 @@ export default function Admin() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
                   <label className="text-xs font-medium mb-1 block">Editoria</label>
                   <Select value={aiCategory} onValueChange={setAiCategory}>
@@ -1123,6 +1299,17 @@ export default function Admin() {
                       <SelectItem value="anthropic">Claude (Anthropic)</SelectItem>
                       <SelectItem value="gemini">Gemini (Google)</SelectItem>
                       <SelectItem value="groq">Groq (GPT-OSS 120B — Grátis)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium mb-1 block">Mídia</label>
+                  <Select value={aiMediaPreference} onValueChange={(v) => setAiMediaPreference(v as "auto" | "photo" | "video")}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Automático (regra do dia)</SelectItem>
+                      <SelectItem value="photo">Foto (com movimento)</SelectItem>
+                      <SelectItem value="video">Vídeo (se houver seguro)</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

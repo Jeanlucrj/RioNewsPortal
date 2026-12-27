@@ -2,6 +2,7 @@ import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { storage } from "../storage.js";
 import { generateArticle, getAvailableAIProviders, OutdatedSourceError } from "./ai-editorial-service.js";
 import { getDailyEditorialStatus, getTodayStartBRT } from "./daily-editorial-planner.js";
+import { getEditorialSettings } from "./editorial-settings-service.js";
 import { translateSingleArticle } from "./translation-service.js";
 import {
   DAILY_EDITORIAL_VIDEO_QUOTA,
@@ -360,18 +361,28 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       console.warn(`⚠️  [AI] Pré-tradução ES/EN ignorada:`, trErr?.message || trErr);
     }
 
-    // Daily media balance out of 15 Redação publications:
-    //   - Exactly 2 videos (DAILY_EDITORIAL_VIDEO_QUOTA = 2)
-    //   - Remaining 13 as curated HD cover photos with Ken Burns motion
+    // Media policy controlled by Admin Editorial Settings (auto | photo | video)
     try {
-      const { videoCount } = await getTodayManualArticlesWithVideoCount();
-      if (videoCount < DAILY_EDITORIAL_VIDEO_QUOTA) {
+      const settings = await getEditorialSettings();
+      if (settings.dailyMediaMode === "photo") {
+        await cachePhotoOnlyDecision(article, "Configurado no admin como somente foto em movimento (Ken Burns).");
+      } else if (settings.dailyMediaMode === "video") {
         await resolveAndCacheEditorialVideo(article, {
+          forceRefresh: true,
           allowSafeThematicFallback: true,
+          dailyCapReached: false,
         });
-        await ensureDailyEditorialVideoQuota(DAILY_EDITORIAL_VIDEO_QUOTA);
       } else {
-        await cachePhotoOnlyDecision(article);
+        const quota = settings.dailyVideoQuota ?? DAILY_EDITORIAL_VIDEO_QUOTA;
+        const { videoCount } = await getTodayManualArticlesWithVideoCount();
+        if (quota > 0 && videoCount < quota) {
+          await resolveAndCacheEditorialVideo(article, {
+            allowSafeThematicFallback: true,
+          });
+          await ensureDailyEditorialVideoQuota(quota);
+        } else {
+          await cachePhotoOnlyDecision(article);
+        }
       }
     } catch (vidErr: any) {
       console.warn(`⚠️  [AI] Curadoria de vídeo ignorada:`, vidErr?.message || vidErr);

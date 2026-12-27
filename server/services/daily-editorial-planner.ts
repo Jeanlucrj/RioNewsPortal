@@ -1,5 +1,6 @@
 import { db } from "../../db/index.js";
 import { newsArticles, type NewsCategory } from "../../shared/schema.js";
+import { getEditorialSettings, SELECTABLE_AI_CATEGORIES } from "./editorial-settings-service.js";
 
 export const DAILY_AI_QUOTA = Math.max(1, Number(process.env.DAILY_AI_QUOTA) || 15);
 
@@ -60,15 +61,20 @@ export function getTodayStartBRT(): Date {
 }
 
 export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
-  const rows = await db.select().from(newsArticles);
+  const [rows, settings] = await Promise.all([
+    db.select().from(newsArticles),
+    getEditorialSettings(),
+  ]);
   const todayStart = getTodayStartBRT();
+  const activeSections: NewsCategory[] =
+    settings.enabledCategories.length > 0 ? settings.enabledCategories : ALL_SECTIONS;
 
   const viewsByCat = new Map<NewsCategory, number>();
   const originalsCountByCat = new Map<NewsCategory, number>();
   const lastOriginalMsByCat = new Map<NewsCategory, number>();
   const todayCountByCat = new Map<NewsCategory, number>();
 
-  for (const cat of ALL_SECTIONS) {
+  for (const cat of SELECTABLE_AI_CATEGORIES) {
     viewsByCat.set(cat, 0);
     originalsCountByCat.set(cat, 0);
     lastOriginalMsByCat.set(cat, 0);
@@ -78,7 +84,7 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
   const todayOriginals: DailyEditorialStatus["todayArticles"] = [];
 
   for (const row of rows) {
-    const cat = (ALL_SECTIONS.includes(row.category as NewsCategory)
+    const cat = (SELECTABLE_AI_CATEGORIES.includes(row.category as NewsCategory)
       ? row.category
       : "geral") as NewsCategory;
 
@@ -114,11 +120,11 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
     (a, b) => new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime()
   );
 
-  const mostReadRanking: CategoryReadStat[] = [...ALL_SECTIONS]
+  const mostReadRanking: CategoryReadStat[] = [...activeSections]
     .sort((a, b) => {
       const diff = (viewsByCat.get(b) || 0) - (viewsByCat.get(a) || 0);
       if (diff !== 0) return diff;
-      return ALL_SECTIONS.indexOf(a) - ALL_SECTIONS.indexOf(b);
+      return SELECTABLE_AI_CATEGORIES.indexOf(a) - SELECTABLE_AI_CATEGORIES.indexOf(b);
     })
     .map((cat) => {
       const lastMs = lastOriginalMsByCat.get(cat) || 0;
@@ -141,13 +147,14 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
     const shiftLabel = SHIFT_LABELS[shiftIndex] || "Turno";
     const slotInShift = (publishedToday % 5) + 1;
 
-    // Pick categories with the lowest count published today so all 8 sections stay evenly balanced
-    const minTodayCount = Math.min(...ALL_SECTIONS.map((c) => todayCountByCat.get(c) || 0));
-    const pool = ALL_SECTIONS.filter((c) => (todayCountByCat.get(c) || 0) === minTodayCount);
+    // Pick categories from user-enabled sections with the lowest count published today
+    const minTodayCount = Math.min(...activeSections.map((c) => todayCountByCat.get(c) || 0));
+    const pool = activeSections.filter((c) => (todayCountByCat.get(c) || 0) === minTodayCount);
+    const enabledFront = FRONT_PAGE_CATEGORIES.filter((c) => activeSections.includes(c));
 
-    if (slotInShift === 1) {
-      // Slot 1 of each shift (1, 6, 11): Front-page lead alternating cidade / geral
-      const frontPick = [...FRONT_PAGE_CATEGORIES].sort((a, b) => {
+    if (slotInShift === 1 && enabledFront.length > 0) {
+      // Slot 1 of each shift (1, 6, 11): Front-page lead alternating enabled cidade / geral
+      const frontPick = [...enabledFront].sort((a, b) => {
         const lastDiff = (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0);
         if (lastDiff !== 0) return lastDiff;
         return (todayCountByCat.get(a) || 0) - (todayCountByCat.get(b) || 0);
@@ -160,13 +167,13 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
         focus: `Destaque de primeira página (${shiftLabel}) com alto impacto prático para o leitor do Rio de Janeiro`,
       };
     } else if (slotInShift === 2 || slotInShift === 3) {
-      // Slots 2–3 of each shift: Most-read sections inside the balanced pool
+      // Slots 2–3 of each shift: Most-read sections inside the balanced enabled pool
       const pick = [...pool].sort((a, b) => {
         const viewsDiff = (viewsByCat.get(b) || 0) - (viewsByCat.get(a) || 0);
         if (viewsDiff !== 0) return viewsDiff;
         const lastDiff = (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0);
         if (lastDiff !== 0) return lastDiff;
-        return ALL_SECTIONS.indexOf(a) - ALL_SECTIONS.indexOf(b);
+        return SELECTABLE_AI_CATEGORIES.indexOf(a) - SELECTABLE_AI_CATEGORIES.indexOf(b);
       })[0];
 
       nextSlot = {
@@ -176,13 +183,13 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
         category: pick,
       };
     } else {
-      // Slots 4–5 of each shift: Rotate across sections longest without an original article
+      // Slots 4–5 of each shift: Rotate across enabled sections longest without an original article
       const pick = [...pool].sort((a, b) => {
         const lastDiff = (lastOriginalMsByCat.get(a) || 0) - (lastOriginalMsByCat.get(b) || 0);
         if (lastDiff !== 0) return lastDiff;
         const viewsDiff = (viewsByCat.get(b) || 0) - (viewsByCat.get(a) || 0);
         if (viewsDiff !== 0) return viewsDiff;
-        return ALL_SECTIONS.indexOf(a) - ALL_SECTIONS.indexOf(b);
+        return SELECTABLE_AI_CATEGORIES.indexOf(a) - SELECTABLE_AI_CATEGORIES.indexOf(b);
       })[0];
 
       nextSlot = {

@@ -20,7 +20,8 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
-import { DAILY_EDITORIAL_VIDEO_QUOTA, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
 import { articleVersions, alternates } from "./services/article-versions.js";
@@ -605,9 +606,17 @@ ${editions.map(({ article, lang, url }) => `  <url>
       const isGuide = Array.isArray(article.tags) && article.tags.includes("guia-rio");
       let dailyCapReached = false;
       if (!isGuide) {
-        const { videoCount, videoIds } = await getTodayManualArticlesWithVideoCount();
-        if (!videoIds.has(article.id) && videoCount >= DAILY_EDITORIAL_VIDEO_QUOTA) {
+        const settings = await getEditorialSettings();
+        if (settings.dailyMediaMode === "photo") {
           dailyCapReached = true;
+        } else if (settings.dailyMediaMode === "video") {
+          dailyCapReached = false;
+        } else {
+          const { videoCount, videoIds } = await getTodayManualArticlesWithVideoCount();
+          const quota = settings.dailyVideoQuota ?? DAILY_EDITORIAL_VIDEO_QUOTA;
+          if (!videoIds.has(article.id) && videoCount >= quota) {
+            dailyCapReached = true;
+          }
         }
       }
 
@@ -966,6 +975,31 @@ ${editions.map(({ article, lang, url }) => `  <url>
     }
   });
 
+  // Admin AI editorial settings (enabled sections & photo/video preference)
+  app.get("/api/admin/editorial-settings", requireAuth, async (_req, res) => {
+    setNoStoreCache(res);
+    try {
+      res.json(await getEditorialSettings(true));
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Falha ao carregar configurações editoriais" });
+    }
+  });
+
+  app.put("/api/admin/editorial-settings", requireAuth, async (req, res) => {
+    setNoStoreCache(res);
+    try {
+      const { enabledCategories, dailyMediaMode, dailyVideoQuota } = req.body || {};
+      const updated = await saveEditorialSettings({
+        enabledCategories,
+        dailyMediaMode,
+        dailyVideoQuota,
+      });
+      res.json(updated);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message || "Falha ao salvar configurações editoriais" });
+    }
+  });
+
   // Trigger next planned daily AI slot on demand
   app.post("/api/admin/ai/run-daily-slot", requireAuth, async (req, res) => {
     try {
@@ -1113,7 +1147,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   // Save AI-generated article
   app.post("/api/admin/ai/save", requireAuth, async (req, res) => {
     try {
-      const { title, description, content, category, tags, isDraft, imageUrl } = req.body;
+      const { title, description, content, category, tags, isDraft, imageUrl, mediaPreference } = req.body;
 
       if (!title || !description || !category) {
         return res.status(400).json({ error: "Campos obrigatórios: title, description, category" });
@@ -1131,6 +1165,32 @@ ${editions.map(({ article, lang, url }) => `  <url>
         isManual: true,
         isDraft: isDraft ?? false,
       });
+
+      // Apply explicit user choice (photo | video | auto)
+      try {
+        if (mediaPreference === "photo") {
+          await cachePhotoOnlyDecision(article, "Definido manualmente no Estúdio IA como foto em movimento.");
+        } else if (mediaPreference === "video") {
+          await resolveAndCacheEditorialVideo(article, {
+            forceRefresh: true,
+            allowSafeThematicFallback: true,
+            dailyCapReached: false,
+          });
+        } else if (mediaPreference === "auto") {
+          const settings = await getEditorialSettings();
+          if (settings.dailyMediaMode === "photo") {
+            await cachePhotoOnlyDecision(article, "Configurado no admin como somente foto em movimento.");
+          } else if (settings.dailyMediaMode === "video") {
+            await resolveAndCacheEditorialVideo(article, {
+              forceRefresh: true,
+              allowSafeThematicFallback: true,
+              dailyCapReached: false,
+            });
+          }
+        }
+      } catch (vidErr: any) {
+        console.warn("⚠️  [AI Save] Preferência de mídia ignorada:", vidErr?.message || vidErr);
+      }
 
       await storage.clearCache();
       res.status(201).json(article);
