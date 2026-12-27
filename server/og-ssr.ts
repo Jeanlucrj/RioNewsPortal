@@ -213,7 +213,9 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
           url: baseUrl,
           logo: {
             "@type": "ImageObject",
-            url: `${baseUrl}/og-default.png`,
+            url: `${baseUrl}/logo-google.png`,
+            width: 512,
+            height: 512,
           },
           areaServed: "Rio de Janeiro, Brazil",
           publishingPrinciples: `${baseUrl}/sobre`,
@@ -680,7 +682,9 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
         url: baseUrl,
         logo: {
           "@type": "ImageObject",
-          url: `${baseUrl}/favicon.svg`,
+          url: `${baseUrl}/logo-google.png`,
+          width: 512,
+          height: 512,
         },
       },
     },

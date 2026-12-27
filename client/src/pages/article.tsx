@@ -277,7 +277,9 @@ export default function Article() {
       "name": "Olá Carioca",
       "logo": {
         "@type": "ImageObject",
-        "url": `${typeof window !== "undefined" ? window.location.origin : "https://olacarioca.com.br"}/favicon.svg`,
+        "url": `${typeof window !== "undefined" ? window.location.origin : "https://olacarioca.com.br"}/logo-google.png`,
+        "width": 512,
+        "height": 512,
       },
     },
   };
