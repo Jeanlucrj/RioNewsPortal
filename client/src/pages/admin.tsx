@@ -186,12 +186,26 @@ export default function Admin() {
   const [selectedTitle, setSelectedTitle] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
 
+  const [cityDays, setCityDays] = useState<1 | 7 | 30>(7);
   const { data: user } = useQuery<any>({ queryKey: ["/api/auth/me"] });
   const { data: articles = [], isLoading } = useQuery<AdminArticleItem[]>({
     queryKey: ["/api/admin/news"],
   });
   const { data: stats } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
+  });
+  const { data: audienceCities } = useQuery<{
+    days: number;
+    total: number;
+    cities: Array<{ city: string; region: string; country: string; views: number }>;
+  }>({
+    queryKey: ["/api/admin/audience-cities", cityDays],
+    queryFn: async () => {
+      const r = await fetch(`/api/admin/audience-cities?days=${cityDays}`, { credentials: "include" });
+      if (!r.ok) return { days: cityDays, total: 0, cities: [] };
+      return r.json();
+    },
+    enabled: activeTab === "metricas",
   });
   const { data: health, refetch: refetchHealth, isFetching: healthLoading } = useQuery<any>({
     queryKey: ["/api/health"],
@@ -1176,6 +1190,60 @@ export default function Admin() {
                 </div>
               </Card>
             </div>
+
+            <Card className="p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3 className="text-base font-bold">Cidades dos Leitores</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Geolocalização agregada pela Vercel (sem armazenar IP pessoal)
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {([1, 7, 30] as const).map((d) => (
+                    <Button
+                      key={d}
+                      size="sm"
+                      variant={cityDays === d ? "default" : "outline"}
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => setCityDays(d)}
+                    >
+                      {d === 1 ? "Hoje" : `${d} dias`}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              {!audienceCities || audienceCities.cities.length === 0 ? (
+                <p className="text-sm text-muted-foreground text-center py-6">
+                  Ainda coletando dados — as cidades aparecerão automaticamente conforme leitores acessarem as notícias.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {audienceCities.cities.map((c, idx) => {
+                    const pct = audienceCities.total > 0 ? Math.round((c.views / audienceCities.total) * 100) : 0;
+                    const label = [c.city, c.region].filter(Boolean).join(", ");
+                    return (
+                      <div key={`${c.city}-${c.region}-${c.country}`} className="space-y-1">
+                        <div className="flex items-center justify-between text-sm gap-3">
+                          <span className="font-medium truncate">
+                            {idx + 1}. {label} {c.country && c.country !== "BR" ? `(${c.country})` : ""}
+                          </span>
+                          <span className="text-xs text-muted-foreground shrink-0">
+                            {c.views} {c.views === 1 ? "leitura" : "leituras"} · {pct}%
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-primary transition-all"
+                            style={{ width: `${Math.max(2, pct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
 
             <Card className="p-5">
               <h3 className="text-base font-bold mb-4">Top 10 Artigos Mais Acessados</h3>

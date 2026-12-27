@@ -86,6 +86,17 @@ export const articleViewWindows = pgTable("article_view_windows", {
   countedAt: timestamp("counted_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("idx_view_windows_time").on(table.countedAt)]);
 
+// Aggregated reader city counts (Vercel geo headers, zero IP stored — LGPD-friendly)
+export const readerCityStats = pgTable("reader_city_stats", {
+  day: date("day").notNull(),
+  city: text("city").notNull(),
+  region: text("region").notNull().default(""),
+  country: text("country").notNull().default("BR"),
+  views: integer("views").notNull().default(0),
+}, (table) => [
+  primaryKey({ columns: [table.day, table.city, table.region, table.country] }),
+]);
+
 export const articleTranslations = pgTable("article_translations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   articleId: varchar("article_id").notNull(),

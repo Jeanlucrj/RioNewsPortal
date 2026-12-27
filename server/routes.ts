@@ -6,6 +6,8 @@ import { fileURLToPath } from "url";
 import passport from "./passport-config.js";
 import { authService } from "./services/auth-service.js";
 import { storage } from "./storage.js";
+import { db } from "../db/index.js";
+import { sql } from "drizzle-orm";
 import { recordArticleView } from "./services/article-views.js";
 import { getDining } from "./services/riotur-dining.js";
 import { dailyIds } from "./services/dining-picks.js";
@@ -821,6 +823,42 @@ ${articles.map(article => `  <url>
   });
 
   // Admin newsroom stats
+  app.get("/api/admin/audience-cities", requireAuth, async (req, res) => {
+    setNoStoreCache(res);
+    const rawDays = parseInt(String(req.query.days || "7"), 10);
+    const days = rawDays === 1 ? 1 : rawDays === 30 ? 30 : 7;
+    try {
+      const todayBrt = new Date().toLocaleDateString("en-CA", {
+        timeZone: "America/Sao_Paulo",
+      });
+      const startDate = new Date(`${todayBrt}T00:00:00-03:00`);
+      startDate.setDate(startDate.getDate() - (days - 1));
+      const startStr = startDate.toLocaleDateString("en-CA", {
+        timeZone: "America/Sao_Paulo",
+      });
+
+      const rows = await db.execute(sql`
+        SELECT city, region, country, SUM(views)::int AS views
+        FROM reader_city_stats
+        WHERE day >= ${startStr}::date
+        GROUP BY city, region, country
+        ORDER BY views DESC, city ASC
+        LIMIT 25
+      `);
+      const list = (Array.isArray(rows) ? rows : []).map((r: any) => ({
+        city: String(r.city),
+        region: String(r.region || ""),
+        country: String(r.country || "BR"),
+        views: Number(r.views || 0),
+      }));
+      const total = list.reduce((sum, item) => sum + item.views, 0);
+      res.json({ days, total, cities: list });
+    } catch (error) {
+      console.error("Error fetching reader cities:", error);
+      res.json({ days, total: 0, cities: [] });
+    }
+  });
+
   app.get("/api/admin/stats", requireAuth, async (req, res) => {
     try {
       const all = await storage.getAllNewsForAdmin();
