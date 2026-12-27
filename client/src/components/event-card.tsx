@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Calendar, MapPin, Ticket } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +23,8 @@ const categoryColors: Record<string, string> = {
 
 export function EventCard({ event }: EventCardProps) {
   const { lang, t, categoryLabel, dateLocale } = useLanguage();
+  const [failedImage, setFailedImage] = useState<string>();
+  const showImage = event.imageUrl && failedImage !== event.imageUrl;
   const eventDate = new Date(event.date);
   const day = format(eventDate, "dd", { locale: dateLocale });
   const month = format(eventDate, "MMM", { locale: dateLocale }).toUpperCase();
@@ -37,8 +40,8 @@ export function EventCard({ event }: EventCardProps) {
       className="overflow-hidden hover-elevate active-elevate-2 transition-all duration-200"
       data-testid={`card-event-${event.id}`}
     >
-      <div className="flex gap-4 p-6">
-        <div className="flex-shrink-0">
+      <div className={`grid items-start gap-3 p-4 sm:flex sm:gap-4 sm:p-6 ${showImage ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-1"}`}>
+        <div className="hidden sm:block shrink-0">
           <div className="w-20 h-20 bg-accent rounded-md flex flex-col items-center justify-center">
             <span className="text-2xl font-bold" data-testid={`text-event-day-${event.id}`}>
               {day}
@@ -52,8 +55,8 @@ export function EventCard({ event }: EventCardProps) {
           </div>
         </div>
 
-        {event.imageUrl && (
-          <div className="w-24 h-24 flex-shrink-0 rounded-md overflow-hidden bg-muted">
+        {showImage && (
+          <div className="size-20 sm:size-24 shrink-0 rounded-md overflow-hidden bg-muted">
             <img
               src={event.imageUrl}
               alt={event.title}
@@ -61,54 +64,54 @@ export function EventCard({ event }: EventCardProps) {
               decoding="async"
               className="w-full h-full object-cover object-center"
               data-testid={`img-event-${event.id}`}
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
+              onError={() => setFailedImage(event.imageUrl)}
             />
           </div>
         )}
 
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            <Badge
-              className={`uppercase text-xs font-bold tracking-wide ${categoryColors[event.category] || "bg-primary"} text-white`}
-              data-testid={`badge-event-category-${event.id}`}
-            >
-              {categoryLabel(event.category)}
-            </Badge>
-            {event.price === "Gratuito" && (
+        <div className="contents sm:block sm:flex-1 min-w-0 [overflow-wrap:anywhere]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-2">
               <Badge
-                variant="outline"
-                className="text-xs font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                className={`uppercase text-xs font-bold tracking-wide ${categoryColors[event.category] || "bg-primary"} text-white`}
+                data-testid={`badge-event-category-${event.id}`}
               >
-                {lang === "en" ? "Free" : lang === "es" ? "Gratis" : "Gratuito"}
+                {categoryLabel(event.category)}
               </Badge>
-            )}
+              {event.price === "Gratuito" && (
+                <Badge
+                  variant="outline"
+                  className="text-xs font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                >
+                  {lang === "en" ? "Free" : lang === "es" ? "Gratis" : "Gratuito"}
+                </Badge>
+              )}
+            </div>
+            <h3
+              className="text-base leading-snug font-semibold sm:text-lg sm:mb-2 sm:line-clamp-1"
+              data-testid={`text-event-title-${event.id}`}
+            >
+              {event.title}
+            </h3>
           </div>
-          <h3
-            className="text-lg font-semibold mb-2 line-clamp-1"
-            data-testid={`text-event-title-${event.id}`}
-          >
-            {event.title}
-          </h3>
           <p
-            className="text-sm text-muted-foreground mb-3 line-clamp-2"
+            className="col-span-full text-sm text-muted-foreground sm:mb-3 line-clamp-2"
             data-testid={`text-event-description-${event.id}`}
           >
             {event.description}
           </p>
 
-          <div className="space-y-1 text-sm text-muted-foreground">
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4" />
+          <div className="col-span-full space-y-1 text-sm text-muted-foreground">
+            <div className="flex items-start gap-2">
+              <Calendar className="h-4 w-4 mt-0.5 shrink-0" />
               <span data-testid={`text-event-fulldate-${event.id}`}>
                 {fullDate}
                 {event.time && ` ${t("event.at")} ${event.time}`}
               </span>
             </div>
             {event.venue && (
-              <div className="flex items-center gap-2">
-                <MapPin className="h-4 w-4" />
+              <div className="flex items-start gap-2">
+                <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
                 <span data-testid={`text-event-venue-${event.id}`}>{event.venue}</span>
               </div>
             )}
@@ -118,7 +121,7 @@ export function EventCard({ event }: EventCardProps) {
             <Button
               size="sm"
               variant="outline"
-              className="mt-3"
+              className="col-span-full w-full min-h-11 text-sm sm:mt-3 sm:w-auto sm:min-h-8 sm:text-xs"
               asChild
               data-testid={`button-tickets-${event.id}`}
             >

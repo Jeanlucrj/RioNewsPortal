@@ -436,8 +436,8 @@ export default function Home() {
               <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
                 <RevealOnScroll>
                   <div className="flex items-center gap-3 mb-6">
-                    <CalendarIcon className="h-6 w-6 text-primary" />
-                    <h2 className="text-3xl font-bold font-serif">{t("home.events")}</h2>
+                    <CalendarIcon className="h-6 w-6 shrink-0 text-primary" />
+                    <h2 className="text-2xl sm:text-3xl font-bold font-serif">{t("home.events")}</h2>
                   </div>
                   {eventsLoading ? (
                     <div className="space-y-4">
