@@ -4,7 +4,7 @@ import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { detectCategory } from "../../shared/categorization.js";
 import { extractTags } from "../../shared/tags.js";
 import { randomUUID } from "crypto";
-import { fetchStockImage, normalizeImageKey } from "./stock-image-service.js";
+import { normalizeImageKey } from "./stock-image-service.js";
 import { db } from "../../db/index.js";
 import { newsArticles as newsArticlesTable } from "../../shared/schema.js";
 
@@ -177,13 +177,68 @@ export class RSSService {
       .trim();
   }
 
+  private decodeHtmlEntities(value: string): string {
+    return value
+      .replace(/&amp;/gi, "&")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .trim();
+  }
+
+  private isSmallThumbnailUrl(url?: string): boolean {
+    if (!url) return false;
+    if (/[?&](?:w|width)=(?:[1-9]\d?|[1-3]\d{2})(?:&|$)/i.test(url)) {
+      return true;
+    }
+    if (/-(?:[1-9]\d?|[1-3]\d{2})x\d{1,4}\.(?:jpe?g|png|webp|gif)(?:\?|$)/i.test(url)) {
+      return true;
+    }
+    return false;
+  }
+
+  private stripRelatedWidgets(html: string): string {
+    return html
+      .replace(/<aside\b[\s\S]*?<\/aside>/gi, " ")
+      .replace(/<nav\b[\s\S]*?<\/nav>/gi, " ")
+      .replace(/<div\b[^>]*class=["'][^"']*(?:read-too|leia-mais|related|saiba-mais|veja-tambem|sidebar|widget)[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, " ");
+  }
+
+  private isGenericGuidUrl(rawGuid: string): boolean {
+    if (!rawGuid.startsWith("http")) return false;
+    try {
+      const parsed = new URL(rawGuid);
+      const rawPath = parsed.pathname.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
+      if (!rawPath) return true;
+      const segments = rawPath.split("/").filter(Boolean);
+      if (segments.length === 1 && segments[0].length <= 20) return true;
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
   private isPlaceholderOrLogoImage(url?: string): boolean {
     if (!url || !url.startsWith("http")) return true;
     if (/\.svg(\?|$)/i.test(url)) return true;
     if (/ebc\.png|[?&]o=rss|pixel|1x1|spacer|tracker|beacon|analytics|feedburner|doubleclick|logo|favicon|avatar|RIOPREFEITURA|placeholder|assets-ebc|blank/i.test(url)) {
       return true;
     }
+    if (this.isSmallThumbnailUrl(url)) return true;
     return false;
+  }
+
+  private extractMediaUrl(entry: any): string | undefined {
+    const list = Array.isArray(entry) ? entry : entry ? [entry] : [];
+    for (const node of list) {
+      const candidate = node?.$?.url || node?.url;
+      if (typeof candidate === "string") {
+        const clean = this.decodeHtmlEntities(candidate);
+        if (!this.isPlaceholderOrLogoImage(clean)) return clean;
+      }
+    }
+    return undefined;
   }
 
   private async isValidPhotoUrl(url: string): Promise<boolean> {
@@ -232,7 +287,7 @@ export class RSSService {
         html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ||
         html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i);
 
-      const candidate = match?.[1]?.trim();
+      const candidate = match?.[1] ? this.decodeHtmlEntities(match[1]) : undefined;
       if (this.isPlaceholderOrLogoImage(candidate)) return undefined;
       return candidate;
     } catch {
@@ -316,25 +371,30 @@ export class RSSService {
               );
             }
 
-            // Extract image URL from various sources (skip tracking pixels/logos)
-            let imageUrl = undefined;
-            if (item.enclosure?.url && (item.enclosure.type?.startsWith('image/') || item.enclosure.url.match(/\.(jpg|jpeg|png|gif|webp)$/i)) && !this.isPlaceholderOrLogoImage(item.enclosure.url)) {
-              imageUrl = item.enclosure.url;
-            } else if (item['media:content']?.$ && item['media:content'].$.url && !this.isPlaceholderOrLogoImage(item['media:content'].$.url)) {
-              imageUrl = item['media:content'].$.url;
-            } else if (item['media:thumbnail']?.$ && item['media:thumbnail'].$.url && !this.isPlaceholderOrLogoImage(item['media:thumbnail'].$.url)) {
-              imageUrl = item['media:thumbnail'].$.url;
-            } else {
-              const imgMatches = htmlContent.matchAll(/<img[^>]+src=(?:'|")([^'">]+)(?:'|")/gi);
+            // Extract ORIGINAL image URL from the source item only (never related/sidebar widgets or small thumbnails)
+            let imageUrl: string | undefined = undefined;
+            if (item.enclosure?.url && (item.enclosure.type?.startsWith('image/') || item.enclosure.url.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i))) {
+              const encUrl = this.decodeHtmlEntities(item.enclosure.url);
+              if (!this.isPlaceholderOrLogoImage(encUrl)) {
+                imageUrl = encUrl;
+              }
+            }
+            if (!imageUrl) {
+              imageUrl = this.extractMediaUrl(item['media:content']) || this.extractMediaUrl(item['media:thumbnail']);
+            }
+            if (!imageUrl && htmlContent) {
+              const mainHtml = this.stripRelatedWidgets(htmlContent);
+              const imgMatches = Array.from(mainHtml.matchAll(/<img[^>]+src=(?:'|")([^'">]+)(?:'|")/gi));
               for (const m of imgMatches) {
-                if (m[1] && !this.isPlaceholderOrLogoImage(m[1])) {
-                  imageUrl = m[1];
+                const candidate = m[1] ? this.decodeHtmlEntities(m[1]) : "";
+                if (candidate && !this.isPlaceholderOrLogoImage(candidate)) {
+                  imageUrl = candidate;
                   break;
                 }
               }
             }
 
-            // Discard generic SVG/logo/pixel placeholders (e.g. Agência Brasil logo-agenciabrasil.svg or ebc.png?o=rss)
+            // Discard generic SVG/logo/pixel/tiny-thumbnail placeholders
             if (imageUrl && this.isPlaceholderOrLogoImage(imageUrl)) {
               imageUrl = undefined;
             }
@@ -342,8 +402,8 @@ export class RSSService {
             const tags = extractTags(item.title, description);
             const isAgenciaBrasil = feedName.startsWith("Agência Brasil");
 
-            // If no real image yet, extract official og:image from the article page (Cidade or Agência Brasil)
-            if (!imageUrl && (category === "cidade" || isAgenciaBrasil) && item.link?.startsWith("http")) {
+            // If no real image in RSS tags/body, fetch the source article's official og:image / twitter:image
+            if (!imageUrl && item.link?.startsWith("http")) {
               imageUrl = await this.fetchPageOgImage(item.link);
             }
 
@@ -355,37 +415,24 @@ export class RSSService {
               }
             }
 
-            // Still no image? Try keyed stock API (skip free Openverse during bulk RSS sync for speed)
-            if (!imageUrl && category === "cidade") {
-              try {
-                const fetched = await fetchStockImage(category, tags, item.title, usedImageUrls, feedName, {
-                  allowFreeSearch: false,
-                }) || undefined;
-                if (fetched) {
-                  imageUrl = fetched;
-                  usedImageUrls.add(fetched);
-                }
-              } catch (err: any) {
-                console.warn(`[RSS] Failed to fetch stock image for ${item.title}:`, err.message);
-              }
-            }
-
-            // Register real photo so subsequent items never reuse it
+            // Register real photo so Redação avoids reusing RSS photos
             if (imageUrl) {
               usedImageUrls.add(imageUrl);
               const imgKey = normalizeImageKey(imageUrl);
               if (imgKey) usedImageUrls.add(imgKey);
             }
 
-            // Agência Brasil without real verified photo: save as radar-only (isDraft=true) so Redação can read it without publishing broken card
+            // Never invent or substitute stock photos on original RSS articles.
+            // Agência Brasil without real verified photo stays radar-only (isDraft=true); other feeds without real photo are skipped.
             const radarOnly = !imageUrl && isAgenciaBrasil;
-            if (!imageUrl && category !== "cidade" && !isAgenciaBrasil) return null;
+            if (!imageUrl && !isAgenciaBrasil) return null;
 
             const cleanLink = this.canonicalizeUrl(item.link);
             const rawGuid = item.guid ? this.canonicalizeUrl(String(item.guid)) : "";
-            const canonicalId = rawGuid.startsWith("http")
-              ? rawGuid
-              : rawGuid || cleanLink || randomUUID();
+            const canonicalId =
+              rawGuid && rawGuid.startsWith("http") && !this.isGenericGuidUrl(rawGuid)
+                ? rawGuid
+                : cleanLink || (rawGuid && !this.isGenericGuidUrl(rawGuid) ? rawGuid : randomUUID());
 
             const rawDate = item.isoDate || item.pubDate;
             const parsedMs = rawDate ? Date.parse(String(rawDate)) : NaN;

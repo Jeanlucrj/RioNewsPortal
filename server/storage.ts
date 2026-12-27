@@ -4,7 +4,7 @@ import { db } from "../db/index.js";
 import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers } from "../shared/schema.js";
 import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
-import { fetchStockImage, normalizeImageKey } from "./services/stock-image-service.js";
+import { normalizeImageKey } from "./services/stock-image-service.js";
 
 const SITE_URL = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
@@ -364,7 +364,7 @@ export class MemStorage implements IStorage {
     const isStockUrl = (u?: string | null) =>
       Boolean(u && /images\.pexels\.com|pixabay\.com\/get|cdn\.pixabay\.com/i.test(u));
     const isBadPlaceholder = (u?: string | null) =>
-      !u || /\.svg(\?|$)|ebc\.png|[?&]o=rss|pixel|1x1|logo|assets-ebc/i.test(u);
+      !u || /\.svg(\?|$)|ebc\.png|[?&]o=rss|pixel|1x1|logo|assets-ebc|[?&](?:w|width)=(?:[1-9]\d?|[1-3]\d{2})(?:&|$)/i.test(u);
 
     for (const article of articles) {
       const titleKey = normalizeTitleKey(article.title);
@@ -373,48 +373,25 @@ export class MemStorage implements IStorage {
       const targetId = existingId || article.id;
       const existingRow = existingById.get(targetId);
 
-      // Keep stable non-colliding stock image on updates instead of churning every 30 min
+      // NEVER alter or replace an original RSS article's photo with a stock photo.
+      // Only reuse the previously saved URL when the feed temporarily omits imageUrl AND the saved URL is itself a real original photo (not stock/placeholder).
       let finalImageUrl: string | undefined = article.imageUrl;
       let finalIsDraft = Boolean(article.isDraft);
 
-      if (existingRow?.imageUrl && !isBadPlaceholder(existingRow.imageUrl)) {
-        const existingKey = normalizeImageKey(existingRow.imageUrl);
-        const existingOwner = existingKey ? usedImageOwner.get(existingKey) : undefined;
-        if (existingOwner === targetId && (!finalImageUrl || isStockUrl(finalImageUrl) || isStockUrl(existingRow.imageUrl))) {
-          finalImageUrl = existingRow.imageUrl;
-        }
+      if (!finalImageUrl && existingRow?.imageUrl && !isBadPlaceholder(existingRow.imageUrl) && !isStockUrl(existingRow.imageUrl)) {
+        finalImageUrl = existingRow.imageUrl;
       }
 
-      // Hard anti-collision guard: never let an RSS row share an image URL with Redação or another article
-      if (finalImageUrl) {
-        const imgKey = normalizeImageKey(finalImageUrl);
-        const owner = imgKey ? usedImageOwner.get(imgKey) : undefined;
-        if (owner && owner !== targetId) {
-          const fallbackExisting = existingRow?.imageUrl;
-          const fbKey = normalizeImageKey(fallbackExisting);
-          if (fallbackExisting && !isBadPlaceholder(fallbackExisting) && fbKey && usedImageOwner.get(fbKey) === targetId) {
-            finalImageUrl = fallbackExisting;
-          } else {
-            const replacement = await fetchStockImage(
-              article.category,
-              article.tags ?? [],
-              article.title,
-              allUsedUrls,
-              article.source,
-              { allowFreeSearch: false }
-            );
-            const repKey = normalizeImageKey(replacement);
-            if (replacement && repKey && (!usedImageOwner.has(repKey) || usedImageOwner.get(repKey) === targetId)) {
-              finalImageUrl = replacement;
-            } else if (article.source.startsWith("Agência Brasil")) {
-              finalImageUrl = undefined;
-              finalIsDraft = true;
-            } else {
-              // Skip saving duplicate-image RSS item rather than showing a duplicate card
-              console.warn(`⏭️  [RSS] Pulando imagem duplicada para "${article.title.slice(0, 50)}"`);
-              continue;
-            }
-          }
+      if (finalImageUrl && isBadPlaceholder(finalImageUrl)) {
+        finalImageUrl = undefined;
+      }
+
+      // If an RSS article has no verified original photo, keep it as radar-only (Agência Brasil) or skip saving.
+      if (!finalImageUrl) {
+        if (article.source.startsWith("Agência Brasil")) {
+          finalIsDraft = true;
+        } else {
+          continue;
         }
       }
 
