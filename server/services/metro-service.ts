@@ -1,4 +1,5 @@
 import { z } from "zod";
+import Parser from "rss-parser";
 import type { NewsArticle } from "../../shared/schema.js";
 import { extractTags } from "../../shared/tags.js";
 
@@ -6,6 +7,7 @@ interface MetroSource {
   city: string;
   sourceName: string;
   baseUrl: string;
+  categoriesParam?: string;
 }
 
 // Região Metropolitana (Leste Metropolitano) — Baixada Fluminense excluída conforme solicitação
@@ -30,7 +32,23 @@ const METRO_SOURCES: MetroSource[] = [
     sourceName: "Prefeitura de Tanguá",
     baseUrl: "https://tangua.rj.gov.br",
   },
+  {
+    city: "Niterói",
+    sourceName: "O Fluminense",
+    baseUrl: "https://ofluminense.com.br",
+    categoriesParam: "28,323", // Niterói (28) e São Gonçalo (323)
+  },
 ];
+
+// Categorias permitidas do RSS de O São Gonçalo (Leste Metropolitano — sem Baixada)
+const OSG_ALLOWED_CATEGORIES: Record<string, string> = {
+  "sao goncalo": "sao-goncalo",
+  niteroi: "niteroi",
+  marica: "marica",
+  itaborai: "itaborai",
+  "rio bonito": "rio-bonito",
+  tangua: "tangua",
+};
 
 const wpPostSchema = z.object({
   id: z.number(),
@@ -105,7 +123,8 @@ function parseWpDate(dateGmt?: string | null, dateLocal?: string | null): number
 }
 
 async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
-  const endpoint = `${source.baseUrl}/wp-json/wp/v2/posts?per_page=10&_embed=1`;
+  const catQuery = source.categoriesParam ? `&categories=${source.categoriesParam}` : "";
+  const endpoint = `${source.baseUrl}/wp-json/wp/v2/posts?per_page=10&_embed=1${catQuery}`;
   const resp = await fetch(endpoint, {
     signal: AbortSignal.timeout(12_000),
     headers: {
@@ -156,8 +175,14 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
 
     const tags = Array.from(new Set([cityTag, ...extractTags(title, description)]));
 
+    const idPrefix = source.sourceName
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-");
+
     articles.push({
-      id: `metro-${cityTag}-${post.id}`,
+      id: source.categoriesParam ? `metro-${idPrefix}-${post.id}` : `metro-${cityTag}-${post.id}`,
       title,
       description,
       content: undefined,
@@ -176,12 +201,126 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
   return articles;
 }
 
+async function fetchPageOgImage(url: string): Promise<string | undefined> {
+  try {
+    const resp = await fetch(url, {
+      signal: AbortSignal.timeout(8_000),
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml",
+      },
+    });
+    if (!resp.ok) return undefined;
+    const html = await resp.text();
+    const match =
+      html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
+      html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i);
+    const candidate = match?.[1] ? decodeEntities(match[1]).trim() : undefined;
+    return isValidOriginalPhoto(candidate) ? candidate : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function fetchOSaoGoncaloPosts(): Promise<NewsArticle[]> {
+  const parser = new Parser({ timeout: 15_000 });
+  const resp = await fetch("https://www.osaogoncalo.com.br/feed/", {
+    signal: AbortSignal.timeout(12_000),
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      Accept: "application/rss+xml, application/xml, text/xml, */*",
+    },
+  });
+  if (!resp.ok) {
+    throw new Error(`O São Gonçalo HTTP ${resp.status}`);
+  }
+  const xml = await resp.text();
+  const feed = await parser.parseString(xml);
+  const nowMs = Date.now();
+  const maxAgeMs = 20 * 24 * 60 * 60 * 1000;
+  const maxFutureMs = 24 * 60 * 60 * 1000;
+
+  const eligible = (feed.items || [])
+    .map((item) => {
+      const cats = Array.isArray(item.categories) ? item.categories : [];
+      let cityTag: string | undefined;
+      for (const c of cats) {
+        const norm = String(typeof c === "string" ? c : "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .trim();
+        if (OSG_ALLOWED_CATEGORIES[norm]) {
+          cityTag = OSG_ALLOWED_CATEGORIES[norm];
+          break;
+        }
+      }
+      return { item, cityTag };
+    })
+    .filter((entry): entry is { item: typeof entry.item; cityTag: string } => {
+      if (!entry.cityTag || !entry.item.title || !entry.item.link) return false;
+      const rawDate = entry.item.isoDate || entry.item.pubDate;
+      const ms = rawDate ? Date.parse(String(rawDate)) : NaN;
+      if (Number.isNaN(ms)) return false;
+      return nowMs - ms <= maxAgeMs && ms - nowMs <= maxFutureMs;
+    })
+    .slice(0, 14);
+
+  const built = await Promise.all(
+    eligible.map(async ({ item, cityTag }): Promise<NewsArticle | null> => {
+      const cleanLink = String(item.link).replace(/#.*$/, "").replace(/\/$/, "");
+      const imageUrl = await fetchPageOgImage(cleanLink);
+      // Never invent or substitute stock photos on original news
+      if (!imageUrl) return null;
+
+      const title = stripHtml(String(item.title));
+      if (!title) return null;
+
+      const rawDesc = String(item.contentSnippet || item.content || "");
+      const cleanedDesc = stripHtml(rawDesc.replace(/Leia também[\s\S]*$/i, ""));
+      const description =
+        cleanedDesc.length > 300 ? `${cleanedDesc.slice(0, 300)}...` : cleanedDesc || title;
+
+      const publishedMs = Date.parse(String(item.isoDate || item.pubDate));
+      const idMatch = cleanLink.match(/\/(\d+)\//);
+      const idSuffix = idMatch?.[1] || cleanLink.split("/").pop()?.slice(0, 48) || title.slice(0, 24);
+      const tags = Array.from(new Set([cityTag, ...extractTags(title, description)]));
+
+      return {
+        id: `metro-osg-${idSuffix}`,
+        title,
+        description,
+        content: undefined,
+        imageUrl,
+        category: "regiao-metropolitana",
+        source: "O São Gonçalo",
+        isManual: false,
+        isDraft: false,
+        publishedAt: new Date(publishedMs).toISOString(),
+        url: cleanLink,
+        author: undefined,
+        tags,
+      };
+    })
+  );
+
+  return built.filter((a): a is NewsArticle => a !== null);
+}
+
 export class MetroService {
   async fetchAllMetroNews(): Promise<NewsArticle[]> {
-    const results = await Promise.allSettled(METRO_SOURCES.map((s) => fetchCityPosts(s)));
+    const [wpResults, osgRes] = await Promise.all([
+      Promise.allSettled(METRO_SOURCES.map((s) => fetchCityPosts(s))),
+      fetchOSaoGoncaloPosts().then(
+        (value) => ({ status: "fulfilled" as const, value }),
+        (reason) => ({ status: "rejected" as const, reason })
+      ),
+    ]);
     const all: NewsArticle[] = [];
 
-    results.forEach((res, idx) => {
+    wpResults.forEach((res, idx) => {
       const name = METRO_SOURCES[idx].sourceName;
       if (res.status === "fulfilled") {
         console.log(`✅ [Metro] ${name}: ${res.value.length} notícias com foto original.`);
@@ -190,6 +329,13 @@ export class MetroService {
         console.warn(`⚠️  [Metro] Falha em ${name}:`, res.reason?.message || res.reason);
       }
     });
+
+    if (osgRes.status === "fulfilled") {
+      console.log(`✅ [Metro] O São Gonçalo: ${osgRes.value.length} notícias com foto original.`);
+      all.push(...osgRes.value);
+    } else {
+      console.warn(`⚠️  [Metro] Falha em O São Gonçalo:`, osgRes.reason?.message || osgRes.reason);
+    }
 
     return all.sort(
       (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)

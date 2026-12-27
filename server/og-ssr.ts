@@ -49,7 +49,7 @@ const CATEGORY_META: Record<string, { label: string; desc: string }> = {
   },
   "regiao-metropolitana": {
     label: "Região Metropolitana",
-    desc: "Notícias oficiais de Niterói, São Gonçalo, Rio Bonito e Tanguá — serviços públicos, obras, saúde e cidade.",
+    desc: "Notícias de Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito e Tanguá — prefeituras e jornais locais (O Fluminense e O São Gonçalo).",
   },
   geral: {
     label: "Geral",

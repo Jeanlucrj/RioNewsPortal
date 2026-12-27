@@ -112,7 +112,11 @@ export default function Category() {
               {category === "gastronomia"
                 ? { pt: "Restaurantes, bares e notícias da cozinha carioca", en: "Restaurants, bars and food news from Rio", es: "Restaurantes, bares y noticias de la cocina carioca" }[lang]
                 : category === "regiao-metropolitana"
-                  ? { pt: "Notícias oficiais de Niterói, São Gonçalo, Rio Bonito e Tanguá", en: "Official news from Niterói, São Gonçalo, Rio Bonito and Tanguá", es: "Noticias oficiales de Niterói, São Gonçalo, Rio Bonito y Tanguá" }[lang]
+                  ? {
+                      pt: "Notícias de Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito e Tanguá",
+                      en: "News from Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito and Tanguá",
+                      es: "Noticias de Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito y Tanguá",
+                    }[lang]
                   : t("cat.subtitle", { cat: label.toLowerCase() })}
             </p>
           </div>
