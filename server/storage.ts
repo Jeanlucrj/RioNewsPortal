@@ -6,6 +6,7 @@ import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
 import { newsKey } from "./services/news-key.js";
+import { isGenericShareImage } from "./services/ge-image.js";
 
 const SITE_URL = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
@@ -371,7 +372,7 @@ export class MemStorage implements IStorage {
     const isStockUrl = (u?: string | null) =>
       Boolean(u && /images\.pexels\.com|pixabay\.com\/get|cdn\.pixabay\.com/i.test(u));
     const isBadPlaceholder = (u?: string | null) =>
-      !u || /\.svg(\?|$)|ebc\.png|[?&]o=rss|pixel|1x1|logo|assets-ebc|[?&](?:w|width)=(?:[1-9]\d?|[1-3]\d{2})(?:&|$)/i.test(u);
+      !u || isGenericShareImage(u) || /\.svg(\?|$)|ebc\.png|[?&]o=rss|pixel|1x1|logo|assets-ebc|[?&](?:w|width)=(?:[1-9]\d?|[1-3]\d{2})(?:&|$)/i.test(u);
 
     for (const article of articles) {
       const titleKey = newsKey(article);

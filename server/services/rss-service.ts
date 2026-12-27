@@ -5,6 +5,7 @@ import { detectCategory } from "../../shared/categorization.js";
 import { extractTags } from "../../shared/tags.js";
 import { randomUUID } from "crypto";
 import { newsKey } from "./news-key.js";
+import { geMatchImage, isGenericShareImage } from "./ge-image.js";
 import { normalizeImageKey } from "./stock-image-service.js";
 import { db } from "../../db/index.js";
 import { newsArticles as newsArticlesTable } from "../../shared/schema.js";
@@ -244,6 +245,7 @@ export class RSSService {
 
   private isPlaceholderOrLogoImage(url?: string): boolean {
     if (!url || !url.startsWith("http")) return true;
+    if (isGenericShareImage(url)) return true;
     if (/\.svg(\?|$)/i.test(url)) return true;
     if (/ebc\.png|[?&]o=rss|pixel|1x1|spacer|tracker|beacon|analytics|feedburner|doubleclick|logo|favicon|avatar|RIOPREFEITURA|placeholder|assets-ebc|blank/i.test(url)) {
       return true;
@@ -311,8 +313,9 @@ export class RSSService {
         html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']/i);
 
       const candidate = match?.[1] ? this.decodeHtmlEntities(match[1]) : undefined;
-      if (this.isPlaceholderOrLogoImage(candidate)) return undefined;
-      return candidate;
+      if (!this.isPlaceholderOrLogoImage(candidate)) return candidate;
+      const matchImage = geMatchImage(url, html);
+      return matchImage && await this.isValidPhotoUrl(matchImage) ? matchImage : undefined;
     } catch {
       return undefined;
     }
