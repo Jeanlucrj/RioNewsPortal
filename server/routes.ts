@@ -520,6 +520,7 @@ ${articles.map(article => `  <url>
     const offset = (page - 1) * limit;
     const sortBy = (req.query.sort as string) === "popular" ? "popular" : "recentes";
     const lang = parseLang(req.query.lang);
+    setNoStoreCache(res);
     try {
       const dbTimeout = new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("DB timeout")), 5000)
@@ -529,21 +530,15 @@ ${articles.map(article => `  <url>
         dbTimeout,
       ]);
       if (total === 0) throw new Error("empty");
-      const { articles: localized, complete } = await translateArticlesList(news, lang);
-      if (complete && category !== "cidade") {
-        setPublicCache(res, lang === "pt" ? 120 : 600, 1800);
-      } else {
-        setNoStoreCache(res);
-      }
+      const { articles: localized } = await translateArticlesList(news, lang);
       res.json({ news: localized, total, page, limit, lang });
     } catch {
       let all = await getNewsFromRSSCache(category);
-      if (category === "cidade" && sortBy === "recentes") {
+      if (sortBy === "recentes") {
         all = [...all].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
       }
       const total = all.length;
-      const { articles: localized, complete } = await translateArticlesList(all.slice(offset, offset + limit), lang);
-      if (complete && category !== "cidade") setPublicCache(res, 60, 300); else setNoStoreCache(res);
+      const { articles: localized } = await translateArticlesList(all.slice(offset, offset + limit), lang);
       res.json({ news: localized, total, page, limit, lang });
     }
   });

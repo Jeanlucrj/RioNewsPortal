@@ -1,4 +1,4 @@
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRoute } from "wouter";
 import { useState, useEffect } from "react";
 import { Header } from "@/components/header";
@@ -44,7 +44,7 @@ export default function Category() {
   }, [category]);
 
   const sortParam = filter === "populares" ? "popular" : "recentes";
-  const liveCity = category === "cidade" && sortParam === "recentes";
+  const isRecent = sortParam === "recentes";
   const { data: newsPage, isLoading, isFetching, isPlaceholderData } = useQuery<NewsPage>({
     queryKey: ["/api/news/category", category, sortParam, page, lang],
     queryFn: () =>
@@ -54,10 +54,11 @@ export default function Category() {
           lang
         )
       ).then((r) => r.json()),
-    placeholderData: keepPreviousData,
-    staleTime: liveCity ? 0 : 5 * 60 * 1000,
-    refetchOnWindowFocus: liveCity,
-    refetchInterval: liveCity && page === 1 ? 60_000 : false,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === category && query.queryKey[2] === sortParam ? previous : undefined,
+    staleTime: isRecent ? 0 : 5 * 60 * 1000,
+    refetchOnWindowFocus: isRecent,
+    refetchInterval: isRecent && page === 1 ? 60_000 : false,
     enabled: !!category,
   });
 
