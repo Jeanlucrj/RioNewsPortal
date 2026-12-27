@@ -65,6 +65,14 @@ const wpPostSchema = z.object({
             .object({
               source_url: z.string().nullish(),
               mime_type: z.string().nullish(),
+              alt_text: z.string().nullish(),
+              caption: z.object({ rendered: z.string().nullish() }).nullish(),
+              media_details: z
+                .object({
+                  width: z.number().nullish(),
+                  height: z.number().nullish(),
+                })
+                .nullish(),
             })
             .passthrough()
         )
@@ -122,9 +130,32 @@ function parseWpDate(dateGmt?: string | null, dateLocal?: string | null): number
   return NaN;
 }
 
+const OFFICIAL_GAZETTE_RE =
+  /\b(diario oficial|ato oficial|atos oficiais|reproducao\/diario|extrato\b|instrucao normativa|termo aditivo|homologac[aã]o|pregao|licitac[aã]o|ata de registro|edital|decreto|portaria)\b/i;
+
+function isOfficialGazetteMedia(
+  alt?: string | null,
+  caption?: string | null,
+  width?: number | null,
+  height?: number | null
+): boolean {
+  const meta = stripHtml(`${alt || ""} ${caption || ""}`)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (meta && OFFICIAL_GAZETTE_RE.test(meta)) return true;
+  if (width && height) {
+    if (width < 480 || height < 260) return true;
+    // Reject scanned horizontal strips (e.g. 1151x115 or 1151x170 official gazette headers)
+    if (width / height > 2.6) return true;
+  }
+  return false;
+}
+
 async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
   const catQuery = source.categoriesParam ? `&categories=${source.categoriesParam}` : "";
-  const endpoint = `${source.baseUrl}/wp-json/wp/v2/posts?per_page=10&_embed=1${catQuery}`;
+  const perPage = source.categoriesParam ? 30 : 10;
+  const endpoint = `${source.baseUrl}/wp-json/wp/v2/posts?per_page=${perPage}&_embed=1${catQuery}`;
   const resp = await fetch(endpoint, {
     signal: AbortSignal.timeout(12_000),
     headers: {
@@ -154,6 +185,17 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
     const imageUrl = media?.source_url?.trim();
     // Never invent or substitute stock photos on original municipal news
     if (!isValidOriginalPhoto(imageUrl, media?.mime_type)) continue;
+    // Skip scanned official gazette / contract / bidding extracts (e.g. Diário Oficial screenshots in O Fluminense)
+    if (
+      isOfficialGazetteMedia(
+        media?.alt_text,
+        media?.caption?.rendered,
+        media?.media_details?.width,
+        media?.media_details?.height
+      )
+    ) {
+      continue;
+    }
 
     const publishedMs = parseWpDate(post.date_gmt, post.date);
     if (Number.isNaN(publishedMs)) continue;
@@ -198,7 +240,7 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
     });
   }
 
-  return articles;
+  return articles.slice(0, 10);
 }
 
 async function fetchPageOgImage(url: string): Promise<string | undefined> {
