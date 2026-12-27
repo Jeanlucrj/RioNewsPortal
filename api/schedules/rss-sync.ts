@@ -4,13 +4,17 @@ import { RSSService } from "../../server/services/rss-service.js";
 import { EventsService } from "../../server/services/events-service.js";
 import { translateArticlesList, translateEventsList } from "../../server/services/translation-service.js";
 import { storage } from "../../server/storage.js";
+import { ensureDiningPicks } from "../../server/services/dining-picks.js";
 
 export const POST = handleSchedule(async (metadata) => {
   console.log(`⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()}`);
   const rssService = new RSSService();
   const eventsService = new EventsService();
 
-  const articles = await rssService.fetchAllRSSFeeds();
+  const [articles] = await Promise.all([
+    rssService.fetchAllRSSFeeds(),
+    ensureDiningPicks().catch(() => console.warn("Falha ao preparar destaques da Riotur")),
+  ]);
   const saved = await storage.saveNews(articles);
   await eventsService.syncExternalEvents().catch((err) =>
     console.warn("⚠️  [Schedule:rss-sync] Falha eventos:", err?.message || err)

@@ -1,10 +1,12 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { diningUrl, type DiningVenue } from "@shared/dining";
+import { diningLink, type DiningVenue } from "@shared/dining";
+import { useLanguage } from "@/lib/i18n";
 
 export default function DiningMap({ places }: { places: DiningVenue[] }) {
   const container = useRef<HTMLDivElement>(null);
+  const { lang } = useLanguage();
   useEffect(() => {
     if (!container.current) return;
     const map = L.map(container.current, { scrollWheelZoom: false });
@@ -17,7 +19,7 @@ export default function DiningMap({ places }: { places: DiningVenue[] }) {
       if (!place.point) continue;
       bounds.extend(place.point);
       const link = document.createElement("a");
-      link.href = diningUrl + "/" + place.slug;
+      link.href = diningLink(lang) + "/" + place.slug;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = place.title + " ↗";
@@ -27,6 +29,6 @@ export default function DiningMap({ places }: { places: DiningVenue[] }) {
     }
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16 });
     return () => { map.remove(); };
-  }, [places]);
+  }, [places, lang]);
   return <div ref={container} className="isolate h-[380px] rounded-xl border" />;
 }

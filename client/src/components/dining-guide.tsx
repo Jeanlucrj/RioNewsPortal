@@ -1,7 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide-react";
-import { diningUrl, type DiningVenue } from "@shared/dining";
+import { diningLink, rioDay, type DiningVenue } from "@shared/dining";
 import { useLanguage, withLangParam } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 
@@ -40,7 +40,7 @@ function DiningCard({ venue, saved, toggle }: { venue: DiningVenue; saved: boole
   const kind = venue.kind === "bar" ? "Bar" : copy[lang].restaurant;
   return (
     <article className="relative rounded-xl border bg-card overflow-hidden transition-colors hover:border-orange-500">
-      <a className="group block h-full" href={diningUrl + "/" + venue.slug} target="_blank" rel="noopener noreferrer">
+      <a className="group block h-full" href={diningLink(lang) + "/" + venue.slug} target="_blank" rel="noopener noreferrer">
         {venue.image && !broken && (
           <img loading="lazy" src={venue.image} onError={() => setBroken(true)} alt=""
             className="w-full aspect-[2/1] object-cover" />
@@ -70,17 +70,63 @@ export function DiningGuide() {
   return <Guide key={lang} lang={lang} />;
 }
 
-function Guide({ lang }: { lang: keyof typeof copy }) {
-  const t = copy[lang];
-  const { data, isError, refetch } = useQuery<DiningVenue[]>({
-    queryKey: ["/api/riotur/dining", lang],
+export function useDining(enabled: boolean) {
+  const { lang } = useLanguage();
+  const [day, setDay] = useState(() => rioDay());
+  useEffect(() => {
+    if (!enabled) return;
+    setDay(rioDay());
+    const timer = setInterval(() => setDay(rioDay()), 60000);
+    return () => clearInterval(timer);
+  }, [enabled]);
+  return useQuery<DiningVenue[]>({
+    enabled,
+    queryKey: ["/api/riotur/dining", lang, day],
     queryFn: async () => {
-      const res = await fetch(withLangParam("/api/riotur/dining", lang));
+      const res = await fetch(withLangParam("/api/riotur/dining?day=" + day, lang));
       if (!res.ok) throw new Error("Riotur");
       return res.json();
     },
-    staleTime: 3600000,
+    staleTime: 900000,
+    refetchInterval: 900000,
+    retry: 1,
   });
+}
+
+export function DailyVenue({ venue }: { venue: DiningVenue }) {
+  const { lang } = useLanguage();
+  const [broken, setBroken] = useState(false);
+  const label = { pt: "Dica do dia", en: "Today's pick", es: "Recomendación del día" }[lang];
+  const kind = venue.kind === "bar" ? "Bar" : copy[lang].restaurant;
+  return (
+    <a href={diningLink(lang) + "/" + venue.slug} target="_blank" rel="noopener noreferrer"
+      data-testid={"daily-venue-" + venue.id}
+      className="group block rounded-xl overflow-hidden border bg-card text-card-foreground hover:border-orange-500">
+      {venue.image && !broken ? <img className="w-full h-40 sm:h-48 object-cover" alt=""
+        src={venue.image} onError={() => setBroken(true)} /> : (
+        <div className="relative flex flex-col justify-end overflow-hidden h-40 sm:h-48 p-6 text-white bg-gradient-to-br from-orange-700 via-orange-800 to-stone-950">
+          <Utensils className="absolute -right-3 -top-4 size-40 rotate-12 opacity-10" aria-hidden />
+          <span className="flex gap-1 items-center text-xs tracking-widest uppercase"><MapPin className="size-4" />Rio de Janeiro</span>
+          <span className="font-serif text-3xl font-bold mt-2">{venue.neighborhood || kind}</span>
+        </div>
+      )}
+      <div className="p-4 sm:p-6">
+        <span className="inline-flex rounded-md bg-orange-700 text-white text-xs font-bold uppercase tracking-wide px-3 py-1">{label} · Riotur</span>
+        <h3 className="mt-3 text-base sm:text-xl font-semibold leading-snug group-hover:text-orange-500">
+          {venue.title} <ArrowUpRight className="inline size-4" />
+        </h3>
+        {venue.description && <p className="mt-2 line-clamp-3 text-muted-foreground text-sm">{venue.description}</p>}
+        <p className="mt-4 text-sm text-muted-foreground">
+          {[kind, ...venue.cuisines, venue.neighborhood].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+    </a>
+  );
+}
+
+function Guide({ lang }: { lang: keyof typeof copy }) {
+  const t = copy[lang];
+  const { data, isError, refetch } = useDining(true);
   const [q, setQ] = useState("");
   const [area, setArea] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -125,7 +171,7 @@ function Guide({ lang }: { lang: keyof typeof copy }) {
           <Utensils className="inline size-6 text-orange-500 mr-2" />{t.title}
         </h2>
         <div className="flex items-center gap-4 text-sm">
-          <a className="hover:underline" href={diningUrl} target="_blank" rel="noopener noreferrer">
+          <a className="hover:underline" href={diningLink(lang)} target="_blank" rel="noopener noreferrer">
             Riotur <ArrowUpRight className="inline size-4" />
           </a>
           <a className="text-primary font-semibold" href="#gastronomia-news">{t.news} <ArrowDown className="inline size-4" /></a>

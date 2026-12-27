@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
-import { DiningGuide } from "@/components/dining-guide";
+import { DailyVenue, DiningGuide, useDining } from "@/components/dining-guide";
 import { RevealOnScroll } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +46,8 @@ export default function Category() {
 
   const sortParam = filter === "populares" ? "popular" : "recentes";
   const isRecent = sortParam === "recentes";
+  const showDining = category === "gastronomia" && isRecent && page === 1;
+  const { data: venues } = useDining(showDining);
   const { data: newsPage, isLoading, isFetching, isPlaceholderData } = useQuery<NewsPage>({
     queryKey: ["/api/news/category", category, sortParam, page, lang],
     queryFn: () =>
@@ -64,6 +66,16 @@ export default function Category() {
   });
 
   const news = newsPage?.news ?? [];
+  const cards = news.map((article, idx) => (
+    <RevealOnScroll key={article.id} delayMs={(idx % 3) * 60}>
+      <NewsCard article={article} />
+    </RevealOnScroll>
+  ));
+  if (showDining) {
+    const picks = venues?.filter(v => v.dailyPosition)
+      .sort((a, b) => a.dailyPosition! - b.dailyPosition!) ?? [];
+    picks.forEach((v, i) => cards.splice(i * 3 + 1, 0, <DailyVenue key={v.id} venue={v} />));
+  }
   const total = newsPage?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
   const gradient = (category && categoryGradients[category]) || categoryGradients.geral;
@@ -104,11 +116,15 @@ export default function Category() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          {category === "gastronomia" && <DiningGuide />}
           {category === "gastronomia" && (
-            <h2 id="gastronomia-news" className="scroll-mt-32 text-2xl font-serif font-bold mb-5">
-              {lang === "pt" ? "Notícias de gastronomia" : lang === "es" ? "Noticias de gastronomía" : "Food news"}
-            </h2>
+            <div id="gastronomia-news" className="scroll-mt-32 flex flex-wrap gap-3 items-center justify-between mb-5">
+              <h2 className="text-2xl font-serif font-bold">
+                {lang === "pt" ? "Notícias e dicas do dia" : lang === "es" ? "Noticias y recomendaciones" : "News and daily picks"}
+              </h2>
+              <Button asChild variant="outline">
+                <a href="#guia-riotur">{lang === "pt" ? "Explorar guia da Riotur ↓" : lang === "es" ? "Explorar guía de Riotur ↓" : "Explore Riotur guide ↓"}</a>
+              </Button>
+            </div>
           )}
           {/* Filter bar */}
           <div className="flex items-center justify-between mb-6">
@@ -147,13 +163,9 @@ export default function Category() {
                 <div key={i} className="h-80 bg-muted rounded-md animate-pulse" />
               ))}
             </div>
-          ) : news.length > 0 ? (
+          ) : cards.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {news.map((article, idx) => (
-                <RevealOnScroll key={article.id} delayMs={(idx % 3) * 60}>
-                  <NewsCard article={article} />
-                </RevealOnScroll>
-              ))}
+              {cards}
             </div>
           ) : (
             <div className="text-center py-12">
@@ -201,6 +213,9 @@ export default function Category() {
                 <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
+          )}
+          {category === "gastronomia" && (
+            <div id="guia-riotur" className="scroll-mt-32 mt-10 border-t pt-8"><DiningGuide /></div>
           )}
         </div>
       </main>

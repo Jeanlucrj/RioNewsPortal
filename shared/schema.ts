@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, boolean, integer, json, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, boolean, integer, json, index, uniqueIndex, date, primaryKey, unique, check } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -64,6 +64,21 @@ export const newsArticles = pgTable("news_articles", {
 }, (table) => [
   index("idx_news_pub_recent").on(table.isDraft, table.publishedAt),
   index("idx_news_cat_pub").on(table.isDraft, table.category, table.publishedAt),
+]);
+
+export const diningCatalog = pgTable("dining_catalog", {
+  venueId: text("venue_id").primaryKey(),
+  addedOn: date("added_on"),
+});
+
+export const diningPicks = pgTable("dining_picks", {
+  day: date("day").notNull(),
+  position: integer("position").notNull(),
+  venueId: text("venue_id").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.day, table.position] }),
+  unique().on(table.day, table.venueId),
+  check("dining_picks_position_check", sql`${table.position} BETWEEN 1 AND 5`),
 ]);
 
 export const articleViewWindows = pgTable("article_view_windows", {

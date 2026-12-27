@@ -8,6 +8,8 @@ import { authService } from "./services/auth-service.js";
 import { storage } from "./storage.js";
 import { recordArticleView } from "./services/article-views.js";
 import { getDining } from "./services/riotur-dining.js";
+import { dailyIds } from "./services/dining-picks.js";
+import { rioDay } from "../shared/dining.js";
 import { NewsService } from "./services/news-service.js";
 import { SportsService } from "./services/sports-service.js";
 import { EventsService } from "./services/events-service.js";
@@ -1041,8 +1043,13 @@ ${articles.map(article => `  <url>
   app.get("/api/riotur/dining", async (req, res) => {
     try {
       const venues = await getDining(parseLang(req.query.lang));
-      setPublicCache(res, 3600, 86400);
-      res.json(venues);
+      const picks = await dailyIds(venues, rioDay()).catch((): string[] => []);
+      if (picks.length) setPublicCache(res, 900, 60);
+      else setNoStoreCache(res);
+      res.json(venues.map(({ description, ...v }) => {
+        const index = picks.indexOf(v.id);
+        return index < 0 ? v : { ...v, dailyPosition: index + 1, description };
+      }));
     } catch {
       setNoStoreCache(res);
       res.status(503).json({ error: "Riotur indisponível" });

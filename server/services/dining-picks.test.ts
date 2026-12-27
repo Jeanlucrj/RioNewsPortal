@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { pickFive } from "./dining-picks.js";
+import { rioDay, type DiningVenue } from "../../shared/dining.js";
+
+const places: DiningVenue[] = Array.from({ length: 563 }, (_, i) => ({
+  id: String(i), slug: "bar-" + i, title: "Bar " + i, kind: "bar",
+  neighborhood: "Bairro " + (i % 20), cuisines: [],
+}));
+
+test("o rodízio percorre todos os 563 locais antes de repetir", () => {
+  const last = new Map<string, string>();
+  for (let i = 1; i <= 113; i++) {
+    const picks = pickFive(places, last, new Map());
+    assert.equal(new Set(picks.map(p => p.id)).size, 5);
+    for (const p of picks) {
+      if (last.size < places.length) assert.ok(!last.has(p.id));
+      last.set(p.id, String(i).padStart(3, "0"));
+    }
+  }
+  assert.equal(last.size, 563);
+});
+
+test("sete novidades ocupam cinco vagas e as duas seguintes, sem repetir", () => {
+  const arrivals = new Map(places.slice(0, 7).map(p => [p.id, "2026-12-27"]));
+  const first = pickFive(places, new Map(), arrivals);
+  assert.ok(first.every(v => arrivals.has(v.id)));
+  const last = new Map(first.map(p => [p.id, "2026-12-27"]));
+  arrivals.set("8", "2026-12-28");
+  const second = pickFive(places, last, arrivals);
+  assert.deepEqual(second.slice(0, 3).map(v => arrivals.get(v.id)), ["2026-12-27", "2026-12-27", "2026-12-28"]);
+  assert.ok(second.every(v => !last.has(v.id)));
+});
+
+test("virada do dia no Rio", () => {
+  assert.equal(rioDay(new Date("2026-12-27T02:59:59Z")), "2026-12-26");
+  assert.equal(rioDay(new Date("2026-12-27T03:00:00Z")), "2026-12-27");
+});
