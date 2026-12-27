@@ -1,0 +1,179 @@
+import { lazy, Suspense, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide-react";
+import { diningUrl, type DiningVenue } from "@shared/dining";
+import { useLanguage, withLangParam } from "@/lib/i18n";
+import { Button } from "@/components/ui/button";
+
+const DiningMap = lazy(() => import("./dining-map"));
+const copy = {
+  pt: {
+    title: "Onde comer e beber no Rio", news: "Ir para notícias", search: "Nome ou palavra-chave",
+    area: "Bairro", cuisine: "Tipo de cozinha", all: "Todos", any: "Todas", searchBtn: "Buscar",
+    results: "Locais encontrados", map: "Ver mapa", list: "Ver lista", mapped: "Locais com coordenadas",
+    sort: "Mais relevantes", clear: "Limpar filtros", more: "Ver mais", saved: "Favoritos",
+    restaurant: "Restaurante", error: "Guia indisponível no momento.", retry: "Tentar novamente",
+  },
+  en: {
+    title: "Where to eat and drink in Rio", news: "Go to news", search: "Name or keyword",
+    area: "Neighborhood", cuisine: "Cuisine", all: "All", any: "All", searchBtn: "Search",
+    results: "Places found", map: "View map", list: "View list", mapped: "Places with coordinates",
+    sort: "Most relevant", clear: "Clear filters", more: "Show more", saved: "Favorites",
+    restaurant: "Restaurant", error: "Guide temporarily unavailable.", retry: "Try again",
+  },
+  es: {
+    title: "Dónde comer y beber en Río", news: "Ir a noticias", search: "Nombre o palabra clave",
+    area: "Barrio", cuisine: "Tipo de cocina", all: "Todos", any: "Todas", searchBtn: "Buscar",
+    results: "Lugares encontrados", map: "Ver mapa", list: "Ver lista", mapped: "Lugares con coordenadas",
+    sort: "Más relevantes", clear: "Borrar filtros", more: "Ver más", saved: "Favoritos",
+    restaurant: "Restaurante", error: "Guía no disponible por el momento.", retry: "Reintentar",
+  },
+};
+
+const savedKey = "oc-dining-favorites";
+const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const field = "mt-1.5 block w-full min-w-0 h-11 bg-background border rounded-lg px-3 text-base font-normal";
+
+function DiningCard({ venue, saved, toggle }: { venue: DiningVenue; saved: boolean; toggle: () => void }) {
+  const { lang } = useLanguage();
+  const [broken, setBroken] = useState(false);
+  const kind = venue.kind === "bar" ? "Bar" : copy[lang].restaurant;
+  return (
+    <article className="relative rounded-xl border bg-card overflow-hidden transition-colors hover:border-orange-500">
+      <a className="group block h-full" href={diningUrl + "/" + venue.slug} target="_blank" rel="noopener noreferrer">
+        {venue.image && !broken && (
+          <img loading="lazy" src={venue.image} onError={() => setBroken(true)} alt=""
+            className="w-full aspect-[2/1] object-cover" />
+        )}
+        <div className="p-4">
+          <div className="pr-10 text-xs font-bold uppercase tracking-wide text-orange-700 dark:text-orange-400">
+            {[kind, ...venue.cuisines].join(" · ")}
+          </div>
+          <h3 className="mt-1 font-semibold text-lg leading-snug break-words">
+            {venue.title} <ArrowUpRight className="inline size-4 text-muted-foreground group-hover:text-orange-500" />
+          </h3>
+          {venue.neighborhood && <p className="mt-2 text-sm text-muted-foreground">
+            <MapPin className="inline size-4 mr-1" />{venue.neighborhood}
+          </p>}
+        </div>
+      </a>
+      <button className="absolute top-2 right-2 grid place-items-center size-10 rounded-full bg-background/95 shadow"
+        aria-pressed={saved} aria-label={copy[lang].saved + " · " + venue.title} onClick={toggle}>
+        <Heart className={saved ? "size-5 text-rose-500 fill-current" : "size-5"} />
+      </button>
+    </article>
+  );
+}
+
+export function DiningGuide() {
+  const { lang } = useLanguage();
+  return <Guide key={lang} lang={lang} />;
+}
+
+function Guide({ lang }: { lang: keyof typeof copy }) {
+  const t = copy[lang];
+  const { data, isError, refetch } = useQuery<DiningVenue[]>({
+    queryKey: ["/api/riotur/dining", lang],
+    queryFn: async () => {
+      const res = await fetch(withLangParam("/api/riotur/dining", lang));
+      if (!res.ok) throw new Error("Riotur");
+      return res.json();
+    },
+    staleTime: 3600000,
+  });
+  const [q, setQ] = useState("");
+  const [area, setArea] = useState("");
+  const [cuisine, setCuisine] = useState("");
+  const [sort, setSort] = useState("default");
+  const [limit, setLimit] = useState(6);
+  const [map, setMap] = useState(false);
+  const [onlySaved, setOnlySaved] = useState(false);
+  const [saved, setSaved] = useState<Set<string>>(() => {
+    try { return new Set<string>(JSON.parse(localStorage.getItem(savedKey) || "[]")); }
+    catch { return new Set<string>(); }
+  });
+  function toggle(slug: string) {
+    const next = new Set(saved);
+    if (next.has(slug)) next.delete(slug); else next.add(slug);
+    setSaved(next);
+    try { localStorage.setItem(savedKey, JSON.stringify([...next])); } catch { /* Session only */ }
+  }
+  const { areas, cuisines } = useMemo(() => {
+    const unique = (items: string[]) => [...new Set(items.filter(Boolean))].sort((a,b) => a.localeCompare(b, lang));
+    return { areas: unique(data?.map(v => v.neighborhood) || []), cuisines: unique(data?.flatMap(v => v.cuisines) || []) };
+  }, [data, lang]);
+  const matches = useMemo(() => {
+    const terms = normalize(q).split(/\s+/);
+    const items = (data || []).filter(v => {
+      if ((onlySaved && !saved.has(v.slug)) || (area && area !== v.neighborhood) ||
+        (cuisine && !v.cuisines.includes(cuisine))) return false;
+      const text = normalize([v.title, v.neighborhood, v.kind === "bar" ? "bar" : t.restaurant, ...v.cuisines].join(" "));
+      return terms.every(term => text.includes(term));
+    });
+    const score = (v: DiningVenue) => Number(normalize(v.title).startsWith(normalize(q))) * 4 +
+      Number(!!v.image) * 2 + Number(!!v.cuisines.length);
+    return items.sort((a,b) => (sort === "default" ? score(b) - score(a) : 0) ||
+      a.title.localeCompare(b.title, lang) * (sort === "desc" ? -1 : 1));
+  }, [data, lang, q, area, cuisine, sort, onlySaved, saved, t]);
+  const mapped = matches.filter(v => v.point).length;
+  const clear = () => { setQ(""); setArea(""); setCuisine(""); setOnlySaved(false); setLimit(6); };
+
+  return (
+    <section aria-label={t.title} className="mb-8 pb-8 border-b">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+        <h2 className="text-2xl sm:text-3xl font-bold font-serif">
+          <Utensils className="inline size-6 text-orange-500 mr-2" />{t.title}
+        </h2>
+        <div className="flex items-center gap-4 text-sm">
+          <a className="hover:underline" href={diningUrl} target="_blank" rel="noopener noreferrer">
+            Riotur <ArrowUpRight className="inline size-4" />
+          </a>
+          <a className="text-primary font-semibold" href="#gastronomia-news">{t.news} <ArrowDown className="inline size-4" /></a>
+        </div>
+      </div>
+      {isError ? <p>{t.error} <Button variant="outline" onClick={() => refetch()}>{t.retry}</Button></p>
+        : !data ? <div className="animate-pulse h-32 bg-muted rounded-xl" aria-busy /> : <>
+        <form className="grid grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_auto] gap-3 items-end border rounded-xl bg-card p-4 text-sm font-medium"
+          onSubmit={e => { e.preventDefault(); document.getElementById("dining-results")?.scrollIntoView({ block: "start" }); }}>
+          <label className="min-w-0 col-span-full lg:col-span-1">{t.search}
+            <input type="search" className={field} value={q} onChange={e => {setQ(e.target.value); setLimit(6);}} />
+          </label>
+          <label className="min-w-0">{t.area}
+            <select className={field} value={area} onChange={e => {setArea(e.target.value); setLimit(6);}}>
+              <option value="">{t.all}</option>{areas.map(a => <option key={a}>{a}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0">{t.cuisine}
+            <select className={field} value={cuisine} onChange={e => {setCuisine(e.target.value); setLimit(6);}}>
+              <option value="">{t.any}</option>{cuisines.map(c => <option key={c}>{c}</option>)}
+            </select>
+          </label>
+          <Button type="submit" className="col-span-full lg:col-span-1 h-11 px-6"><Search />{t.searchBtn}</Button>
+        </form>
+        <div id="dining-results" className="flex flex-wrap items-center gap-2 my-4 scroll-mt-32">
+          <span className="text-sm mr-auto" aria-live="polite">{t.results} · <b>{matches.length}</b></span>
+          {(q || area || cuisine || onlySaved) && <Button size="sm" variant="ghost" onClick={clear}>{t.clear}</Button>}
+          <Button variant={onlySaved ? "default" : "outline"} aria-pressed={onlySaved}
+            onClick={() => {setOnlySaved(!onlySaved); setLimit(6);}}><Heart />{t.saved}</Button>
+          <Button variant="outline" disabled={!map && !mapped} onClick={() => setMap(!map)}>
+            {map ? <List /> : <Map />}{map ? t.list : t.map}
+          </Button>
+          <select className="border rounded-md h-9 px-2 bg-background text-sm" aria-label={t.sort}
+            value={sort} onChange={e => {setSort(e.target.value); setLimit(6);}}>
+            <option value="default">{t.sort}</option><option value="asc">A – Z</option><option value="desc">Z – A</option>
+          </select>
+        </div>
+        {map && <div className="mb-5">
+          <p className="mb-2 text-sm text-muted-foreground">{t.mapped} · {mapped} / {matches.length}</p>
+          {mapped > 0 && <Suspense fallback={<div className="h-[380px] bg-muted animate-pulse" />}>
+            <DiningMap places={matches} />
+          </Suspense>}
+        </div>}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {matches.slice(0, limit).map(v => <DiningCard key={v.slug} venue={v} saved={saved.has(v.slug)} toggle={() => toggle(v.slug)} />)}
+        </div>
+        {limit < matches.length && <Button className="mt-4 flex mx-auto" variant="outline" onClick={() => setLimit(limit+6)}>{t.more}</Button>}
+      </>}
+    </section>
+  );
+}

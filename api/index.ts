@@ -43,6 +43,7 @@ function isPublicReadRequest(req: Request): boolean {
     p.startsWith("/api/news") ||
     p.startsWith("/api/media") ||
     p.startsWith("/api/events") ||
+    p === "/api/riotur/dining" ||
     p.startsWith("/api/sports") ||
     p.startsWith("/sitemap") ||
     p === "/rss.xml" ||

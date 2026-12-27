@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
+import { DiningGuide } from "@/components/dining-guide";
 import { RevealOnScroll } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -95,12 +96,20 @@ export default function Category() {
               )}
             </h1>
             <p className="text-white/90 text-lg">
-              {t("cat.subtitle", { cat: label.toLowerCase() })}
+              {category === "gastronomia"
+                ? { pt: "Restaurantes, bares e notícias da cozinha carioca", en: "Restaurants, bars and food news from Rio", es: "Restaurantes, bares y noticias de la cocina carioca" }[lang]
+                : t("cat.subtitle", { cat: label.toLowerCase() })}
             </p>
           </div>
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          {category === "gastronomia" && <DiningGuide />}
+          {category === "gastronomia" && (
+            <h2 id="gastronomia-news" className="scroll-mt-32 text-2xl font-serif font-bold mb-5">
+              {lang === "pt" ? "Notícias de gastronomia" : lang === "es" ? "Noticias de gastronomía" : "Food news"}
+            </h2>
+          )}
           {/* Filter bar */}
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">

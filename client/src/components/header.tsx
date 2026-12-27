@@ -55,8 +55,8 @@ export function Header() {
             : "backdrop-blur-xl bg-background/75 border-border/60"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16 gap-3">
+        <div className="max-w-7xl mx-auto px-4 max-[350px]:px-2 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16 gap-3 max-[350px]:gap-1">
             <Link
               href="/"
               data-testid="link-home"
@@ -94,7 +94,7 @@ export function Header() {
               ))}
             </nav>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 max-[350px]:gap-0 shrink-0">
               <div
                 className="hidden sm:flex items-center rounded-md border bg-muted/40 p-0.5"
                 role="group"

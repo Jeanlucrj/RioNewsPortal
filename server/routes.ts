@@ -7,6 +7,7 @@ import passport from "./passport-config.js";
 import { authService } from "./services/auth-service.js";
 import { storage } from "./storage.js";
 import { recordArticleView } from "./services/article-views.js";
+import { getDining } from "./services/riotur-dining.js";
 import { NewsService } from "./services/news-service.js";
 import { SportsService } from "./services/sports-service.js";
 import { EventsService } from "./services/events-service.js";
@@ -1034,6 +1035,17 @@ ${articles.map(article => `  <url>
     } catch (error: any) {
       console.error("AI save error:", error);
       res.status(500).json({ error: "Falha ao salvar artigo" });
+    }
+  });
+
+  app.get("/api/riotur/dining", async (req, res) => {
+    try {
+      const venues = await getDining(parseLang(req.query.lang));
+      setPublicCache(res, 3600, 86400);
+      res.json(venues);
+    } catch {
+      setNoStoreCache(res);
+      res.status(503).json({ error: "Riotur indisponível" });
     }
   });
 
