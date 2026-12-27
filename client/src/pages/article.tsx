@@ -8,6 +8,7 @@ import { NewsCard } from "@/components/news-card";
 import { AdSlot } from "@/components/ad-slot";
 import { ReadingProgressBar, RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/components/cinematic-ui";
 import type { NewsArticle } from "@shared/schema";
+import { articleHref, articleLocales } from "@shared/article-languages";
 import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { Calendar, Clock, ExternalLink, Share2, Copy, Check, Tag } from "lucide-react";
@@ -116,7 +117,7 @@ export default function Article() {
     }
   };
 
-  const { data: article, isLoading, isFetching, isPlaceholderData } = useQuery<NewsArticle | null>({
+  const { data: article, isLoading, isFetching, isPlaceholderData } = useQuery<(NewsArticle & { translationPending?: boolean }) | null>({
     queryKey: ["/api/news/item", articleId, lang],
     queryFn: () =>
       fetch(withLangParam(`/api/news/${encodeURIComponent(articleId || "")}`, lang)).then((r) =>
@@ -173,7 +174,7 @@ export default function Article() {
   );
 
   useEffect(() => {
-    if (!article) return;
+    if (!article || isPlaceholderData) return;
     const prevTitle = document.title;
     document.title = `${article.title} — Olá Carioca`;
 
@@ -184,15 +185,19 @@ export default function Article() {
       robotsMeta.name = "robots";
       document.head.appendChild(robotsMeta);
     }
-    robotsMeta.content = isOriginalArticle ? "index, follow, max-image-preview:large" : "noindex, follow";
+    robotsMeta.content = isOriginalArticle && !article.translationPending ? "index, follow, max-image-preview:large" : "noindex, follow";
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    const previousHref = canonical?.href;
+    if (canonical) canonical.href = articleHref(article.slug || article.id, article.translationPending ? "pt" : lang);
 
     return () => {
       document.title = prevTitle;
+      if (canonical && previousHref) canonical.href = previousHref;
       if (robotsMeta) {
         robotsMeta.content = prevRobots || "index, follow, max-image-preview:large";
       }
     };
-  }, [article, isOriginalArticle]);
+  }, [article, isOriginalArticle, isPlaceholderData, lang]);
 
   const handleShare = (platform: "facebook" | "twitter" | "whatsapp" | "copy") => {
     if (!article) return;
@@ -265,6 +270,7 @@ export default function Article() {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
+    "inLanguage": articleLocales[article.translationPending ? "pt" : lang],
     "headline": article.title,
     "description": cleanDesc.slice(0, 200),
     "image": {

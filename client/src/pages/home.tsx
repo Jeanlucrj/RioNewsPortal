@@ -1,3 +1,4 @@
+import { articleHref } from "@shared/article-languages";
 import { currentEntries } from "@shared/guides";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
@@ -266,7 +267,7 @@ export default function Home() {
                         {featuredNews.description}
                       </p>
                       <Link
-                        href={`/noticia/${encodeURIComponent(featuredNews.slug || featuredNews.id)}`}
+                        href={articleHref(featuredNews.slug || featuredNews.id, lang)}
                         onMouseEnter={() => prefetchArticle(featuredNews.slug || featuredNews.id, lang)}
                         className="group inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 md:px-6 md:py-3 bg-primary text-primary-foreground rounded-md text-sm sm:text-base font-semibold hover:bg-primary/90 transition-colors shadow-lg"
                       >
@@ -404,7 +405,7 @@ export default function Home() {
                         {mostRead.map((article, idx) => (
                           <Link
                             key={article.id}
-                            href={`/noticia/${encodeURIComponent(article.slug || article.id)}`}
+                            href={articleHref(article.slug || article.id, lang)}
                             onMouseEnter={() => prefetchArticle(article.slug || article.id, lang)}
                             className="flex gap-3 group"
                           >

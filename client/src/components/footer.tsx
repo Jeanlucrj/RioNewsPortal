@@ -1,3 +1,4 @@
+import { articleHref } from "@shared/article-languages";
 import { Link } from "wouter";
 import { Facebook, Instagram, Twitter } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -124,7 +125,7 @@ export function Footer() {
                 {RIO_GUIDES.map((g) => (
                   <Link
                     key={g.slug}
-                    href={`/noticia/${g.slug}`}
+                    href={articleHref(g.slug, lang)}
                     onMouseEnter={() => prefetchArticle(g.slug, lang)}
                     className="block text-sm text-muted-foreground hover:text-foreground"
                   >

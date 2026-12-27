@@ -4,7 +4,8 @@ import type { Locale } from "date-fns";
 import type { NewsArticle, NewsCategory } from "@shared/schema";
 import { queryClient } from "./queryClient";
 
-export type SupportedLang = "pt" | "en" | "es";
+import { CATEGORY_LABELS, type SupportedLang } from "@shared/article-languages";
+export type { SupportedLang } from "@shared/article-languages";
 
 const STORAGE_KEY = "ddc_lang";
 
@@ -12,42 +13,6 @@ const DATE_LOCALES: Record<SupportedLang, Locale> = {
   pt: ptBR,
   en: enUS,
   es,
-};
-
-const CATEGORY_LABELS: Record<SupportedLang, Record<string, string>> = {
-  pt: {
-    cidade: "Cidade",
-    cultura: "Cultura",
-    esportes: "Esportes",
-    shows: "Shows",
-    "vida-noturna": "Vida Noturna",
-    gastronomia: "Gastronomia",
-    "regiao-metropolitana": "Região Metropolitana",
-    internacional: "Internacional",
-    geral: "Geral",
-  },
-  en: {
-    cidade: "City",
-    cultura: "Culture",
-    esportes: "Sports",
-    shows: "Concerts",
-    "vida-noturna": "Nightlife",
-    gastronomia: "Food",
-    "regiao-metropolitana": "Metro Area",
-    internacional: "World",
-    geral: "General",
-  },
-  es: {
-    cidade: "Ciudad",
-    cultura: "Cultura",
-    esportes: "Deportes",
-    shows: "Shows",
-    "vida-noturna": "Vida Nocturna",
-    gastronomia: "Gastronomía",
-    "regiao-metropolitana": "Región Metropolitana",
-    internacional: "Internacional",
-    geral: "General",
-  },
 };
 
 const MESSAGES: Record<SupportedLang, Record<string, string>> = {
@@ -321,6 +286,10 @@ const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 function detectInitialLang(): SupportedLang {
   if (typeof window === "undefined") return "pt";
+  if (window.location.pathname.startsWith("/noticia/")) {
+    const lang = new URLSearchParams(window.location.search).get("lang");
+    return lang === "en" || lang === "es" ? lang : "pt";
+  }
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved === "pt" || saved === "en" || saved === "es") return saved;
@@ -334,12 +303,25 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<SupportedLang>(detectInitialLang);
 
   const setLang = useCallback((next: SupportedLang) => {
-    setLangState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // ignore storage errors
     }
+    const url = new URL(window.location.href);
+    if (url.pathname.startsWith("/noticia/") && next !== detectInitialLang()) {
+      if (next === "pt") url.searchParams.delete("lang");
+      else url.searchParams.set("lang", next);
+      window.location.assign(url.href);
+      return;
+    }
+    setLangState(next);
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setLangState(detectInitialLang());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
   }, []);
 
   useEffect(() => {

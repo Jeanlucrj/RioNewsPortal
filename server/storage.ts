@@ -1,7 +1,7 @@
 import { type User, type InsertUser, type NewsArticle, type Event, type NewsCategory, type EventDB, type InsertEvent, slugifyTitle } from "../shared/schema.js";
 import { randomUUID } from "crypto";
 import { db } from "../db/index.js";
-import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers } from "../shared/schema.js";
+import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers, articleTranslations } from "../shared/schema.js";
 import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
@@ -681,9 +681,14 @@ export class MemStorage implements IStorage {
       return this.getNewsById(id, true) as Promise<NewsArticle>;
     }
 
-    await db.update(newsArticlesTable)
-      .set(updateData)
-      .where(eq(newsArticlesTable.id, id));
+    await db.transaction(async tx => {
+      await tx.update(newsArticlesTable).set(updateData).where(eq(newsArticlesTable.id, id));
+      const textChanged = (["title", "description", "content"] as const)
+        .some(key => key in updateData && updateData[key] !== current[key]);
+      if (current.isManual && textChanged) {
+        await tx.delete(articleTranslations).where(eq(articleTranslations.articleId, id));
+      }
+    });
 
     const updated = await this.getNewsById(id, true);
     if (!updated) {

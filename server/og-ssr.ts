@@ -1,4 +1,6 @@
 import { currentEntries, guideDate, guideLink } from "../shared/guides.js";
+import { articleLocales, CATEGORY_LABELS } from "../shared/article-languages.js";
+import { alternates, articleVersions, type Version } from "./services/article-versions.js";
 
 function escAttr(value: string): string {
   return String(value || "")
@@ -645,15 +647,30 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
 
   const baseUrl = getBaseUrl(req);
   const slugOrId = article.slug || article.id;
-  const pageUrl = `${baseUrl}/noticia/${encodeURIComponent(slugOrId)}`;
+  const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
+  const requested = req.query?.lang === "en" || req.query?.lang === "es" ? req.query.lang : "pt";
+  let versions: Version[] = [];
+  if (isOriginal) {
+    try {
+      [versions] = await articleVersions([article], baseUrl);
+    } catch {
+      return { status: 503, html: injectServiceUnavailableSSR(html), cache: "nostore" };
+    }
+  }
+  const selected = versions.find(v => v.lang === requested);
+  const lang = selected?.lang || "pt";
+  const locale = articleLocales[lang];
+  if (selected) article = selected.article;
+  const pageUrl = selected?.url || `${baseUrl}/noticia/${encodeURIComponent(slugOrId)}`;
   const title = escAttr(article.title);
   const plainDesc = stripTags(article.description || "");
   const description = escAttr(plainDesc.slice(0, 200));
   const image = escAttr(article.imageUrl || `${baseUrl}/og-default.png`);
   const publishedIso = new Date(article.publishedAt).toISOString();
-  const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
-  const robotsDirective = isOriginal ? "index, follow, max-image-preview:large" : "noindex, follow";
+  const robotsDirective = selected ? "index, follow, max-image-preview:large" : "noindex, follow";
   const catMeta = CATEGORY_META[article.category] || { label: article.category, desc: "" };
+  const section = CATEGORY_LABELS[lang][article.category] || catMeta.label;
+  const labels = { pt: ["Início", "Fonte", "Editoria"], en: ["Home", "Source", "Section"], es: ["Inicio", "Fuente", "Sección"] }[lang];
   const displaySource = article.source === "Diário do Carioca" ? "Olá Carioca" : article.source;
   const displayAuthor =
     article.author === "Redação Diário do Carioca" ? "Redação Olá Carioca" : article.author;
@@ -671,7 +688,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
       },
       datePublished: publishedIso,
       dateModified: article.guideUpdate?.updatedAt || publishedIso,
-      inLanguage: "pt-BR",
+      inLanguage: locale,
       mainEntityOfPage: {
         "@type": "WebPage",
         "@id": pageUrl,
@@ -695,8 +712,8 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
     {
       "@type": "BreadcrumbList",
       itemListElement: [
-        { "@type": "ListItem", position: 1, name: "Início", item: `${baseUrl}/` },
-        { "@type": "ListItem", position: 2, name: catMeta.label, item: `${baseUrl}/categoria/${encodeURIComponent(article.category)}` },
+        { "@type": "ListItem", position: 1, name: labels[0], item: `${baseUrl}/` },
+        { "@type": "ListItem", position: 2, name: section, item: `${baseUrl}/categoria/${encodeURIComponent(article.category)}` },
         { "@type": "ListItem", position: 3, name: article.title, item: pageUrl },
       ],
     },
@@ -723,6 +740,8 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
     <meta name="robots" content="${robotsDirective}" />
     <meta name="description" content="${description}" />
     <link rel="canonical" href="${pageUrl}" />
+    ${selected ? alternates(versions) : ""}
+    <meta property="og:locale" content="${{ pt: "pt_BR", en: "en_US", es: "es_ES" }[lang]}" />
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
     <meta property="og:url" content="${pageUrl}" />
@@ -746,9 +765,9 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
         <article>
           <h1>${title}</h1>
           <p>${description}</p>
-          <p><strong>Fonte:</strong> ${escAttr(displaySource)} | <strong>Editoria:</strong> ${escAttr(catMeta.label)}</p>
+          <p><strong>${labels[1]}:</strong> ${escAttr(displaySource)} | <strong>${labels[2]}:</strong> ${escAttr(section)}</p>
           <img src="${image}" width="1200" height="675" alt="${title}" />
-          ${article.guideUpdate ? `<section><h2>Programação no Rio</h2><ul>${currentEntries(article.guideUpdate).map(item =>
+          ${article.guideUpdate && lang === "pt" ? `<section><h2>Programação no Rio</h2><ul>${currentEntries(article.guideUpdate).map(item =>
             `<li>${guideDate(item)} · <a href="${guideLink(item)}">${escAttr(item.title)}</a> ${escAttr(item.venue)}</li>`
           ).join("")}</ul><a href="https://www.riotur.rio/ano-inteiro">Programação completa na Riotur</a></section>` : ""}
           ${bodyContent}
@@ -756,7 +775,9 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
       </main>
       ${renderFooterHtml()}`;
 
-  return { status: 200, html: replaceRootContent(replaceHeadTags(html, headTags), bodyHtml), cache: "public" };
+  const localizedHtml = html.replace(/<html lang="[^"]*"/i, `<html lang="${locale}"`);
+  return { status: 200, html: replaceRootContent(replaceHeadTags(localizedHtml, headTags), bodyHtml),
+    cache: isOriginal && versions.length < 3 ? "nostore" : "public" };
 }
 
 export async function injectArticleOG(html: string, articleId: string, req: any): Promise<string> {

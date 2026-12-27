@@ -1,3 +1,4 @@
+import { articleHref } from "@shared/article-languages";
 import { currentEntries, guideDate } from "@shared/guides";
 import { Link } from "wouter";
 import { Calendar } from "lucide-react";
@@ -132,7 +133,7 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
 
   return (
     <Link
-      href={`/noticia/${encodeURIComponent(slugOrId)}`}
+      href={articleHref(slugOrId, lang)}
       onClick={onClick}
       onMouseEnter={() => prefetchArticle(slugOrId, lang)}
       onFocus={() => prefetchArticle(slugOrId, lang)}

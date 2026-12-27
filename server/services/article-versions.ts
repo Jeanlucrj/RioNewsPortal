@@ -1,0 +1,62 @@
+import { inArray } from "drizzle-orm";
+import { db } from "../../db/index.js";
+import { articleTranslations, type NewsArticle } from "../../shared/schema.js";
+import { articleHref, articleLocales, type SupportedLang } from "../../shared/article-languages.js";
+import { isPortugueseLeak, translateSingleArticle } from "./translation-service.js";
+
+export type Version = { lang: SupportedLang; article: NewsArticle; url: string };
+
+export function validTranslation(
+  source: NewsArticle,
+  cached: Pick<typeof articleTranslations.$inferSelect, "title" | "content" | "description" | "lang">
+) {
+  const { lang, content, title, description } = cached;
+  if ((lang !== "en" && lang !== "es") || !content?.trim() || !title.trim() || !description.trim()) return false;
+  const plain = (s: string) => s.replace(/<[^>]*>/g, " ").slice(0, 800);
+  return !isPortugueseLeak(title, source.title, lang) &&
+    !isPortugueseLeak(description, source.description || "", lang) &&
+    !isPortugueseLeak(plain(content), plain(source.content || ""), lang);
+}
+
+// Read only persisted translations. Crawlers must not trigger translation jobs.
+export async function articleVersions(articles: NewsArticle[], base: string): Promise<Version[][]> {
+  const result: Version[][] = [];
+  for (let start = 0; start < articles.length; start += 200) {
+    const items = articles.slice(start, start + 200);
+    const rows = await db.select().from(articleTranslations)
+      .where(inArray(articleTranslations.articleId, items.map(a => a.id)));
+    const cache = new Map(rows.map(r => [r.articleId + ":" + r.lang, r]));
+    for (const item of items) {
+      const url = (lang: SupportedLang) => base.replace(/\/$/, "") + articleHref(item.slug || item.id, lang);
+      const versions: Version[] = [{ lang: "pt", article: item, url: url("pt") }];
+      for (const lang of ["en", "es"] as const) {
+        const row = cache.get(item.id + ":" + lang);
+        if (!row || !validTranslation(item, row)) continue;
+        versions.push({ lang, url: url(lang), article: {
+          ...item, title: row.title, description: row.description, content: row.content!,
+        } });
+      }
+      result.push(versions);
+    }
+  }
+  return result;
+}
+
+export function alternates(versions: Version[], xml = false) {
+  const tag = xml ? "xhtml:link" : "link";
+  const link = (code: string, url: string) =>
+    `<${tag} rel="alternate" hreflang="${code}" href="${url.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" />`;
+  return [...versions.map(v => link(articleLocales[v.lang], v.url)), link("x-default", versions[0].url)].join("\n    ");
+}
+
+export async function fillMissingTranslations(articles: NewsArticle[]) {
+  const groups = await articleVersions(articles, "");
+  const tasks: Promise<unknown>[] = [];
+  for (const group of groups) {
+    for (const lang of ["en", "es"] as const) {
+      if (!group.some(v => v.lang === lang)) tasks.push(translateSingleArticle(group[0].article, lang));
+      if (tasks.length >= 2) return Promise.allSettled(tasks);
+    }
+  }
+  return Promise.allSettled(tasks);
+}

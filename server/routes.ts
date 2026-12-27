@@ -23,6 +23,7 @@ import { parseLang, translateArticlesList, translateSingleArticle, translateEven
 import { DAILY_EDITORIAL_VIDEO_QUOTA, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
+import { articleVersions, alternates } from "./services/article-versions.js";
 import { seoService } from "./services/seo-service.js";
 
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
@@ -180,6 +181,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
 
       const articles = await storage.getOriginalArticles(1000, twoDaysAgo);
+      const editions = (await articleVersions(articles, baseUrl)).flat().slice(0, 1000);
 
       const escape = (s: string) =>
         s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -187,12 +189,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
-${articles.map(article => `  <url>
-    <loc>${baseUrl}/noticia/${encodeURIComponent(article.slug || article.id)}</loc>
+${editions.map(({ article, lang, url }) => `  <url>
+    <loc>${escape(url)}</loc>
     <news:news>
       <news:publication>
         <news:name>Olá Carioca</news:name>
-        <news:language>pt-BR</news:language>
+        <news:language>${lang}</news:language>
       </news:publication>
       <news:publication_date>${new Date(article.publishedAt).toISOString()}</news:publication_date>
       <news:title>${escape(article.title)}</news:title>
@@ -732,7 +734,7 @@ ${articles.map(article => `  <url>
       if (article) {
         const { article: localized, complete } = await translateSingleArticle(article, lang);
         if (complete) setPublicCache(res, 600, 3600); else setNoStoreCache(res);
-        return res.json(localized);
+        return res.json(complete ? localized : { ...localized, translationPending: true });
       }
 
       // 2. Try in-memory RSS cache (never refetch all 20 RSS feeds synchronously on random misses)
@@ -1566,13 +1568,12 @@ ${articles.map(article => `  <url>
   // ========== SITEMAP ==========
   app.get("/sitemap.xml", async (req, res) => {
     try {
-      const [originals, guides] = await Promise.all([storage.getOriginalArticles(5000), storage.getGuides()]);
-      const articles = [...guides, ...originals.filter(a => !a.tags?.includes("guia-rio"))];
+      const articles = await storage.getOriginalArticles(5000);
       const baseUrl = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
       const categories = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade", "regiao-metropolitana"];
 
-      type SitemapUrl = { loc: string; priority: string; changefreq: string; lastmod?: string };
+      type SitemapUrl = { loc: string; priority: string; changefreq: string; lastmod?: string; links?: string };
 
       const staticUrls: SitemapUrl[] = [
         { loc: baseUrl, priority: "1.0", changefreq: "hourly" },
@@ -1587,26 +1588,28 @@ ${articles.map(article => `  <url>
         { loc: `${baseUrl}/termos`, priority: "0.4", changefreq: "monthly" },
       ];
 
-      const articleUrls: SitemapUrl[] = articles.map(a => ({
-        loc:        `${baseUrl}/noticia/${encodeURIComponent(a.slug || a.id)}`,
+      const versions = await articleVersions(articles, baseUrl);
+      const articleUrls: SitemapUrl[] = versions.flatMap(group => group.map(({ article: a, url }) => ({
+        loc: url,
+        links: alternates(group, true),
         lastmod:    new Date(a.guideUpdate?.updatedAt || a.publishedAt).toISOString().split("T")[0],
         priority:   Array.isArray(a.tags) && a.tags.includes("guia-rio") ? "0.95" : "0.9",
         changefreq: "weekly",
-      }));
+      })));
 
       const allUrls = [...staticUrls, ...articleUrls];
 
       const urlEntries = allUrls.map(u =>
-        `  <url>\n    <loc>${u.loc}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ""}    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+        `  <url>\n    <loc>${u.loc}</loc>\n${u.links ? "    " + u.links + "\n" : ""}${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ""}    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
       ).join("\n");
 
       const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${urlEntries}
 </urlset>`;
 
       res.set("Content-Type", "application/xml; charset=utf-8");
-      res.set("Cache-Control", "public, max-age=3600");
+      res.set("Cache-Control", "public, max-age=300");
       res.send(xml);
     } catch (error) {
       res.status(500).send("Erro ao gerar sitemap");
