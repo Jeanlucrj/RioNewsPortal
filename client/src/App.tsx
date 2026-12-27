@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from "react";
 import { Switch, Route, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
@@ -29,6 +29,66 @@ function PageLoading() {
   );
 }
 
+function isChunkLoadError(error: unknown): boolean {
+  const msg = error instanceof Error ? `${error.name} ${error.message}` : String(error || "");
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg);
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Erro inesperado ao carregar a página." };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[AppErrorBoundary]", error, info);
+    if (isChunkLoadError(error)) {
+      try {
+        const key = "oc_chunk_reload_at";
+        const last = Number(sessionStorage.getItem(key) || "0");
+        if (Date.now() - last >= 15_000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-background text-foreground p-6">
+          <div className="max-w-md w-full rounded-xl border bg-card p-6 text-center space-y-4 shadow-lg">
+            <h1 className="text-lg font-bold">Não foi possível carregar esta página</h1>
+            <p className="text-sm text-muted-foreground">
+              Pode ter ocorrido uma atualização recente do site. Clique abaixo para recarregar.
+            </p>
+            {this.state.message && (
+              <p className="text-xs font-mono text-muted-foreground bg-muted rounded p-2 break-words">
+                {this.state.message}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              Recarregar página
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // Protected route wrapper
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
   const { data: user, isLoading, isFetching } = useQuery<{
@@ -36,6 +96,7 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
     mustChangePassword?: boolean;
   } | null>({
     queryKey: ["/api/auth/me"],
+    staleTime: 0,
   });
 
   if (isLoading || (!user && isFetching)) {
@@ -96,7 +157,9 @@ function App() {
       <LanguageProvider>
         <TooltipProvider>
           <Toaster />
-          <Router />
+          <AppErrorBoundary>
+            <Router />
+          </AppErrorBoundary>
         </TooltipProvider>
       </LanguageProvider>
     </QueryClientProvider>
