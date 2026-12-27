@@ -13,13 +13,8 @@ import type { NewsCategory } from "@shared/schema";
 
 const SHOW_SPORTS_SCORES = false;
 
-const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<SupportedLang, string> }[] = [
+const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<SupportedLang, string>; isMetro?: boolean }[] = [
   { id: "cidade", color: "primary" },
-  {
-    id: "regiao-metropolitana",
-    color: "cidade",
-    shortLabel: { pt: "Metropolitana", en: "Metro", es: "Metro" },
-  },
   { id: "cultura", color: "cultura" },
   { id: "esportes", color: "esportes" },
   { id: "shows", color: "shows" },
@@ -27,6 +22,12 @@ const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<Suppor
   { id: "gastronomia", color: "gastronomia" },
   { id: "internacional", color: "internacional" },
   { id: "geral", color: "primary" },
+  {
+    id: "regiao-metropolitana",
+    color: "regiao-metropolitana",
+    shortLabel: { pt: "Metropolitana", en: "Metro", es: "Metro" },
+    isMetro: true,
+  },
 ];
 
 const LANG_OPTIONS: { code: SupportedLang; label: string }[] = [
@@ -60,7 +61,7 @@ export function Header() {
             : "backdrop-blur-xl bg-background/75 border-border/60"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 max-[350px]:px-2 sm:px-6 lg:px-8">
+        <div className="max-w-[1440px] mx-auto px-4 max-[350px]:px-2 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16 gap-3 max-[350px]:gap-1">
             <Link
               href="/"
@@ -71,25 +72,32 @@ export function Header() {
               <BrandLogo size="md" />
             </Link>
 
-            <nav className="hidden lg:flex items-center gap-0.5 min-w-0">
+            <nav className="hidden xl:flex flex-1 items-center justify-center gap-0.5 2xl:gap-1 min-w-0 px-2">
               {categoryIds.map((cat) => (
                 <Link
                   key={cat.id}
                   href={`/categoria/${cat.id}`}
                   onMouseEnter={() => prefetchCategory(cat.id, lang)}
                   onFocus={() => prefetchCategory(cat.id, lang)}
+                  className={`shrink-0 ${cat.isMetro ? "border-l border-border/70 pl-1.5 ml-1" : ""}`}
                 >
                   <Button
                     variant="ghost"
                     size="sm"
-                    className={`relative px-1.5 xl:px-2 text-[13px] xl:text-sm whitespace-nowrap ${isActive(`/categoria/${cat.id}`) ? "text-foreground" : ""}`}
+                    className={`relative px-2 2xl:px-2.5 text-[13px] 2xl:text-sm whitespace-nowrap ${
+                      cat.isMetro
+                        ? "font-serif italic font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300"
+                        : isActive(`/categoria/${cat.id}`)
+                          ? "text-foreground"
+                          : ""
+                    }`}
                     data-testid={`link-category-${cat.id}`}
                     title={categoryLabel(cat.id)}
                   >
                     {cat.shortLabel ? (
                       <>
-                        <span className="xl:hidden">{cat.shortLabel[lang]}</span>
-                        <span className="hidden xl:inline">{categoryLabel(cat.id)}</span>
+                        <span className="2xl:hidden">{cat.shortLabel[lang]}</span>
+                        <span className="hidden 2xl:inline">{categoryLabel(cat.id)}</span>
                       </>
                     ) : (
                       categoryLabel(cat.id)
@@ -145,7 +153,7 @@ export function Header() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="lg:hidden"
+                className="xl:hidden"
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
                 data-testid="button-menu"
                 aria-label={t("nav.menu")}
@@ -156,7 +164,7 @@ export function Header() {
           </div>
 
           {isMobileMenuOpen && (
-            <nav className="lg:hidden py-4 space-y-2">
+            <nav className="xl:hidden py-4 space-y-2">
               <div className="flex items-center gap-1 pb-2 border-b">
                 <Globe className="h-4 w-4 text-muted-foreground mr-1" />
                 {LANG_OPTIONS.map((opt) => (
@@ -178,7 +186,11 @@ export function Header() {
                 <Link key={cat.id} href={`/categoria/${cat.id}`}>
                   <Button
                     variant="ghost"
-                    className={`w-full justify-start ${isActive(`/categoria/${cat.id}`) ? "bg-accent" : ""}`}
+                    className={`w-full justify-start ${isActive(`/categoria/${cat.id}`) ? "bg-accent" : ""} ${
+                      cat.isMetro
+                        ? "font-serif italic font-semibold text-rose-600 dark:text-rose-400 border-t border-border/60 rounded-t-none pt-3 mt-2"
+                        : ""
+                    }`}
                     onClick={() => setIsMobileMenuOpen(false)}
                     data-testid={`link-mobile-category-${cat.id}`}
                   >

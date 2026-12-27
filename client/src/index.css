@@ -102,6 +102,7 @@
   --gastronomia: 25 90% 55%;
   --internacional: 210 70% 50%;
   --cidade: 195 85% 45%;
+  --regiao-metropolitana: 347 77% 50%;
   --vida-noturna: 245 70% 55%;
 
   /* Automatically computed borders - intensity can be controlled by the user by the --opaque-button-border-intensity setting */
@@ -223,6 +224,7 @@
   --gastronomia: 25 90% 60%;
   --internacional: 210 70% 60%;
   --cidade: 195 80% 55%;
+  --regiao-metropolitana: 347 82% 60%;
   --vida-noturna: 245 75% 68%;
   --article-body: 215 16% 82%;
   --article-strong: 210 20% 96%;

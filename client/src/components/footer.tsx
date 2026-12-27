@@ -101,11 +101,15 @@ export function Footer() {
             <div>
               <h4 className="font-semibold mb-4">{t("footer.categories")}</h4>
               <nav className="space-y-2">
-                {(["cidade", "regiao-metropolitana", "cultura", "esportes", "shows", "gastronomia", "vida-noturna"] as const).map((cat) => (
+                {(["cidade", "cultura", "esportes", "shows", "gastronomia", "vida-noturna", "regiao-metropolitana"] as const).map((cat) => (
                   <Link
                     key={cat}
                     href={`/categoria/${cat}`}
-                    className="block text-sm text-muted-foreground hover:text-foreground"
+                    className={`block text-sm hover:text-foreground ${
+                      cat === "regiao-metropolitana"
+                        ? "font-serif italic text-rose-600 dark:text-rose-400"
+                        : "text-muted-foreground"
+                    }`}
                     data-testid={`link-footer-${cat}`}
                   >
                     {categoryLabel(cat)}

@@ -29,7 +29,7 @@ const categoryGradients: Record<NewsCategory, string> = {
   internacional: "from-blue-600 to-blue-400",
   "vida-noturna": "from-purple-600 to-indigo-400",
   cidade: "from-cyan-600 to-cyan-400",
-  "regiao-metropolitana": "from-emerald-600 to-teal-400",
+  "regiao-metropolitana": "from-rose-700 to-rose-500",
   geral: "from-primary to-chart-2",
 };
 
