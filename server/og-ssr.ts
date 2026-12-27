@@ -47,6 +47,10 @@ const CATEGORY_META: Record<string, { label: string; desc: string }> = {
     label: "Internacional",
     desc: "Principais acontecimentos globais, economia, diplomacia e ciência em português.",
   },
+  "regiao-metropolitana": {
+    label: "Região Metropolitana",
+    desc: "Notícias oficiais de Niterói, São Gonçalo, Rio Bonito e Tanguá — serviços públicos, obras, saúde e cidade.",
+  },
   geral: {
     label: "Geral",
     desc: "Últimas notícias do Rio de Janeiro e do Brasil atualizadas em tempo real.",

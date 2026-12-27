@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { handleSchedule } from "@vercel/schedules";
 import { RSSService } from "../../server/services/rss-service.js";
+import { metroService } from "../../server/services/metro-service.js";
 import { EventsService } from "../../server/services/events-service.js";
 import { translateArticlesList, translateEventsList } from "../../server/services/translation-service.js";
 import { storage } from "../../server/storage.js";
@@ -11,15 +12,19 @@ export const POST = handleSchedule(async (metadata) => {
   const rssService = new RSSService();
   const eventsService = new EventsService();
 
-  const [articles] = await Promise.all([
+  const [articles, metroArticles] = await Promise.all([
     rssService.fetchAllRSSFeeds(),
+    metroService.fetchAllMetroNews().catch((err) => {
+      console.warn("⚠️  [Schedule:rss-sync] Falha Região Metropolitana:", err?.message || err);
+      return [];
+    }),
     ensureDiningPicks().catch(() => console.warn("Falha ao preparar destaques da Riotur")),
   ]);
-  const saved = await storage.saveNews(articles);
+  const saved = await storage.saveNews([...articles, ...metroArticles]);
   await eventsService.syncExternalEvents().catch((err) =>
     console.warn("⚠️  [Schedule:rss-sync] Falha eventos:", err?.message || err)
   );
-  const deletedNews = await storage.cleanupOldNews(15);
+  const deletedNews = await storage.cleanupOldNews(20);
   const deletedEvents = await storage.cleanupOldEvents(30);
   await storage.clearCache();
 
@@ -35,5 +40,5 @@ export const POST = handleSchedule(async (metadata) => {
     console.warn("⚠️  [Schedule:rss-sync] Pre-warm i18n falhou:", err?.message || err);
   }
 
-  console.log(`✅ [Schedule:rss-sync] fetched=${articles.length} saved=${saved} deletedNews=${deletedNews} deletedEvents=${deletedEvents}`);
+  console.log(`✅ [Schedule:rss-sync] fetched=${articles.length} metro=${metroArticles.length} saved=${saved} deletedNews=${deletedNews} deletedEvents=${deletedEvents}`);
 });

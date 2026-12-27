@@ -25,6 +25,7 @@ const categoryColors: Record<string, string> = {
   internacional: "bg-blue-500 text-white",
   "vida-noturna": "bg-indigo-500 text-white",
   cidade: "bg-teal-500 text-white",
+  "regiao-metropolitana": "bg-emerald-600 text-white",
   geral: "bg-primary text-primary-foreground",
 };
 
@@ -36,6 +37,7 @@ const categoryAccentVars: Record<string, string> = {
   internacional: "var(--internacional)",
   "vida-noturna": "var(--vida-noturna)",
   cidade: "var(--cidade)",
+  "regiao-metropolitana": "var(--cidade)",
   geral: "var(--primary)",
 };
 

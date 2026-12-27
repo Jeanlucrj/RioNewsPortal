@@ -13,8 +13,13 @@ import type { NewsCategory } from "@shared/schema";
 
 const SHOW_SPORTS_SCORES = false;
 
-const categoryIds: { id: NewsCategory; color: string }[] = [
+const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<SupportedLang, string> }[] = [
   { id: "cidade", color: "primary" },
+  {
+    id: "regiao-metropolitana",
+    color: "cidade",
+    shortLabel: { pt: "Metropolitana", en: "Metro", es: "Metro" },
+  },
   { id: "cultura", color: "cultura" },
   { id: "esportes", color: "esportes" },
   { id: "shows", color: "shows" },
@@ -77,10 +82,18 @@ export function Header() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className={`relative px-2 text-sm whitespace-nowrap ${isActive(`/categoria/${cat.id}`) ? "text-foreground" : ""}`}
+                    className={`relative px-1.5 xl:px-2 text-[13px] xl:text-sm whitespace-nowrap ${isActive(`/categoria/${cat.id}`) ? "text-foreground" : ""}`}
                     data-testid={`link-category-${cat.id}`}
+                    title={categoryLabel(cat.id)}
                   >
-                    {categoryLabel(cat.id)}
+                    {cat.shortLabel ? (
+                      <>
+                        <span className="xl:hidden">{cat.shortLabel[lang]}</span>
+                        <span className="hidden xl:inline">{categoryLabel(cat.id)}</span>
+                      </>
+                    ) : (
+                      categoryLabel(cat.id)
+                    )}
                     {isActive(`/categoria/${cat.id}`) && (
                       <span
                         className="absolute bottom-0 left-0 right-0 h-0.5"

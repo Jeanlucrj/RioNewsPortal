@@ -130,6 +130,7 @@ interface AdminStats {
 
 const CATEGORIES = [
   { value: "cidade", label: "Cidade" },
+  { value: "regiao-metropolitana", label: "Região Metropolitana" },
   { value: "geral", label: "Geral" },
   { value: "esportes", label: "Esportes" },
   { value: "cultura", label: "Cultura" },
@@ -141,6 +142,7 @@ const CATEGORIES = [
 
 const CATEGORY_COLORS: Record<string, string> = {
   cidade: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30",
+  "regiao-metropolitana": "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
   geral: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30",
   esportes: "bg-green-500/15 text-green-700 dark:text-green-300 border-green-500/30",
   cultura: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30",

@@ -107,13 +107,14 @@ function mapArticle(article: any): NewsArticle {
   };
 }
 
-// Public listings only cover published articles from the last 7 days
+// Public listings cover published articles from the last 7 days (20 days for Região Metropolitana)
 function recentNewsFilter(category?: NewsCategory) {
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+  const days = category === "regiao-metropolitana" ? 20 : 7;
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - days);
   return and(
     eq(newsArticlesTable.isDraft, false),
-    gte(newsArticlesTable.publishedAt, sevenDaysAgo),
+    gte(newsArticlesTable.publishedAt, cutoff),
     category ? eq(newsArticlesTable.category, category) : undefined
   );
 }

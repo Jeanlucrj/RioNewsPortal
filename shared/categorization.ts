@@ -71,6 +71,7 @@ export const categoryKeywords: Record<Exclude<NewsCategory, "geral">, string[]> 
         "manutenção urbana", "pavimentação", "iluminação pública", "calçada",
         "secretaria municipal", "subprefeitura", "brt", "transcarioca",
     ],
+    "regiao-metropolitana": [],
 };
 
 // Map source/API categories to our local categories

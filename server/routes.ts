@@ -1532,7 +1532,7 @@ ${articles.map(article => `  <url>
       const articles = [...guides, ...originals.filter(a => !a.tags?.includes("guia-rio"))];
       const baseUrl = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
-      const categories = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade"];
+      const categories = ["geral", "esportes", "cultura", "shows", "gastronomia", "internacional", "vida-noturna", "cidade", "regiao-metropolitana"];
 
       type SitemapUrl = { loc: string; priority: string; changefreq: string; lastmod?: string };
 

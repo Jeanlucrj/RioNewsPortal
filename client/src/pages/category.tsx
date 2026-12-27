@@ -29,6 +29,7 @@ const categoryGradients: Record<NewsCategory, string> = {
   internacional: "from-blue-600 to-blue-400",
   "vida-noturna": "from-purple-600 to-indigo-400",
   cidade: "from-cyan-600 to-cyan-400",
+  "regiao-metropolitana": "from-emerald-600 to-teal-400",
   geral: "from-primary to-chart-2",
 };
 
@@ -110,7 +111,9 @@ export default function Category() {
             <p className="text-white/90 text-lg">
               {category === "gastronomia"
                 ? { pt: "Restaurantes, bares e notícias da cozinha carioca", en: "Restaurants, bars and food news from Rio", es: "Restaurantes, bares y noticias de la cocina carioca" }[lang]
-                : t("cat.subtitle", { cat: label.toLowerCase() })}
+                : category === "regiao-metropolitana"
+                  ? { pt: "Notícias oficiais de Niterói, São Gonçalo, Rio Bonito e Tanguá", en: "Official news from Niterói, São Gonçalo, Rio Bonito and Tanguá", es: "Noticias oficiales de Niterói, São Gonçalo, Rio Bonito y Tanguá" }[lang]
+                  : t("cat.subtitle", { cat: label.toLowerCase() })}
             </p>
           </div>
         </div>

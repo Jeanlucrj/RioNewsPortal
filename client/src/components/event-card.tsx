@@ -18,6 +18,7 @@ const categoryColors: Record<string, string> = {
   gastronomia: "bg-gastronomia",
   "vida-noturna": "bg-vida-noturna",
   cidade: "bg-cidade",
+  "regiao-metropolitana": "bg-emerald-600",
   geral: "bg-primary",
 };
 
