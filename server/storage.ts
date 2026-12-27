@@ -71,7 +71,7 @@ export interface IStorage {
   updateNewsArticle(id: string, article: any): Promise<NewsArticle>;
   deleteNewsArticle(id: string): Promise<boolean>;
   cleanupOldNews(daysOld?: number): Promise<number>;
-  incrementViews(id: string): Promise<void>;
+  incrementViews(id: string, reader: string): Promise<boolean>;
   getMostRead(limit?: number): Promise<NewsArticle[]>;
   addNewsletterSubscriber(email: string): Promise<void>;
 }
@@ -512,20 +512,36 @@ export class MemStorage implements IStorage {
     return rows.map((article: any) => mapArticle(article));
   }
 
-  async incrementViews(id: string): Promise<void> {
-    await db.update(newsArticlesTable)
-      .set({ views: sql`${newsArticlesTable.views} + 1` })
-      .where(or(eq(newsArticlesTable.id, id), eq(newsArticlesTable.slug, id)));
+  async incrementViews(id: string, reader: string): Promise<boolean> {
+    // Resolve aliases before claiming a rolling window. Only its winner increments.
+    const rows = await db.execute(sql`
+      WITH article AS (
+        SELECT id FROM news_articles
+        WHERE (id = ${id} OR slug = ${id}) AND NOT is_draft
+        ORDER BY (id = ${id}) DESC LIMIT 1
+      ), claim AS (
+        INSERT INTO article_view_windows (view_key, counted_at)
+        SELECT encode(sha256(convert_to(${reader}::text || ':' || id, 'UTF8')), 'hex'), now()
+        FROM article
+        ON CONFLICT (view_key) DO UPDATE SET counted_at = excluded.counted_at
+        WHERE article_view_windows.counted_at <= now() - interval '24 hours'
+        RETURNING view_key
+      )
+      UPDATE news_articles SET views = views + 1
+      WHERE id IN (SELECT id FROM article) AND EXISTS (SELECT 1 FROM claim)
+      RETURNING id
+    `);
+    return rows.length === 1;
   }
 
   async getMostRead(limit: number = 5): Promise<NewsArticle[]> {
-    const oneDayAgo = new Date();
-    oneDayAgo.setDate(oneDayAgo.getDate() - 1);
+    const oneDayAgo = new Date(Date.now() - 86_400_000);
 
     const rows = await db.select().from(newsArticlesTable)
       .where(
         and(
           eq(newsArticlesTable.isDraft, false),
+          sql`${newsArticlesTable.views} > 0`,
           gte(newsArticlesTable.publishedAt, oneDayAgo)
         )
       )
@@ -693,6 +709,7 @@ export class MemStorage implements IStorage {
   }
 
   async cleanupOldNews(daysOld: number = 7): Promise<number> {
+    await db.execute(sql`DELETE FROM article_view_windows WHERE counted_at <= now() - interval '24 hours'`);
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - daysOld);
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import passport from "./passport-config.js";
 import { authService } from "./services/auth-service.js";
 import { storage } from "./storage.js";
+import { recordArticleView } from "./services/article-views.js";
 import { NewsService } from "./services/news-service.js";
 import { SportsService } from "./services/sports-service.js";
 import { EventsService } from "./services/events-service.js";
@@ -638,45 +639,19 @@ ${articles.map(article => `  <url>
     const lang = parseLang(req.query.lang);
     try {
       const news = await storage.getMostRead(limit);
-      const { articles: localized, complete } = await translateArticlesList(news, lang);
-      if (complete) {
-        setPublicCache(res, lang === "pt" ? 180 : 600, 1800);
-      } else {
-        setNoStoreCache(res);
-      }
+      const { articles: localized } = await translateArticlesList(news, lang);
+      setNoStoreCache(res);
       res.json(localized);
     } catch {
-      const all = await getNewsFromRSSCache();
-      const sorted = all.sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, limit);
-      const { articles: localized, complete } = await translateArticlesList(sorted, lang);
-      if (complete) setPublicCache(res, 60, 300); else setNoStoreCache(res);
-      res.json(localized);
+      // RSS items do not contain portal view counts.
+      setNoStoreCache(res);
+      res.status(503).json([]);
     }
   });
 
   // Increment article views — accepts id via POST body to avoid Express path parsing issues
-  app.post("/api/news/increment-view", async (req, res) => {
-    try {
-      const { id } = req.body;
-      if (!id || typeof id !== 'string') return res.json({ ok: false, reason: 'missing id' });
-      await storage.incrementViews(id);
-      res.json({ ok: true });
-    } catch (err: any) {
-      res.json({ ok: false, reason: err?.message });
-    }
-  });
-
-  // Legacy: Increment article views via URL param (kept for compatibility)
-  app.post("/api/news/:id/view", async (req, res) => {
-    try {
-      let id = req.params.id;
-      try { id = decodeURIComponent(id); } catch { /* use raw */ }
-      await storage.incrementViews(id);
-      res.json({ ok: true });
-    } catch (err: any) {
-      res.json({ ok: false, reason: err?.message });
-    }
-  });
+  app.post("/api/news/increment-view", recordArticleView);
+  app.post("/api/news/:id/view", recordArticleView);
 
   // Articles by tag
   app.get("/api/news/tag/:tag", async (req, res) => {

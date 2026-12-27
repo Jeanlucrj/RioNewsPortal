@@ -362,7 +362,7 @@ const INSTITUTIONAL_PAGES: Record<InstitutionalSlug, InstitutionalMeta> = {
           <h2>1. Dados Coletados</h2>
           <ul>
             <li><strong>Newsletter:</strong> quando você se inscreve voluntariamente, armazenamos seu endereço de e-mail apenas para envio de boletins de notícias.</li>
-            <li><strong>Métricas de audiência:</strong> utilizamos medição agregada e sem cookies identificadores pessoais para entender quais conteúdos são mais úteis ao público.</li>
+            <li><strong>Métricas de audiência:</strong> o cookie oc_reader contém um código aleatório que expira 24 horas após o último acesso a uma matéria. Usamos uma chave diferente por matéria para evitar contagens repetidas no mesmo navegador por 24 horas. A rotina de limpeza remove as chaves vencidas e preserva os totais.</li>
             <li><strong>Dados técnicos de acesso:</strong> registros padrão de servidor (como navegador e horário da requisição) podem ser usados exclusivamente para segurança e estabilidade do portal.</li>
           </ul>
           <h2>2. Publicidade e Cookies (Google AdSense)</h2>

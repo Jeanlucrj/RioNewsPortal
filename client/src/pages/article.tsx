@@ -1,5 +1,5 @@
 import { currentEntries, guideDate, guideLink } from "@shared/guides";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useRoute, Link } from "wouter";
 import { Fragment, useEffect, useState, type CSSProperties } from "react";
 import { Header } from "@/components/header";
@@ -140,22 +140,31 @@ export default function Article() {
     ?.filter((a) => a.id !== articleId)
     .slice(0, 4) ?? [];
 
-  // Increment view count once on mount
-  const viewMutation = useMutation({
-    mutationFn: (id: string) =>
-      fetch(`/api/news/increment-view`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id }),
-      }).then((r) => r.json()),
-  });
+  useEffect(() => {
+    if (articleId) window.scrollTo(0, 0);
+  }, [articleId]);
 
   useEffect(() => {
-    if (articleId) {
-      viewMutation.mutate(articleId);
-      window.scrollTo(0, 0);
-    }
-  }, [articleId]);
+    if (!article?.id || isPlaceholderData || navigator.webdriver) return;
+    const send = async () => {
+      await fetch("/api/news/increment-view", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: article.id }),
+        keepalive: true,
+      });
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", onVisible);
+      // Serialize first visits across tabs until the browser receives the cookie.
+      const request = navigator.locks ? navigator.locks.request("oc-reader", send) : send();
+      void request.catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    onVisible();
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [article?.id, isPlaceholderData]);
 
   const isOriginalArticle = Boolean(
     article?.isManual && article?.content && article.content.trim().length >= 300

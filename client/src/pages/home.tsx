@@ -68,8 +68,9 @@ export default function Home() {
     queryKey: ["/api/news/most-read", lang],
     queryFn: () => fetch(withLangParam("/api/news/most-read?limit=5", lang)).then((r) => r.json()),
     placeholderData: keepPreviousData,
-    staleTime: 5 * 60 * 1000,
-    refetchInterval: 300000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
   });
 
   const { data: events, isLoading: eventsLoading } = useQuery<Event[]>({
@@ -416,7 +417,7 @@ export default function Home() {
                               </p>
                               <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                                 <Eye className="h-3 w-3" />
-                                <span>{(article.views ?? 0).toLocaleString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR")} {t("home.reads")}</span>
+                                <span>{(article.views ?? 0).toLocaleString(lang === "en" ? "en-US" : lang === "es" ? "es-ES" : "pt-BR")} {t(article.views === 1 ? "home.read" : "home.reads")}</span>
                                 <span>·</span>
                                 <span>{formatDistanceToNow(new Date(article.publishedAt), { addSuffix: true, locale: dateLocale })}</span>
                               </div>

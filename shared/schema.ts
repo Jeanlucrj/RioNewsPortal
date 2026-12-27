@@ -66,6 +66,11 @@ export const newsArticles = pgTable("news_articles", {
   index("idx_news_cat_pub").on(table.isDraft, table.category, table.publishedAt),
 ]);
 
+export const articleViewWindows = pgTable("article_view_windows", {
+  viewKey: text("view_key").primaryKey(),
+  countedAt: timestamp("counted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("idx_view_windows_time").on(table.countedAt)]);
+
 export const articleTranslations = pgTable("article_translations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   articleId: varchar("article_id").notNull(),
