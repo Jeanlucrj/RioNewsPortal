@@ -64,6 +64,8 @@ import {
   Check,
   Database,
   Trash,
+  Film,
+  Image as ImageIcon,
 } from "lucide-react";
 import { useLocation } from "wouter";
 
@@ -151,6 +153,59 @@ const CATEGORY_COLORS: Record<string, string> = {
   "vida-noturna": "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
 };
 
+const LOCAL_GUIDE_VIDEOS: Record<string, string> = {
+  "o-que-fazer-no-rio": "/videos/guia-rio-corcovado-v1.mp4",
+  "reveillon-2027": "/videos/guia-rio-reveillon-v1.mp4",
+  "carnaval-2027": "/videos/guia-rio-carnaval-v1.mp4",
+  "shows-rio": "/videos/guia-rio-shows-v1.mp4",
+  "eventos-culturais": "/videos/guia-rio-cultura-v1.mp4",
+};
+
+function getArticleMediaInfo(article: AdminArticleItem): {
+  kind: "video" | "photo";
+  providerLabel: string;
+  url: string | null;
+  reason: string;
+} {
+  const tags = Array.isArray(article.tags) ? article.tags : [];
+  if (tags.includes("guia-rio")) {
+    const matched = tags
+      .map((t) => t.replace(/^(carnaval|reveillon)-20\d{2}$/, "$1-2027"))
+      .find((t) => LOCAL_GUIDE_VIDEOS[t]);
+    if (matched) {
+      return {
+        kind: "video",
+        providerLabel: "Próprio",
+        url: LOCAL_GUIDE_VIDEOS[matched],
+        reason: "Vídeo fixo do guia permanente",
+      };
+    }
+  }
+
+  const cleanReason = (article.editorialMediaReason || "")
+    .replace(/^media-v\d+:[a-f0-9]+\s*/i, "")
+    .trim();
+
+  if (article.editorialVideoUrl) {
+    const rawProv = (article.editorialVideoProvider || "vídeo").toLowerCase();
+    const providerLabel =
+      rawProv === "pexels" ? "Pexels" : rawProv === "pixabay" ? "Pixabay" : "IA";
+    return {
+      kind: "video",
+      providerLabel,
+      url: article.editorialVideoUrl,
+      reason: cleanReason || "Vídeo cinematográfico salvo no banco",
+    };
+  }
+
+  return {
+    kind: "photo",
+    providerLabel: "Ken Burns",
+    url: null,
+    reason: cleanReason || "Foto com efeito cinematográfico (Ken Burns)",
+  };
+}
+
 function isDiscoverOk(a: AdminArticleItem): boolean {
   return Boolean(a.isManual && !a.isDraft && a.content && a.content.trim().length >= 300);
 }
@@ -169,6 +224,7 @@ export default function Admin() {
   const [redacaoSearch, setRedacaoSearch] = useState("");
   const [redacaoStatus, setRedacaoStatus] = useState("todos");
   const [redacaoCat, setRedacaoCat] = useState("todas");
+  const [redacaoMedia, setRedacaoMedia] = useState("todas");
 
   // Radar filters & selection
   const [radarSearch, setRadarSearch] = useState("");
@@ -322,20 +378,31 @@ export default function Admin() {
   };
 
   // Filtered lists
+  const allOriginalArticles = useMemo(() => articles.filter((a) => a.isManual), [articles]);
+  const originalVideoCount = useMemo(
+    () => allOriginalArticles.filter((a) => getArticleMediaInfo(a).kind === "video").length,
+    [allOriginalArticles]
+  );
+  const originalPhotoCount = allOriginalArticles.length - originalVideoCount;
+
   const originals = useMemo(() => {
-    return articles
-      .filter((a) => a.isManual)
+    return allOriginalArticles
       .filter((a) => {
         if (redacaoStatus === "publicados" && a.isDraft) return false;
         if (redacaoStatus === "rascunhos" && !a.isDraft) return false;
         if (redacaoCat !== "todas" && a.category !== redacaoCat) return false;
+        if (redacaoMedia !== "todas") {
+          const mediaKind = getArticleMediaInfo(a).kind;
+          if (redacaoMedia === "video" && mediaKind !== "video") return false;
+          if (redacaoMedia === "photo" && mediaKind !== "photo") return false;
+        }
         if (redacaoSearch.trim()) {
           const q = redacaoSearch.toLowerCase();
           return a.title.toLowerCase().includes(q) || (a.slug || "").toLowerCase().includes(q);
         }
         return true;
       });
-  }, [articles, redacaoSearch, redacaoStatus, redacaoCat]);
+  }, [allOriginalArticles, redacaoSearch, redacaoStatus, redacaoCat, redacaoMedia]);
 
   const rssList = useMemo(() => {
     return articles
@@ -798,6 +865,20 @@ export default function Admin() {
                     ))}
                   </SelectContent>
                 </Select>
+                <Select value={redacaoMedia} onValueChange={setRedacaoMedia}>
+                  <SelectTrigger className="w-[175px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="todas">Todas mídias</SelectItem>
+                    {originalVideoCount > 0 && (
+                      <SelectItem value="video">Vídeos ({originalVideoCount})</SelectItem>
+                    )}
+                    {originalPhotoCount > 0 && (
+                      <SelectItem value="photo">Fotos cinem. ({originalPhotoCount})</SelectItem>
+                    )}
+                  </SelectContent>
+                </Select>
               </div>
               <Button onClick={openNewEditor} data-testid="button-new-article">
                 <Plus className="w-4 h-4 mr-2" /> Nova Matéria
@@ -832,6 +913,7 @@ export default function Admin() {
                       <TableHead>Matéria</TableHead>
                       <TableHead>Editoria</TableHead>
                       <TableHead>Status / Discover</TableHead>
+                      <TableHead>Mídia</TableHead>
                       <TableHead className="text-right">Leituras</TableHead>
                       <TableHead>Data</TableHead>
                       <TableHead className="text-right">Ações</TableHead>
@@ -840,6 +922,7 @@ export default function Admin() {
                   <TableBody>
                     {originals.map((article) => {
                       const discoverOk = isDiscoverOk(article);
+                      const media = getArticleMediaInfo(article);
                       return (
                         <TableRow key={article.id} data-testid={`row-article-${article.id}`}>
                           <TableCell className="min-w-[260px] max-w-md">
@@ -881,6 +964,31 @@ export default function Admin() {
                                 </Badge>
                               )}
                             </div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {media.kind === "video" && media.url ? (
+                              <a
+                                href={media.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={media.reason}
+                                className="inline-flex"
+                              >
+                                <Badge className="bg-purple-500/20 text-purple-700 dark:text-purple-300 border-0 hover:bg-purple-500/30 gap-1">
+                                  <Film className="h-3 w-3" />
+                                  Vídeo · {media.providerLabel}
+                                </Badge>
+                              </a>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                title={media.reason}
+                                className="border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10 gap-1"
+                              >
+                                <ImageIcon className="h-3 w-3" />
+                                Foto cinem.
+                              </Badge>
+                            )}
                           </TableCell>
                           <TableCell className="text-right font-medium tabular-nums">
                             {article.views || 0}

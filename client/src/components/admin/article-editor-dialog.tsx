@@ -74,6 +74,9 @@ export interface AdminArticleItem {
   isDraft?: boolean;
   isManual?: boolean;
   views?: number;
+  editorialVideoUrl?: string | null;
+  editorialVideoProvider?: string | null;
+  editorialMediaReason?: string | null;
 }
 
 interface ReviewResponse {

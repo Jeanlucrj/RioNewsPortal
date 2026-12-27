@@ -698,7 +698,7 @@ async function findSafeThematicVideo(
 
 export async function cachePhotoOnlyDecision(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category">,
-  reason = "Cota diária de 2 vídeos atingida — foto em movimento (Ken Burns)."
+  reason = "Cota diária de vídeos atingida — foto em movimento (Ken Burns)."
 ): Promise<EditorialVideoResult> {
   const version = "media-v4:" + createHash("sha256").update(JSON.stringify([article.title, article.description, article.category])).digest("hex").slice(0, 16) + " ";
   await db

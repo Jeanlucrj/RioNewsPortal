@@ -1,7 +1,7 @@
 import { type User, type InsertUser, type NewsArticle, type Event, type NewsCategory, type EventDB, type InsertEvent, slugifyTitle } from "../shared/schema.js";
 import { randomUUID } from "crypto";
 import { db } from "../db/index.js";
-import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers, articleTranslations } from "../shared/schema.js";
+import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers, articleTranslations, editorialVideos as editorialVideosTable } from "../shared/schema.js";
 import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
@@ -621,26 +621,48 @@ export class MemStorage implements IStorage {
   }
 
   async getAllNewsForAdmin(category?: NewsCategory): Promise<any[]> {
-    let query = db.select().from(newsArticlesTable).orderBy(desc(newsArticlesTable.publishedAt));
-    const allNews = await query;
+    const [allNews, videoRows] = await Promise.all([
+      db.select().from(newsArticlesTable).orderBy(desc(newsArticlesTable.publishedAt)),
+      db.select({
+        articleId: editorialVideosTable.articleId,
+        videoUrl: editorialVideosTable.videoUrl,
+        provider: editorialVideosTable.provider,
+        matchReason: editorialVideosTable.matchReason,
+      }).from(editorialVideosTable).catch(() => []),
+    ]);
 
-    const mappedNews = allNews.map((article: any) => ({
-      id: article.id,
-      title: article.title,
-      slug: article.slug || undefined,
-      description: article.description,
-      content: article.content || undefined,
-      imageUrl: article.imageUrl || undefined,
-      category: article.category as NewsCategory,
-      source: article.source,
-      publishedAt: article.publishedAt.toISOString(),
-      url: article.url,
-      author: article.author || undefined,
-      views: article.views ?? 0,
-      tags: Array.isArray(article.tags) ? article.tags : [],
-      isDraft: article.isDraft,
-      isManual: article.isManual,
-    }));
+    const videoByArticle = new Map<string, { videoUrl: string | null; provider: string | null; matchReason: string | null }>();
+    for (const v of videoRows) {
+      videoByArticle.set(v.articleId, {
+        videoUrl: v.videoUrl || null,
+        provider: v.provider || null,
+        matchReason: v.matchReason || null,
+      });
+    }
+
+    const mappedNews = allNews.map((article: any) => {
+      const media = videoByArticle.get(article.id);
+      return {
+        id: article.id,
+        title: article.title,
+        slug: article.slug || undefined,
+        description: article.description,
+        content: article.content || undefined,
+        imageUrl: article.imageUrl || undefined,
+        category: article.category as NewsCategory,
+        source: article.source,
+        publishedAt: article.publishedAt.toISOString(),
+        url: article.url,
+        author: article.author || undefined,
+        views: article.views ?? 0,
+        tags: Array.isArray(article.tags) ? article.tags : [],
+        isDraft: article.isDraft,
+        isManual: article.isManual,
+        editorialVideoUrl: media?.videoUrl || null,
+        editorialVideoProvider: media?.provider || null,
+        editorialMediaReason: media?.matchReason || null,
+      };
+    });
 
     if (category) {
       return mappedNews.filter((n: any) => n.category === category);
