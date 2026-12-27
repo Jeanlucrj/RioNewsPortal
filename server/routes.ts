@@ -26,6 +26,7 @@ import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
 import { articleVersions, alternates } from "./services/article-versions.js";
 import { seoService } from "./services/seo-service.js";
+import { trackGoogleDelivery, googleDeliveries } from "./services/google-deliveries.js";
 
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
   res.set("Cache-Control", `public, max-age=30, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
@@ -211,7 +212,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
 </urlset>`;
 
       res.set("Content-Type", "application/xml; charset=utf-8");
-      res.set("Cache-Control", "public, max-age=300");
+      trackGoogleDelivery(req, res, editions);
       res.send(xml);
     } catch (error) {
       console.error("Erro ao gerar sitemap-news:", error);
@@ -1014,6 +1015,15 @@ ${editions.map(({ article, lang, url }) => `  <url>
     }
   });
 
+  app.get("/api/admin/seo/google-deliveries", requireAuth, async (_req, res) => {
+    setNoStoreCache(res);
+    try {
+      res.json(await googleDeliveries());
+    } catch {
+      res.status(500).json({ error: "Falha ao consultar entregas ao Google" });
+    }
+  });
+
   // Manual Google Indexing API reindex trigger
   app.post("/api/admin/seo/reindex", requireAuth, async (req, res) => {
     try {
@@ -1729,7 +1739,7 @@ ${urlEntries}
 </urlset>`;
 
       res.set("Content-Type", "application/xml; charset=utf-8");
-      res.set("Cache-Control", "public, max-age=300");
+      trackGoogleDelivery(req, res, versions.flat());
       res.send(xml);
     } catch (error) {
       res.status(500).send("Erro ao gerar sitemap");

@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { GoogleDeliveries } from "@/components/google-deliveries";
 import {
   BarChart,
   Bar,
@@ -825,7 +826,11 @@ export default function Admin() {
             <TabsTrigger value="saude" className="gap-1.5">
               <Activity className="h-4 w-4" /> Saúde & SEO
             </TabsTrigger>
+            <TabsTrigger value="google" className="gap-1.5">
+              <Search className="h-4 w-4" /> Envios ao Google
+            </TabsTrigger>
           </TabsList>
+          <TabsContent value="google"><GoogleDeliveries /></TabsContent>
 
           {/* ── TAB 1: REDAÇÃO (Matérias Originais) ───────────────────────── */}
           <TabsContent value="redacao" className="space-y-4">
