@@ -153,7 +153,7 @@ export function EditorialVideoLayer({
           const img = e.currentTarget;
           if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
             img.dataset.fallbackApplied = "1";
-            const fallback = isNewsroomArticle(article) ? "/og-default.png" : getDefaultImage(article.category, article.title, article.description);
+            const fallback = getDefaultImage(article.category, article.title, article.description);
             img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
           }
         }}
@@ -161,7 +161,7 @@ export function EditorialVideoLayer({
           const img = e.currentTarget;
           if (img.dataset.fallbackApplied) return;
           img.dataset.fallbackApplied = "1";
-          const fallback = isNewsroomArticle(article) ? "/og-default.png" : getDefaultImage(article.category, article.title, article.description);
+          const fallback = getDefaultImage(article.category, article.title, article.description);
           img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
         }}
       />

@@ -663,8 +663,75 @@ ${listText}
     }
   }
 
-  // Never replace a rejected photo with a random stock portrait.
-  return { imageUrl: (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "") + "/og-default.png", provider: "fallback", queriesUsed: queries };
+  // Safe scenic (NO-HUMAN) fallback so Redação cards NEVER show /og-default.png
+  const SAFE_NO_HUMAN_QUERIES: Record<string, string[]> = {
+    cultura: ["art gallery interior empty", "museum exhibition room"],
+    esportes: ["empty soccer stadium pitch", "soccer ball grass"],
+    shows: ["concert stage lights empty", "music venue stage"],
+    gastronomia: ["restaurant table food", "brazilian food dish"],
+    internacional: ["city skyline dusk", "architecture building exterior"],
+    "vida-noturna": ["neon lights bar interior", "city nightlife street lights"],
+    cidade: ["Rio de Janeiro skyline", "Copacabana beach aerial"],
+    geral: ["Rio de Janeiro aerial", "Copacabana beach sunset"],
+  };
+  const SAFE_NO_HUMAN_FALLBACKS: Record<string, string[]> = {
+    cultura: [
+      "https://images.pexels.com/photos/1674049/pexels-photo-1674049.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "https://images.pexels.com/photos/20967/pexels-photo.jpg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    "vida-noturna": [
+      "https://images.pexels.com/photos/1267697/pexels-photo-1267697.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "https://images.pexels.com/photos/274192/pexels-photo-274192.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    esportes: [
+      "https://images.pexels.com/photos/46798/the-ball-stadion-football-the-pitch-46798.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    shows: [
+      "https://images.pexels.com/photos/1763075/pexels-photo-1763075.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    gastronomia: [
+      "https://images.pexels.com/photos/1640777/pexels-photo-1640777.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    internacional: [
+      "https://images.pexels.com/photos/3183150/pexels-photo-3183150.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    cidade: [
+      "https://images.pexels.com/photos/2868242/pexels-photo-2868242.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "https://images.pexels.com/photos/351283/pexels-photo-351283.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+    geral: [
+      "https://images.pexels.com/photos/1804177/pexels-photo-1804177.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "https://images.pexels.com/photos/2868242/pexels-photo-2868242.jpeg?auto=compress&cs=tinysrgb&w=1200",
+    ],
+  };
+  const humanTokenRe = /\b(man|men|woman|women|person|people|boy|girl|child|children|kid|kids|portrait|face|faces|crowd|player|athlete|fan|singer|artist|speaker|politician|president|actor|model|homem|mulher|pessoa|retrato)\b/i;
+
+  const fallbackQueries = [...(SAFE_NO_HUMAN_QUERIES[input.category] || SAFE_NO_HUMAN_QUERIES.geral)];
+  const safePool = await searchStockCandidates(fallbackQueries, usedSet, 12);
+  const safeNoHuman = safePool.filter((c) => !humanTokenRe.test(c.description || ""));
+  for (const candidate of safeNoHuman.slice(0, 5)) {
+    try {
+      const head = await axios.head(candidate.url, {
+        timeout: 5000,
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+      });
+      const ct = String(head.headers?.["content-type"] || "").toLowerCase();
+      if (head.status === 200 && ct.startsWith("image/") && !ct.includes("svg")) {
+        return {
+          imageUrl: candidate.url,
+          provider: candidate.provider,
+          matchedDescription: candidate.description,
+          queriesUsed: [...queries, ...fallbackQueries],
+        };
+      }
+    } catch {
+      // Try next safe scenic candidate
+    }
+  }
+
+  const curatedPool = SAFE_NO_HUMAN_FALLBACKS[input.category] || SAFE_NO_HUMAN_FALLBACKS.geral;
+  const curatedPick = curatedPool.find((u) => !usedSet.has(u)) || curatedPool[0];
+  return { imageUrl: curatedPick, provider: "fallback", queriesUsed: queries };
 }
 
 function countWords(html: string): number {
