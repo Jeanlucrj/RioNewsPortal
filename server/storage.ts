@@ -63,6 +63,7 @@ export interface IStorage {
   clearCache(): Promise<void>;
   clearEventsCache(): Promise<void>;
   clearAllEvents(): Promise<number>;
+  cleanupNonRioturAutoEvents(): Promise<number>;
 
   saveEvents(events: Event[]): Promise<number>;
   getEvents(category?: NewsCategory): Promise<Event[]>;
@@ -222,9 +223,10 @@ export class MemStorage implements IStorage {
         venue: event.venue,
         ticketUrl: event.ticketUrl,
         price: event.price,
-        source: event.id.startsWith('sympla-') ? 'sympla' :
-          event.id.startsWith('eventbrite-') ? 'eventbrite' :
-            event.id.startsWith('vejario-') ? 'vejario' : 'manual',
+        source: event.id.startsWith('riotur-') ? 'riotur' :
+          event.id.startsWith('sympla-') ? 'sympla' :
+            event.id.startsWith('eventbrite-') ? 'eventbrite' :
+              event.id.startsWith('vejario-') ? 'vejario' : 'manual',
         isManual: false,
       };
 
@@ -317,6 +319,20 @@ export class MemStorage implements IStorage {
     await this.clearEventsCache();
     console.log("🗑️  Cleared all events from database");
     return 0;
+  }
+
+  async cleanupNonRioturAutoEvents(): Promise<number> {
+    const result = await db.execute(
+      sql`DELETE FROM ${eventsTable}
+          WHERE "is_manual" = false
+          AND coalesce("source", '') <> 'riotur'
+          RETURNING id`
+    );
+    const deletedCount = Array.isArray(result) ? result.length : 0;
+    if (deletedCount > 0) {
+      await this.clearEventsCache();
+    }
+    return deletedCount;
   }
 
   async saveNews(articles: NewsArticle[]): Promise<number> {

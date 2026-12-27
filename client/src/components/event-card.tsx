@@ -14,7 +14,9 @@ const categoryColors: Record<string, string> = {
   cultura: "bg-cultura",
   esportes: "bg-esportes",
   shows: "bg-shows",
+  gastronomia: "bg-gastronomia",
   "vida-noturna": "bg-vida-noturna",
+  cidade: "bg-cidade",
   geral: "bg-primary",
 };
 
@@ -55,7 +57,9 @@ export function EventCard({ event }: EventCardProps) {
             <img
               src={event.imageUrl}
               alt={event.title}
-              className="w-full h-full object-cover"
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-cover object-center"
               data-testid={`img-event-${event.id}`}
               onError={(e) => {
                 e.currentTarget.style.display = "none";
@@ -65,12 +69,22 @@ export function EventCard({ event }: EventCardProps) {
         )}
 
         <div className="flex-1 min-w-0">
-          <Badge
-            className={`mb-2 uppercase text-xs font-bold tracking-wide ${categoryColors[event.category] || "bg-primary"} text-white`}
-            data-testid={`badge-event-category-${event.id}`}
-          >
-            {categoryLabel(event.category)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <Badge
+              className={`uppercase text-xs font-bold tracking-wide ${categoryColors[event.category] || "bg-primary"} text-white`}
+              data-testid={`badge-event-category-${event.id}`}
+            >
+              {categoryLabel(event.category)}
+            </Badge>
+            {event.price === "Gratuito" && (
+              <Badge
+                variant="outline"
+                className="text-xs font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+              >
+                {lang === "en" ? "Free" : lang === "es" ? "Gratis" : "Gratuito"}
+              </Badge>
+            )}
+          </div>
           <h3
             className="text-lg font-semibold mb-2 line-clamp-1"
             data-testid={`text-event-title-${event.id}`}

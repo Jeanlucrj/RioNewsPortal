@@ -1,15 +1,8 @@
 import type { Event, NewsCategory } from "../../shared/schema.js";
-import { randomUUID } from "crypto";
-import { SymplaService } from "./sympla-service.js";
-import { EventbriteService } from "./eventbrite-service.js";
-import { BloggerEventsService } from "./blogger-events-service.js";
-import { VejaRioEventsService } from "./vejario-events-service.js";
+import { RioturEventsService } from "./riotur-events-service.js";
 import { storage } from "../storage.js";
 
-const symplaService = new SymplaService();
-const eventbriteService = new EventbriteService();
-const bloggerService = new BloggerEventsService();
-const vejaRioEventsService = new VejaRioEventsService();
+const rioturEventsService = new RioturEventsService();
 
 export class EventsService {
   async fetchEvents(category?: NewsCategory): Promise<Event[]> {
@@ -17,50 +10,35 @@ export class EventsService {
   }
 
   async syncExternalEvents(): Promise<{ saved: number; errors: number }> {
-    console.log("🔄 Inciando sincronização de eventos de múltiplas fontes...");
+    console.log("🔄 Iniciando sincronização da Agenda oficial da Riotur...");
 
-    const results = await Promise.allSettled([
-      symplaService.fetchEvents(),
-      eventbriteService.fetchEvents(),
-      bloggerService.fetchEvents(),
-      vejaRioEventsService.fetchEvents(),
-    ]);
-
-    let allEvents: Event[] = [];
+    let rioturEvents: Event[] = [];
     let errorCount = 0;
 
-    results.forEach((result, index) => {
-      const sourceNames = ['Sympla', 'Eventbrite', 'Blogger', 'Veja Rio Programe-se'];
-      if (result.status === 'fulfilled') {
-        allEvents = [...allEvents, ...result.value];
-        console.log(`✅ ${sourceNames[index]}: Encontrados ${result.value.length} eventos.`);
-      } else {
-        errorCount++;
-        console.error(`❌ Erro ao buscar eventos do ${sourceNames[index]}:`, result.reason);
-      }
-    });
+    try {
+      rioturEvents = await rioturEventsService.fetchEvents(60);
+      console.log(`✅ Riotur: Encontrados ${rioturEvents.length} eventos oficiais.`);
+    } catch (err) {
+      errorCount++;
+      console.error("❌ Erro ao buscar eventos da Riotur:", err);
+    }
 
-    if (allEvents.length === 0) {
-      console.warn("⚠️ Nenhum evento encontrado em nenhuma das fontes.");
+    if (rioturEvents.length === 0) {
+      console.warn("⚠️ Nenhum evento retornado pela Riotur — mantendo agenda atual.");
       return { saved: 0, errors: errorCount };
     }
 
-    // Filter out past events before saving; fall back to last 30 days if no future events are returned
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const futureEvents = allEvents.filter(e => new Date(e.date) >= today);
+    // Replace stale non-Riotur auto-imported blog events once Riotur succeeds
+    const removedOld = await storage.cleanupNonRioturAutoEvents();
+    if (removedOld > 0) {
+      console.log(`🗑️  Removidos ${removedOld} eventos antigos de outras fontes.`);
+    }
 
-    const thirtyDaysAgo = new Date(today);
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const eventsToSave = futureEvents.length > 0
-      ? futureEvents
-      : allEvents.filter(e => new Date(e.date) >= thirtyDaysAgo);
+    console.log(`💾 Salvando ${rioturEvents.length} eventos oficiais da Riotur...`);
+    const savedCount = await storage.saveEvents(rioturEvents);
 
-    console.log(`💾 Salvando ${eventsToSave.length} eventos no banco de dados...`);
-    const savedCount = await storage.saveEvents(eventsToSave);
-
-    // Cleanup very old events
-    await storage.cleanupOldEvents(30);
+    // Cleanup past events older than 2 days
+    await storage.cleanupOldEvents(2);
 
     return { saved: savedCount, errors: errorCount };
   }
