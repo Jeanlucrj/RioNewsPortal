@@ -11,6 +11,7 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   role: text("role").notNull().default('editor'),
   isActive: boolean("is_active").notNull().default(true),
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -35,10 +36,16 @@ export const loginUserSchema = z.object({
   password: z.string(),
 });
 
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Informe a senha atual"),
+  newPassword: z.string().min(8, "A nova senha deve ter pelo menos 8 caracteres"),
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type RegisterUser = z.infer<typeof registerUserSchema>;
 export type LoginUser = z.infer<typeof loginUserSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export interface GuideEntry { title: string; slug: string; start: string; end: string; venue: string }
 export interface GuideUpdate { checked: string; updatedAt?: string; entries: GuideEntry[]; mediaMonth?: string; videoUrl?: string; poster?: string; edition?: number }

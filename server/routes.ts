@@ -41,7 +41,7 @@ function setNoStoreCache(res: Response) {
   res.set("CDN-Cache-Control", "no-store");
 }
 import { sendWelcomeEmail } from "./services/email-service.js";
-import { registerUserSchema, loginUserSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
+import { registerUserSchema, loginUserSchema, changePasswordSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
 
 const newsService = new NewsService();
 const sportsService = new SportsService();
@@ -86,6 +86,13 @@ const runAIGeneration = runDailyEditorialSlot;
 // Auth middleware
 function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (req.isAuthenticated()) {
+    const user = req.user as { mustChangePassword?: boolean } | undefined;
+    if (user?.mustChangePassword) {
+      return res.status(403).json({
+        error: "É necessário alterar sua senha antes de acessar o painel.",
+        code: "PASSWORD_CHANGE_REQUIRED",
+      });
+    }
     return next();
   }
   res.status(401).json({ error: "Unauthorized" });
@@ -418,6 +425,35 @@ ${editions.map(({ article, lang, url }) => `  <url>
       }
       res.json({ message: "Logged out successfully" });
     });
+  });
+
+  // Change password (allowed while mustChangePassword is true)
+  app.post("/api/auth/change-password", async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+
+    try {
+      const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+      const sessionUser = req.user as { id: string };
+      const updatedUser = await authService.changePassword(
+        sessionUser.id,
+        currentPassword,
+        newPassword
+      );
+
+      req.login(updatedUser, (loginErr) => {
+        if (loginErr) {
+          return res.status(500).json({ error: "Erro ao atualizar sessão" });
+        }
+        res.json(updatedUser);
+      });
+    } catch (error: any) {
+      if (error.name === "ZodError") {
+        return res.status(400).json({ error: error.errors?.[0]?.message || "Dados inválidos" });
+      }
+      res.status(400).json({ error: error.message || "Não foi possível alterar a senha" });
+    }
   });
 
   // Get current user

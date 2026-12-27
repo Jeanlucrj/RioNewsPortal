@@ -155,6 +155,7 @@ export class MemStorage implements IStorage {
       createdAt: new Date(),
       role: insertUser.role || 'editor',
       isActive: insertUser.isActive ?? true,
+      mustChangePassword: insertUser.mustChangePassword ?? false,
     };
     this.users.set(id, user);
     return user;

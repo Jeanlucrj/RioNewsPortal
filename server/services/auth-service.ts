@@ -100,6 +100,45 @@ export class AuthService {
 
     return user || null;
   }
+
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<Omit<User, 'password'>> {
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!user) {
+      throw new Error("Usuário não encontrado");
+    }
+
+    const isCurrentValid = await bcrypt.compare(currentPassword, user.password);
+    if (!isCurrentValid) {
+      throw new Error("Senha atual incorreta");
+    }
+
+    const isSamePassword = await bcrypt.compare(newPassword, user.password);
+    if (isSamePassword) {
+      throw new Error("A nova senha deve ser diferente da senha atual");
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const [updated] = await db
+      .update(users)
+      .set({
+        password: hashedPassword,
+        mustChangePassword: false,
+      })
+      .where(eq(users.id, userId))
+      .returning();
+
+    const { password, ...userWithoutPassword } = updated;
+    return userWithoutPassword;
+  }
 }
 
 export const authService = new AuthService();

@@ -13,6 +13,7 @@ import { LanguageProvider } from "@/lib/i18n";
 const Login = lazy(() => import("@/pages/login"));
 const Register = lazy(() => import("@/pages/register"));
 const Admin = lazy(() => import("@/pages/admin"));
+const ForcePasswordChange = lazy(() => import("@/components/force-password-change"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 const TagPage = lazy(() => import("@/pages/tag"));
 const AboutPage = lazy(() => import("@/pages/institutional").then((m) => ({ default: m.AboutPage })));
@@ -30,7 +31,10 @@ function PageLoading() {
 
 // Protected route wrapper
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
-  const { data: user, isLoading, isFetching } = useQuery({
+  const { data: user, isLoading, isFetching } = useQuery<{
+    username?: string;
+    mustChangePassword?: boolean;
+  } | null>({
     queryKey: ["/api/auth/me"],
   });
 
@@ -40,6 +44,10 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
 
   if (!user) {
     return <Redirect to="/login" />;
+  }
+
+  if (user.mustChangePassword) {
+    return <ForcePasswordChange username={user.username} />;
   }
 
   return <Component />;
