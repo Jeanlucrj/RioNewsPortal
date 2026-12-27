@@ -3,11 +3,10 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes.js";
 import { setupVite, serveStatic, logRequest } from "./vite.js";
 import session from "express-session";
-import MemoryStore from "memorystore";
+import { PgSessionStore } from "./services/pg-session-store.js";
 import passport from "./passport-config.js";
 
 const app = express();
-const SessionStore = MemoryStore(session);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
@@ -16,14 +15,12 @@ app.use(express.urlencoded({ extended: false }));
 app.use(
   session({
     cookie: {
-      maxAge: 86400000,
+      maxAge: 7 * 86400000,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax"
     },
-    store: new SessionStore({
-      checkPeriod: 86400000 // prune expired entries every 24h
-    }),
+    store: new PgSessionStore(),
     resave: false,
     saveUninitialized: false,
     secret: process.env.SESSION_SECRET || "rio-news-portal-secret",

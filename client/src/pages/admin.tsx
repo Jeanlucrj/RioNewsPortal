@@ -1,5 +1,5 @@
 import { sanitizeHtml } from "@/lib/sanitize";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -190,10 +190,20 @@ export default function Admin() {
   const { data: articles = [], isLoading } = useQuery<AdminArticleItem[]>({
     queryKey: ["/api/admin/news"],
   });
-  const { data: stats } = useQuery<AdminStats>({
+  const { data: stats, isError: statsError, refetch: refetchStats } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/stats", { credentials: "include" });
+      if (!r.ok) {
+        if (r.status === 401) {
+          queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+        }
+        throw new Error(`HTTP ${r.status}`);
+      }
+      return r.json();
+    },
     staleTime: 30_000,
-    retry: 1,
+    retry: 2,
   });
   const { data: audienceCities } = useQuery<{
     days: number;
@@ -306,6 +316,17 @@ export default function Admin() {
   const effectiveDiscoverReadyCount = stats?.discoverReadyCount ?? derivedStats.discoverReadyCount;
   const effectiveRssCount = stats?.rssCount ?? derivedStats.rssCount;
   const effectiveTotalViews = stats?.totalViews ?? derivedStats.totalViews;
+
+  const hasPublishedOriginals = effectiveOriginalsPublished > 0;
+  const hasDraftOriginals = effectiveDraftsCount > 0;
+
+  useEffect(() => {
+    if (redacaoStatus === "rascunhos" && !hasDraftOriginals) {
+      setRedacaoStatus("todos");
+    } else if (redacaoStatus === "publicados" && !hasPublishedOriginals) {
+      setRedacaoStatus("todos");
+    }
+  }, [redacaoStatus, hasDraftOriginals, hasPublishedOriginals]);
 
   const CATEGORY_SHORT_LABELS: Record<string, string> = {
     geral: "Geral",
@@ -668,13 +689,17 @@ export default function Admin() {
                   />
                 </div>
                 <Select value={redacaoStatus} onValueChange={setRedacaoStatus}>
-                  <SelectTrigger className="w-[140px]">
+                  <SelectTrigger className="w-[165px]">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="todos">Todos status</SelectItem>
-                    <SelectItem value="publicados">Publicados</SelectItem>
-                    <SelectItem value="rascunhos">Rascunhos</SelectItem>
+                    {hasPublishedOriginals && (
+                      <SelectItem value="publicados">Publicados ({effectiveOriginalsPublished})</SelectItem>
+                    )}
+                    {hasDraftOriginals && (
+                      <SelectItem value="rascunhos">Rascunhos ({effectiveDraftsCount})</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
                 <Select value={redacaoCat} onValueChange={setRedacaoCat}>
@@ -1000,7 +1025,23 @@ export default function Admin() {
               </Card>
             )}
 
-            {!aiAvailable && (
+            {statsError && !stats && (
+              <Card className="p-4 border-red-300 bg-red-50/70 dark:border-red-800 dark:bg-red-950/30 flex items-center justify-between gap-3">
+                <div className="text-sm">
+                  <p className="font-semibold text-red-900 dark:text-red-200">
+                    Não foi possível carregar o status dos motores de IA
+                  </p>
+                  <p className="text-red-800 dark:text-red-300 text-xs mt-0.5">
+                    As chaves podem estar ativas normalmente — tente recarregar o status.
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => refetchStats()}>
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Tentar de novo
+                </Button>
+              </Card>
+            )}
+
+            {stats && !aiAvailable && (
               <Card className="p-4 border-amber-300 bg-amber-50/70 dark:border-amber-700 dark:bg-amber-950/30 flex items-start gap-3">
                 <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
                 <div className="text-sm">

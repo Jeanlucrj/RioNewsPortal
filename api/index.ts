@@ -2,24 +2,23 @@ import "dotenv/config";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "../server/routes.js";
 import session from "express-session";
-import MemoryStore from "memorystore";
+import { PgSessionStore } from "../server/services/pg-session-store.js";
 import passport from "../server/passport-config.js";
 
 const app = express();
 app.set("trust proxy", 1);
-const SessionStore = MemoryStore(session);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
 const sessionMiddleware = session({
   cookie: {
-    maxAge: 86400000,
+    maxAge: 7 * 86400000,
     httpOnly: true,
     secure: true,
     sameSite: "lax",
   },
-  store: new SessionStore({ checkPeriod: 86400000 }),
+  store: new PgSessionStore(),
   resave: false,
   saveUninitialized: false,
   secret: process.env.SESSION_SECRET || "rio-news-portal-secret",
