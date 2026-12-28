@@ -550,9 +550,13 @@
     to { transform: var(--camera-end); }
   }
 
-  @media (prefers-reduced-motion: no-preference) {
+  .editorial-camera {
+    animation: editorialCamera 10s cubic-bezier(.25, .1, .75, .9) infinite alternate;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
     .editorial-camera {
-      animation: editorialCamera 10s cubic-bezier(.37, 0, .63, 1) infinite alternate;
+      --camera-strength: .4;
     }
   }
 

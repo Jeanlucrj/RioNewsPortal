@@ -69,8 +69,11 @@ export function cameraStyle(plan?: PhotoMotion): CSSProperties {
   const scale = portrait ? 1.085 : pan ? 1.17 : 1.24;
   const dx = pan ? -6 * pan : (50 - x) * (portrait ? 0.065 : 0.20);
   const dy = (50 - y) * (portrait ? 0.065 : 0.15);
-  const close = `translate3d(${dx}%, ${dy}%, 0) scale(${scale})`;
-  const wide = pan ? `translate3d(${5 * pan}%, 0, 0) scale(1.14)` : "translate3d(0, 0, 0) scale(1.01)";
+  // Reduce travel and zoom together so a pan never exposes an edge of the photo.
+  const frame = (tx: number, ty: number, zoom: number) =>
+    `translate3d(calc(${tx}% * var(--camera-strength, 1)), calc(${ty}% * var(--camera-strength, 1)), 0) scale(calc(1 + ${zoom - 1} * var(--camera-strength, 1)))`;
+  const close = frame(dx, dy, scale);
+  const wide = frame(5 * pan, 0, pan ? 1.14 : 1.01);
   return {
     objectPosition: `${x}% ${y}%`,
     "--camera-start": shot === "approach" ? wide : close,
