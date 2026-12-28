@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { NewsArticle } from "@shared/schema";
+import type { NewsArticle, PhotoMotion } from "@shared/schema";
 import { FALLBACK_RIO_IMAGE, getDefaultImage } from "@/lib/image-service";
 import { useLanguage } from "@/lib/i18n";
 
@@ -61,8 +61,25 @@ export function useEditorialVideo(
   return { videoUrl: data?.videoUrl ?? null, isLoading };
 }
 
+// Keep the subject anchored when object-cover crops a wide image on mobile.
+export function cameraStyle(plan?: PhotoMotion): CSSProperties {
+  const { x = 50, y = 45, shot = "reveal" } = plan ?? {};
+  const pan = shot === "pan-left" ? 1 : shot === "pan-right" ? -1 : 0;
+  const portrait = shot === "portrait";
+  const scale = portrait ? 1.085 : pan ? 1.17 : 1.24;
+  const dx = pan ? -6 * pan : (50 - x) * (portrait ? 0.065 : 0.20);
+  const dy = (50 - y) * (portrait ? 0.065 : 0.15);
+  const close = `translate3d(${dx}%, ${dy}%, 0) scale(${scale})`;
+  const wide = pan ? `translate3d(${5 * pan}%, 0, 0) scale(1.14)` : "translate3d(0, 0, 0) scale(1.01)";
+  return {
+    objectPosition: `${x}% ${y}%`,
+    "--camera-start": shot === "approach" ? wide : close,
+    "--camera-end": shot === "approach" ? close : wide,
+  } as CSSProperties;
+}
+
 interface EditorialVideoLayerProps {
-  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source" | "tags" | "guideUpdate">;
+  article: Pick<NewsArticle, "id" | "category" | "title" | "description" | "isManual" | "source" | "tags" | "guideUpdate" | "photoMotion">;
   posterUrl: string;
   active?: boolean;
   eager?: boolean;
@@ -86,28 +103,18 @@ export function EditorialVideoLayer({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [inView, setInView] = useState(eager);
   const [videoReady, setVideoReady] = useState(false);
+  const [failedPoster, setFailedPoster] = useState("");
+  const newsroom = isNewsroomArticle(article);
   const { t } = useLanguage();
 
   useEffect(() => {
-    if (eager) {
-      setInView(true);
-      return;
-    }
     const el = containerRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
       setInView(true);
       return;
     }
     const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setInView(true);
-            observer.disconnect();
-            break;
-          }
-        }
-      },
+      ([entry]) => setInView(entry.isIntersecting),
       { rootMargin: "120px" }
     );
     observer.observe(el);
@@ -118,7 +125,7 @@ export function EditorialVideoLayer({
 
   useEffect(() => {
     setVideoReady(false);
-  }, [videoUrl]);
+  }, [videoUrl, active, inView]);
 
   useEffect(() => {
     const vid = videoRef.current;
@@ -141,17 +148,23 @@ export function EditorialVideoLayer({
   return (
     <div ref={containerRef} className={`relative overflow-hidden ${className}`}>
       <img
+        key={posterUrl}
         src={posterUrl}
         alt={article.title}
         loading={eager ? "eager" : "lazy"}
         fetchPriority={eager ? "high" : undefined}
         decoding="async"
+        style={newsroom ? {
+          ...cameraStyle(failedPoster === posterUrl ? undefined : article.photoMotion),
+          animationPlayState: videoReady ? "paused" : "running",
+        } : undefined}
         className={`w-full h-full object-cover object-center ${
-          active ? "ken-burns-cinematic" : ""
+          active && inView ? (newsroom ? "editorial-camera" : "ken-burns-cinematic") : ""
         } ${imgClassName}`}
         onLoad={(e) => {
           const img = e.currentTarget;
           if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
+            setFailedPoster(posterUrl);
             img.dataset.fallbackApplied = "1";
             const fallback = getDefaultImage(article.category, article.title, article.description);
             img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
@@ -160,6 +173,7 @@ export function EditorialVideoLayer({
         onError={(e) => {
           const img = e.currentTarget;
           if (img.dataset.fallbackApplied) return;
+          setFailedPoster(posterUrl);
           img.dataset.fallbackApplied = "1";
           const fallback = getDefaultImage(article.category, article.title, article.description);
           img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;

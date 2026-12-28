@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import passport from "./passport-config.js";
 import { authService } from "./services/auth-service.js";
 import { storage } from "./storage.js";
+import { schedulePhotoMotion } from "./services/photo-motion.js";
 import { db } from "../db/index.js";
 import { sql } from "drizzle-orm";
 import { recordArticleView } from "./services/article-views.js";
@@ -825,6 +826,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
     try {
       const articleData = createNewsArticleSchema.parse(req.body);
       const article = await storage.createNewsArticle(articleData);
+      if (!article.isDraft) schedulePhotoMotion(article.id);
 
       // Clear cache after creating
       await storage.clearCache();
@@ -846,6 +848,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
       const articleData = updateNewsArticleSchema.parse(req.body);
 
       const article = await storage.updateNewsArticle(id, articleData);
+      if (article.isManual && !article.isDraft && !article.photoMotion) schedulePhotoMotion(article.id);
 
       // Clear cache after updating
       await storage.clearCache();
@@ -1211,6 +1214,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
         console.warn("⚠️  [AI Save] Preferência de mídia ignorada:", vidErr?.message || vidErr);
       }
 
+      if (!article.isDraft) schedulePhotoMotion(article.id);
       await storage.clearCache();
       res.status(201).json(article);
     } catch (error: any) {

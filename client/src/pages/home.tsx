@@ -128,7 +128,7 @@ export default function Home() {
     const timer = setInterval(() => {
       setHasSwitchedSlide(true);
       setHeroIndex((prev) => (prev + 1) % heroPool.length);
-    }, 9000);
+    }, 10000);
     return () => clearInterval(timer);
   }, [heroPool.length, isHeroPaused, heroIndex]);
 

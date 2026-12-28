@@ -545,6 +545,17 @@
     will-change: transform;
   }
 
+  @keyframes editorialCamera {
+    from { transform: var(--camera-start); }
+    to { transform: var(--camera-end); }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .editorial-camera {
+      animation: editorialCamera 10s cubic-bezier(.37, 0, .63, 1) infinite alternate;
+    }
+  }
+
   @keyframes cinemaAmbientSweep {
     0% {
       transform: translateX(-100%);

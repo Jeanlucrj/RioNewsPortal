@@ -1,4 +1,5 @@
 import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
+import { schedulePhotoMotion } from "./photo-motion.js";
 import { storage } from "../storage.js";
 import { generateArticle, getAvailableAIProviders, OutdatedSourceError } from "./ai-editorial-service.js";
 import { getDailyEditorialStatus, getTodayStartBRT } from "./daily-editorial-planner.js";
@@ -387,6 +388,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     } catch (vidErr: any) {
       console.warn(`⚠️  [AI] Curadoria de vídeo ignorada:`, vidErr?.message || vidErr);
     }
+    schedulePhotoMotion(article.id);
 
     console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);
     return {

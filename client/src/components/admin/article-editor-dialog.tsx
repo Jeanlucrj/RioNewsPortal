@@ -59,6 +59,7 @@ const articleFormSchema = z.object({
 export type ArticleFormValues = z.infer<typeof articleFormSchema>;
 
 export interface AdminArticleItem {
+  photoMotion?: import("@shared/schema").PhotoMotion;
   id: string;
   title: string;
   slug?: string;

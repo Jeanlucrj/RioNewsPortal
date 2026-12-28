@@ -201,7 +201,7 @@ function getArticleMediaInfo(article: AdminArticleItem): {
 
   return {
     kind: "photo",
-    providerLabel: "Ken Burns",
+    providerLabel: article.photoMotion?.provider ?? "Ken Burns",
     url: null,
     reason: cleanReason || "Foto com efeito cinematográfico (Ken Burns)",
   };
@@ -991,7 +991,7 @@ export default function Admin() {
                                 className="border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10 gap-1"
                               >
                                 <ImageIcon className="h-3 w-3" />
-                                Foto cinem.
+                                {article.photoMotion ? "Foto · " + media.providerLabel : "Foto cinem."}
                               </Badge>
                             )}
                           </TableCell>

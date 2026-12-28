@@ -50,11 +50,19 @@ export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export interface GuideEntry { title: string; slug: string; start: string; end: string; venue: string }
 export interface GuideUpdate { checked: string; updatedAt?: string; entries: GuideEntry[]; mediaMonth?: string; videoUrl?: string; poster?: string; edition?: number }
 
+export type PhotoMotion = {
+  x: number;
+  y: number;
+  shot: "reveal" | "approach" | "pan-left" | "pan-right" | "portrait";
+  provider: "Groq" | "Gemini";
+};
+
 export const newsArticles = pgTable("news_articles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   title: text("title").notNull(),
   slug: text("slug").unique(),
   guideUpdate: json("guide_update").$type<GuideUpdate>(),
+  photoMotion: json("photo_motion").$type<PhotoMotion & { image: string }>(),
   description: text("description").notNull(),
   content: text("content"),
   imageUrl: text("image_url"),
@@ -215,6 +223,7 @@ export type NewsletterSubscriber = typeof newsletterSubscribers.$inferSelect;
 export type NewsCategory = 'cultura' | 'esportes' | 'shows' | 'gastronomia' | 'internacional' | 'geral' | 'vida-noturna' | 'cidade' | 'regiao-metropolitana';
 
 export interface NewsArticle {
+  photoMotion?: PhotoMotion;
   id: string;
   title: string;
   slug?: string;

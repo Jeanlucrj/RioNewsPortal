@@ -95,6 +95,7 @@ function mapArticle(article: any): NewsArticle {
     content: article.isManual ? normalizeBrandText(article.content) : undefined,
     guideUpdate: article.guideUpdate ?? undefined,
     imageUrl: article.guideUpdate?.poster || article.imageUrl || undefined,
+    photoMotion: currentMotion(article),
     category: article.category as NewsCategory,
     source: normalizeBrandText(article.source) || article.source,
     publishedAt: article.publishedAt.toISOString(),
@@ -105,6 +106,13 @@ function mapArticle(article: any): NewsArticle {
     isManual: article.isManual,
     isDraft: article.isDraft,
   };
+}
+
+function currentMotion(article: { isManual: boolean; imageUrl?: string | null; guideUpdate?: { poster?: string } | null; photoMotion?: typeof newsArticlesTable.$inferSelect.photoMotion }) {
+  const plan = article.photoMotion;
+  if (!article.isManual || !plan || plan.image !== (article.guideUpdate?.poster || article.imageUrl)) return undefined;
+  const { x, y, shot, provider } = plan;
+  return { x, y, shot, provider };
 }
 
 // Public listings cover published articles from the last 7 days (20 days for Região Metropolitana)
@@ -649,6 +657,7 @@ export class MemStorage implements IStorage {
         description: article.description,
         content: article.content || undefined,
         imageUrl: article.imageUrl || undefined,
+        photoMotion: currentMotion(article),
         category: article.category as NewsCategory,
         source: article.source,
         publishedAt: article.publishedAt.toISOString(),
