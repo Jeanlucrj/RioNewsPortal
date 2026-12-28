@@ -174,7 +174,30 @@ export function Footer() {
           </div>
 
           <div className="border-t mt-8 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
-            <p>&copy; {new Date().getFullYear()} Olá Carioca. {t("footer.rights")}</p>
+            <p className="flex items-center gap-2">
+              <svg
+                role="img"
+                aria-label={lang === "en" ? "Brazil" : "Brasil"}
+                viewBox="0 0 40 28"
+                width="20"
+                height="14"
+                className="shrink-0 rounded-sm"
+              >
+                <rect width="40" height="28" fill="#009c3b" />
+                <path d="M3.4 14 20 3.4 36.6 14 20 24.6Z" fill="#ffdf00" />
+                <circle cx="20" cy="14" r="7" fill="#002776" />
+                <path d="M13.5 11.4Q20 10.6 26.8 15.6" fill="none" stroke="white" />
+                <g fill="white">
+                  <circle cx="22.5" cy="10.8" r=".55" />
+                  <circle cx="15.5" cy="14" r=".55" />
+                  <circle cx="18" cy="16" r=".5" />
+                  <circle cx="20.5" cy="15" r=".55" />
+                  <circle cx="20.5" cy="17.5" r=".5" />
+                  <circle cx="23.5" cy="16.5" r=".55" />
+                </g>
+              </svg>
+              <span className="text-balance">&copy; {new Date().getFullYear()} Olá Carioca. {t("footer.rights")}</span>
+            </p>
             <nav className="flex flex-wrap items-center justify-center gap-4" aria-label="Links institucionais">
               <Link href="/sobre" className="hover:text-foreground">{t("footer.about")}</Link>
               <Link href="/contato" className="hover:text-foreground">{t("footer.contact")}</Link>
