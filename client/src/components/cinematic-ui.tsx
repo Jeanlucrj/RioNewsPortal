@@ -47,9 +47,9 @@ export function useEditorialVideo(
   const isRedacao = isNewsroomArticle(article);
   const guideVideo = article.guideUpdate?.videoUrl || getGuideVideo(article.tags);
   const { data, isLoading } = useQuery<EditorialVideoResponse>({
-    queryKey: ["/api/media/editorial-video", "v4", article.id, article.title],
+    queryKey: ["/api/media/editorial-video", "v5", article.id],
     queryFn: () =>
-      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=4`).then((r) =>
+      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=5`).then((r) =>
         r.ok ? r.json() : { videoUrl: null }
       ),
     staleTime: 60 * 60 * 1000,

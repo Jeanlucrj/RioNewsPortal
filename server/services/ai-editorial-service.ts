@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { geminiJson } from "./gemini.js";
 import axios from "axios";
 import type { NewsArticle } from "../../shared/schema.js";
-import { mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { compatibleClip, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
 import { searchStockCandidates } from "./stock-image-service.js";
 
 export type AIProvider = "auto" | "anthropic" | "gemini" | "groq";
@@ -585,7 +585,9 @@ ${mediaBrief}
   // Step B: Search Pexels + Pixabay candidates with descriptions (alt / tags)
   const plan = mediaPlan(input, people, queries);
   queries = plan.queries;
-  const candidates = await searchStockCandidates(queries, usedSet, 30, plan.rank);
+  const topic = input.title + " " + input.description;
+  const candidates = (await searchStockCandidates(queries, usedSet, 30, plan.rank))
+    .filter(c => compatibleClip(topic, c.description));
 
   // Step C: Let the AI Photo Editor pick the single best-matching candidate
   if (candidates.length > 0) {
@@ -706,9 +708,13 @@ ${listText}
   };
   const humanTokenRe = /\b(man|men|woman|women|person|people|boy|girl|child|children|kid|kids|portrait|face|faces|crowd|player|athlete|fan|singer|artist|speaker|politician|president|actor|model|homem|mulher|pessoa|retrato)\b/i;
 
-  const fallbackQueries = [...(SAFE_NO_HUMAN_QUERIES[input.category] || SAFE_NO_HUMAN_QUERIES.geral)];
+  const academic = /\b(universidade|mestrado|vestibular|doutorado)\b/i.test(topic);
+  const basketball = /\b(basquete|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/i.test(topic);
+  const fallbackQueries = academic ? ["university library books", "university classroom"]
+    : basketball ? ["basketball hoop indoor", "basketball court"]
+    : SAFE_NO_HUMAN_QUERIES[input.category] || SAFE_NO_HUMAN_QUERIES.geral;
   const safePool = await searchStockCandidates(fallbackQueries, usedSet, 12);
-  const safeNoHuman = safePool.filter((c) => !humanTokenRe.test(c.description || ""));
+  const safeNoHuman = safePool.filter((c) => compatibleClip(topic, c.description) && !humanTokenRe.test(c.description || ""));
   for (const candidate of safeNoHuman.slice(0, 5)) {
     try {
       const head = await axios.head(candidate.url, {
@@ -729,8 +735,11 @@ ${listText}
     }
   }
 
-  const curatedPool = SAFE_NO_HUMAN_FALLBACKS[input.category] || SAFE_NO_HUMAN_FALLBACKS.geral;
-  const curatedPick = curatedPool.find((u) => !usedSet.has(u)) || curatedPool[0];
+  const curatedPool = academic ? ["https://images.pexels.com/photos/28463480/pexels-photo-28463480.jpeg?auto=compress&cs=tinysrgb&w=1200"]
+    : basketball ? ["https://images.pexels.com/photos/16941866/pexels-photo-16941866.jpeg?auto=compress&cs=tinysrgb&w=1200"]
+    : input.category === "esportes" && !compatibleClip(topic, "soccer") ? []
+    : SAFE_NO_HUMAN_FALLBACKS[input.category] || SAFE_NO_HUMAN_FALLBACKS.geral;
+  const curatedPick = curatedPool.find((u) => !usedSet.has(u)) || null;
   return { imageUrl: curatedPick, provider: "fallback", queriesUsed: queries };
 }
 

@@ -22,7 +22,7 @@ import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
 import { detectLangFromCountry } from "../shared/article-languages.js";
-import { DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { getCachedEditorialVideo, DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
@@ -614,41 +614,10 @@ ${editions.map(({ article, lang, url }) => `  <url>
         return res.json({ videoUrl: null });
       }
 
-      const isGuide = Array.isArray(article.tags) && article.tags.includes("guia-rio");
-      let dailyCapReached = false;
-      if (!isGuide) {
-        const settings = await getEditorialSettings();
-        if (settings.dailyMediaMode === "photo") {
-          dailyCapReached = true;
-        } else if (settings.dailyMediaMode === "video") {
-          dailyCapReached = false;
-        } else {
-          const { videoCount, videoIds } = await getTodayManualArticlesWithVideoCount();
-          const quota = settings.dailyVideoQuota ?? DAILY_EDITORIAL_VIDEO_QUOTA;
-          if (!videoIds.has(article.id) && videoCount >= quota) {
-            dailyCapReached = true;
-          }
-        }
-      }
-
-      const video = await resolveAndCacheEditorialVideo(article, {
-        dailyCapReached,
-        allowSafeThematicFallback: !isGuide && !dailyCapReached,
-      });
-      if (video.transientFailure) {
-        setNoStoreCache(res);
-        return res.json({
-          videoUrl: null,
-          posterUrl: null,
-          provider: null,
-          query: video.query,
-          description: null,
-          matchReason: video.matchReason,
-          retryable: true,
-        });
-      }
-      setPublicCache(res, 86400, 604800);
-      return res.json(video);
+      const video = await getCachedEditorialVideo(article.id);
+      if (video) setPublicCache(res, 86400, 604800);
+      else setNoStoreCache(res);
+      return res.json(video ?? { videoUrl: null });
     } catch (error) {
       console.error("Error fetching editorial video:", error);
       setNoStoreCache(res);
@@ -1194,7 +1163,6 @@ ${editions.map(({ article, lang, url }) => `  <url>
           await cachePhotoOnlyDecision(article, "Definido manualmente no Estúdio IA como foto em movimento.");
         } else if (mediaPreference === "video") {
           await resolveAndCacheEditorialVideo(article, {
-            forceRefresh: true,
             allowSafeThematicFallback: true,
             dailyCapReached: false,
           });
@@ -1202,11 +1170,11 @@ ${editions.map(({ article, lang, url }) => `  <url>
           const settings = await getEditorialSettings();
           if (settings.dailyMediaMode === "photo") {
             await cachePhotoOnlyDecision(article, "Configurado no admin como somente foto em movimento.");
-          } else if (settings.dailyMediaMode === "video") {
+          } else {
+            const capped = settings.dailyMediaMode !== "video" && (await getTodayManualArticlesWithVideoCount()).videoCount >= (settings.dailyVideoQuota ?? DAILY_EDITORIAL_VIDEO_QUOTA);
             await resolveAndCacheEditorialVideo(article, {
-              forceRefresh: true,
               allowSafeThematicFallback: true,
-              dailyCapReached: false,
+              dailyCapReached: capped,
             });
           }
         }

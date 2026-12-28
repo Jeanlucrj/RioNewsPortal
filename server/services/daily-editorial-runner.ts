@@ -369,7 +369,6 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
         await cachePhotoOnlyDecision(article, "Configurado no admin como somente foto em movimento (Ken Burns).");
       } else if (settings.dailyMediaMode === "video") {
         await resolveAndCacheEditorialVideo(article, {
-          forceRefresh: true,
           allowSafeThematicFallback: true,
           dailyCapReached: false,
         });

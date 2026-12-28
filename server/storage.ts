@@ -84,6 +84,12 @@ function normalizeBrandText(text?: string | null): string | undefined {
     .replace(/\b(?:O\s+)?Di[áa]rio\s+do\s+Carioca\b/gi, "Olá Carioca");
 }
 
+function requireStockCover(url: unknown) {
+  if (typeof url !== "string" || !/^https:\/\/(?:images\.pexels\.com\/(?:photos|videos)\/|(?:cdn\.)?pixabay\.com\/(?:get|photo|images)\/)/i.test(url)) {
+    throw new Error("Selecione uma foto do Pexels ou Pixabay antes de publicar.");
+  }
+}
+
 function mapArticle(article: any): NewsArticle {
   return {
     id: article.id,
@@ -579,6 +585,7 @@ export class MemStorage implements IStorage {
 
   async createNewsArticle(articleData: any): Promise<NewsArticle> {
     const id = randomUUID();
+    if (!articleData.isDraft && !articleData.tags?.includes("guia-rio")) requireStockCover(articleData.imageUrl);
     const baseSlug = slugifyTitle(articleData.slug || articleData.title);
     const existingSlug = await db.select({ id: newsArticlesTable.id })
       .from(newsArticlesTable)
@@ -687,6 +694,9 @@ export class MemStorage implements IStorage {
     }
 
     const current = existing[0];
+    if (current.isManual && !current.tags?.includes("guia-rio") && !(articleData.isDraft ?? current.isDraft)) {
+      requireStockCover(articleData.imageUrl === undefined ? current.imageUrl : articleData.imageUrl);
+    }
     const updateData: any = {};
 
     if (articleData.title !== undefined) updateData.title = articleData.title;

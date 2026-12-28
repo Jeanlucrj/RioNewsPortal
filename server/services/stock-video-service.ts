@@ -1,7 +1,6 @@
 import { geminiJson } from "./gemini.js";
-import { localVideoScene, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
-import { createHash } from "node:crypto";
-import { eq, isNotNull } from "drizzle-orm";
+import { compatibleClip, localVideoScene, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { eq, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
 
@@ -30,24 +29,11 @@ interface StockSearchOutcome {
   failed: boolean;
 }
 
-const TRANSIENT_REASON_PREFIXES = [
-  "GROQ_API_KEY ausente",
-  "PEXELS_API_KEY e PIXABAY_API_KEY ausentes",
-  "Falha ao consultar diretor de vídeo IA",
-  "Resposta inválida do diretor de vídeo IA",
-  "Falha temporária na busca de vídeos",
-  "Falha na validação de relevância do vídeo",
-  "Resposta inválida na validação de relevância do vídeo",
-  "Vídeo selecionado indisponível",
-];
-
-function isTransientFailureReason(reason?: string | null): boolean {
-  if (!reason) return false;
-  return TRANSIENT_REASON_PREFIXES.some((prefix) => reason.startsWith(prefix));
+export function clipKey(url: string): string {
+  const pexels = url.match(/^https?:\/\/videos\.pexels\.com\/video-files\/(\d+)\//i);
+  const pixabay = url.match(/^https?:\/\/cdn\.pixabay\.com\/(?:video|vimeo)\/.*\/(\d+)[_./-]/i);
+  return pexels ? "pexels:" + pexels[1] : pixabay ? "pixabay:" + pixabay[1] : url.split(/[?#]/)[0];
 }
-
-const transientCooldownMap = new Map<string, number>();
-const TRANSIENT_RETRY_COOLDOWN_MS = 60_000;
 
 interface VideoCandidate {
   videoUrl: string;
@@ -217,7 +203,7 @@ export async function searchPexelsVideoCandidates(
         return Math.abs(aw - 1280) - Math.abs(bw - 1280);
       });
       const best = ranked[0];
-      if (!best.link || usedUrls.has(best.link)) continue;
+      if (!best.link || usedUrls.has(best.link) || usedUrls.has(clipKey(best.link))) continue;
 
       results.push({
         videoUrl: best.link,
@@ -275,7 +261,7 @@ export async function searchPixabayVideoCandidates(
       );
       if (variants.length === 0) continue;
       const best = variants[0];
-      if (usedUrls.has(best.url)) continue;
+      if (usedUrls.has(best.url) || usedUrls.has(clipKey(best.url))) continue;
 
       results.push({
         videoUrl: best.url,
@@ -547,7 +533,7 @@ export async function selectEditorialVideo(
   return decision;
 }
 
-async function getCachedEditorialVideo(articleId: string, version: string): Promise<EditorialVideoResult | undefined> {
+export async function getCachedEditorialVideo(articleId: string): Promise<EditorialVideoResult | undefined> {
   const rows = await db
     .select()
     .from(editorialVideos)
@@ -556,11 +542,7 @@ async function getCachedEditorialVideo(articleId: string, version: string): Prom
 
   if (rows.length === 0) return undefined;
   const row = rows[0];
-  if (!row.matchReason?.startsWith(version)) return undefined;
-  const reason = row.matchReason.slice(version.length);
-  if (!row.videoUrl && isTransientFailureReason(reason)) {
-    return undefined;
-  }
+  const reason = row.matchReason?.replace(/^media-v\d+:[a-f0-9]+ /, "") ?? null;
   return {
     videoUrl: row.videoUrl ?? null,
     posterUrl: row.posterUrl ?? null,
@@ -612,7 +594,7 @@ const SAFE_THEMATIC_RULES: Array<{ match: RegExp; queries: string[]; mustMatch: 
     mustMatch: /\b(stage|concert|spotlight|theater|music|lights?|cinema|screen)\b/i,
   },
   {
-    match: /\b(futebol|brasileirao|campeonato|estadio|maracana|flamengo|fluminense|vasco|botafogo|libertadores)\b/i,
+    match: /\b(futebol|brasileirao|maracana|libertadores)\b/i,
     queries: ["empty soccer stadium aerial", "soccer ball grass field"],
     mustMatch: /\b(soccer|football|stadium|pitch|grass|ball|field|goalpost)\b/i,
   },
@@ -622,17 +604,6 @@ const SAFE_THEMATIC_RULES: Array<{ match: RegExp; queries: string[]; mustMatch: 
     mustMatch: /\b(hospital|clinic|medical|lab|laboratory|equipment|corridor|health)\b/i,
   },
 ];
-
-const SAFE_CATEGORY_VIDEO_QUERIES: Record<string, { queries: string[]; mustMatch: RegExp }> = {
-  cidade: { queries: ["Rio de Janeiro beach aerial", "coastal city skyline sunset"], mustMatch: /\b(rio|beach|city|skyline|ocean|coast|aerial|bay)\b/i },
-  geral: { queries: ["Rio de Janeiro aerial", "sunny ocean beach aerial"], mustMatch: /\b(rio|beach|city|skyline|ocean|coast|aerial|sunset)\b/i },
-  cultura: { queries: ["art gallery interior", "museum exhibition room"], mustMatch: /\b(gallery|museum|art|exhibition|architecture)\b/i },
-  "vida-noturna": { queries: ["neon lights night street", "bar neon sign night"], mustMatch: /\b(neon|bar|night|lights?|street|city)\b/i },
-  shows: { queries: ["concert stage lights empty", "theater stage spotlight"], mustMatch: /\b(stage|concert|lights?|theater|spotlight)\b/i },
-  gastronomia: { queries: ["restaurant food table", "fresh ingredients kitchen"], mustMatch: /\b(food|restaurant|dish|table|kitchen|meal)\b/i },
-  esportes: { queries: ["empty soccer stadium", "soccer ball grass"], mustMatch: /\b(soccer|football|stadium|ball|grass|pitch)\b/i },
-  internacional: { queries: ["earth from space", "city skyline dusk aerial"], mustMatch: /\b(earth|globe|world|city|skyline|aerial)\b/i },
-};
 
 function normForSafeVideo(s: string): string {
   return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -660,11 +631,13 @@ async function findSafeThematicVideo(
   const headline = normForSafeVideo(article.title);
   const fullText = normForSafeVideo(`${article.title} ${article.description}`);
 
-  const rule =
-    SAFE_THEMATIC_RULES.find((r) => r.match.test(headline)) ||
-    SAFE_THEMATIC_RULES.find((r) => r.match.test(fullText)) ||
-    SAFE_CATEGORY_VIDEO_QUERIES[article.category] ||
-    SAFE_CATEGORY_VIDEO_QUERIES.geral;
+  const rule = /\b(universidade|mestrado|doutorado|vestibular)\b/.test(fullText)
+    ? { queries: ["university library books"], mustMatch: /\b(library|bookshelves|campus)\b/i }
+    : /\b(basquete|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(fullText)
+    ? { queries: ["basketball hoop"], mustMatch: /\bbasketball\b/i }
+    : SAFE_THEMATIC_RULES.find(r => r.match.test(headline)) ||
+      SAFE_THEMATIC_RULES.find(r => r.match.test(fullText));
+  if (!rule) return null;
 
   for (const q of rule.queries) {
     const [pexels, pixabay] = await Promise.all([
@@ -700,137 +673,49 @@ export async function cachePhotoOnlyDecision(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category">,
   reason = "Cota diária de vídeos atingida — foto em movimento (Ken Burns)."
 ): Promise<EditorialVideoResult> {
-  const version = "media-v4:" + createHash("sha256").update(JSON.stringify([article.title, article.description, article.category])).digest("hex").slice(0, 16) + " ";
-  await db
-    .insert(editorialVideos)
-    .values({
-      articleId: article.id,
-      videoUrl: null,
-      posterUrl: null,
-      provider: null,
-      query: null,
-      description: null,
-      matchReason: version + reason,
-    })
-    .onConflictDoUpdate({
-      target: editorialVideos.articleId,
-      set: {
-        videoUrl: null,
-        posterUrl: null,
-        provider: null,
-        query: null,
-        description: null,
-        matchReason: version + reason,
-        createdAt: new Date(),
-      },
-    });
-  return {
-    videoUrl: null,
-    posterUrl: null,
-    provider: null,
-    query: null,
-    description: null,
-    matchReason: reason,
-    transientFailure: false,
-  };
+  await db.insert(editorialVideos).values({ articleId: article.id, matchReason: reason })
+    .onConflictDoNothing();
+  return (await getCachedEditorialVideo(article.id))!;
 }
 
 export async function resolveAndCacheEditorialVideo(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
-  options?: { forceRefresh?: boolean; allowSafeThematicFallback?: boolean; dailyCapReached?: boolean }
+  options?: { allowSafeThematicFallback?: boolean; dailyCapReached?: boolean }
 ): Promise<EditorialVideoResult> {
-  const version = "media-v4:" + createHash("sha256").update(JSON.stringify([article.title, article.description, article.category])).digest("hex").slice(0, 16) + " ";
-  const allowFallback = Boolean(options?.allowSafeThematicFallback);
+  const saved = await getCachedEditorialVideo(article.id);
+  if (saved) return saved;
+  if (options?.dailyCapReached) return cachePhotoOnlyDecision(article);
 
-  const cachedDecision = !options?.forceRefresh
-    ? await getCachedEditorialVideo(article.id, version)
-    : undefined;
+  const claims = await db.execute<{ clip_key: string }>(sql`
+    SELECT clip_key FROM editorial_clip_claims
+    UNION SELECT editorial_clip_key(guide_update->>'videoUrl') FROM news_articles
+    WHERE guide_update->>'videoUrl' IS NOT NULL
+  `);
+  const used = new Set(claims.map(row => row.clip_key));
+  const topic = article.title + " " + article.description;
+  const accepts = (clip: EditorialVideoResult) => clip.videoUrl && !used.has(clipKey(clip.videoUrl))
+    && compatibleClip(topic, clip.description ?? "");
 
-  if (cachedDecision !== undefined && (cachedDecision.videoUrl || !allowFallback)) {
-    return cachedDecision;
-  }
-
-  // Enforce daily 2-video cap: never generate a 3rd video for regular daily Redação articles
-  if (options?.dailyCapReached && !options?.forceRefresh) {
-    return cachePhotoOnlyDecision(article);
-  }
-
-  if (!options?.forceRefresh && !allowFallback) {
-    const failedAt = transientCooldownMap.get(article.id);
-    if (failedAt && Date.now() - failedAt < TRANSIENT_RETRY_COOLDOWN_MS) {
-      return {
-        videoUrl: null,
-        posterUrl: null,
-        provider: null,
-        query: null,
-        description: null,
-        matchReason: "Falha temporária recente — nova tentativa automática em instantes.",
-        transientFailure: true,
-      };
+  const first = await selectEditorialVideo(article, used);
+  let result: EditorialVideoResult | null = accepts(first) ? first : null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!result && options?.allowSafeThematicFallback) result = await findSafeThematicVideo(article, used);
+    if (!result?.videoUrl || !accepts(result)) break;
+    const { videoUrl, posterUrl, provider, query, description, matchReason } = result;
+    try {
+      // Article PK elects the first writer. The trigger claims the provider ID
+      // in this same transaction, even across parallel Vercel invocations.
+      await db.insert(editorialVideos).values({
+        articleId: article.id, videoUrl, posterUrl, provider, query, description, matchReason,
+      }).onConflictDoNothing();
+      return (await getCachedEditorialVideo(article.id))!;
+    } catch (error: any) {
+      const cause = error.cause ?? error;
+      if (cause.code !== "23505" || (cause.constraint_name ?? cause.constraint) !== "editorial_clip_claims_pkey") throw error;
+      used.add(clipKey(videoUrl));
+      result = null;
     }
   }
-
-  // Collect all already-used video URLs (excluding this article) to avoid duplicate clips across articles
-  const existing = await db
-    .select({ articleId: editorialVideos.articleId, videoUrl: editorialVideos.videoUrl })
-    .from(editorialVideos)
-    .where(isNotNull(editorialVideos.videoUrl));
-
-  const usedUrls = new Set<string>();
-  for (const row of existing) {
-    if (row.articleId !== article.id && row.videoUrl) {
-      usedUrls.add(row.videoUrl);
-    }
-  }
-
-  let result: EditorialVideoResult;
-  if (cachedDecision !== undefined && !cachedDecision.videoUrl && allowFallback) {
-    const thematic = await findSafeThematicVideo(article, usedUrls);
-    if (!thematic) return cachedDecision;
-    result = thematic;
-  } else {
-    result = await selectEditorialVideo(article, usedUrls);
-    if (!result.videoUrl && allowFallback) {
-      const thematic = await findSafeThematicVideo(article, usedUrls);
-      if (thematic) {
-        result = thematic;
-      }
-    }
-  }
-
-  if (result.transientFailure) {
-    transientCooldownMap.set(article.id, Date.now());
-    console.warn(
-      `⚠️  [VideoDirector] Falha transitória em "${article.title.slice(0, 45)}" — não salvo no cache (tentará novamente): ${result.matchReason}`
-    );
-    return result;
-  }
-
-  transientCooldownMap.delete(article.id);
-
-  await db
-    .insert(editorialVideos)
-    .values({
-      articleId: article.id,
-      videoUrl: result.videoUrl,
-      posterUrl: result.posterUrl,
-      provider: result.provider,
-      query: result.query,
-      description: result.description,
-      matchReason: version + (result.matchReason || ""),
-    })
-    .onConflictDoUpdate({
-      target: editorialVideos.articleId,
-      set: {
-        videoUrl: result.videoUrl,
-        posterUrl: result.posterUrl,
-        provider: result.provider,
-        query: result.query,
-        description: result.description,
-        matchReason: version + (result.matchReason || ""),
-        createdAt: new Date(),
-      },
-    });
-
-  return result;
+  if (first.transientFailure) return first;
+  return cachePhotoOnlyDecision(article, "Foto em movimento de banco. Sem vídeo exclusivo compatível.");
 }

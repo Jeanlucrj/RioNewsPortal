@@ -81,3 +81,13 @@ export function localVideoScene(article: { title: string; description: string })
     },
   };
 }
+
+export function compatibleClip(text: string, description: string) {
+  const topic = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/\b(mestrado|doutorado|universidade|graduacao|vestibular)\b/.test(topic))
+    return /\b(university|college|library|bookshelves|books|campus|classroom|academic|education)\b/i.test(description);
+  if (/\b(basquete|basketball|nba|nbb|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(topic))
+    return /\bbasketball\b/i.test(description);
+  return !/\b(football|soccer|stadium|goalpost)\b/i.test(description)
+    || /\b(futebol|brasileirao|gols?|maracana|libertadores|chuteira|artilheiro|champions league)\b/.test(topic);
+}
