@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide-react";
-import { diningLink, rioDay, type DiningVenue } from "@shared/dining";
+import { diningDay, diningLink, type DiningVenue } from "@shared/dining";
 import { useLanguage, withLangParam } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -74,11 +74,11 @@ export function DiningGuide() {
 
 export function useDining(enabled: boolean) {
   const { lang } = useLanguage();
-  const [day, setDay] = useState(() => rioDay());
+  const [day, setDay] = useState(() => diningDay());
   useEffect(() => {
     if (!enabled) return;
-    setDay(rioDay());
-    const timer = setInterval(() => setDay(rioDay()), 60000);
+    setDay(diningDay());
+    const timer = setInterval(() => setDay(diningDay()), 60000);
     return () => clearInterval(timer);
   }, [enabled]);
   return useQuery<DiningVenue[]>({

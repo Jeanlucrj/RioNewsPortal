@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pickFive } from "./dining-picks.js";
-import { rioDay, type DiningVenue } from "../../shared/dining.js";
+import { diningDay, rioDay, type DiningVenue } from "../../shared/dining.js";
 
 const places: DiningVenue[] = Array.from({ length: 563 }, (_, i) => ({
   id: String(i), slug: "bar-" + i, title: "Bar " + i, kind: "bar",
@@ -36,6 +36,9 @@ test("sete novidades ocupam cinco vagas e as duas seguintes, sem repetir", () =>
 test("virada do dia no Rio", () => {
   assert.equal(rioDay(new Date("2026-12-27T02:59:59Z")), "2026-12-26");
   assert.equal(rioDay(new Date("2026-12-27T03:00:00Z")), "2026-12-27");
+  // Dining picks flip at 07:00 America/Sao_Paulo (10:00 UTC)
+  assert.equal(diningDay(new Date("2026-12-28T09:59:59Z")), "2026-12-27");
+  assert.equal(diningDay(new Date("2026-12-28T10:00:00Z")), "2026-12-28");
 });
 
 test("ignora locais sem foto ao sortear as cinco dicas", () => {

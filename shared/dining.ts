@@ -15,5 +15,11 @@ export const diningUrl = "https://www.riotur.rio/onde-comer";
 export const diningLink = (lang: string) => lang === "en" ? "https://www.riotur.rio/en/restaurants"
   : lang === "es" ? "https://www.riotur.rio/es/restaurantes" : diningUrl;
 
+export const DINING_ROLLOVER_HOUR = 7;
+
 export const rioDay = (now = new Date()) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(now);
+
+// Daily dining picks roll over at 07:00 America/Sao_Paulo instead of midnight.
+export const diningDay = (now = new Date()) =>
+  rioDay(new Date(now.getTime() - DINING_ROLLOVER_HOUR * 60 * 60 * 1000));

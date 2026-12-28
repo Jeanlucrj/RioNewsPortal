@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { diningCatalog, diningPicks } from "../../shared/schema.js";
-import { rioDay, type DiningVenue } from "../../shared/dining.js";
+import { diningDay, type DiningVenue } from "../../shared/dining.js";
 import { getDining } from "./riotur-dining.js";
 
 // Only venues with a real photo are eligible. New arrivals in order of discovery, then unseen originals, then least recently featured.
@@ -80,7 +80,7 @@ export async function dailyIds(venues: DiningVenue[], day: string) {
 }
 
 export async function ensureDiningPicks() {
-  const day = rioDay();
+  const day = diningDay();
   const ready = await db.execute(sql`SELECT 1 FROM dining_picks WHERE day = ${day} LIMIT 1`);
   if (!ready.length) await dailyIds(await getDining("pt"), day);
 }

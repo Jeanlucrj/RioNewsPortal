@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { recordArticleView } from "./services/article-views.js";
 import { getDining } from "./services/riotur-dining.js";
 import { dailyIds } from "./services/dining-picks.js";
-import { rioDay } from "../shared/dining.js";
+import { diningDay } from "../shared/dining.js";
 import { NewsService } from "./services/news-service.js";
 import { SportsService } from "./services/sports-service.js";
 import { EventsService } from "./services/events-service.js";
@@ -1222,7 +1222,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   app.get("/api/riotur/dining", async (req, res) => {
     try {
       const venues = await getDining(parseLang(req.query.lang));
-      const picks = await dailyIds(venues, rioDay());
+      const picks = await dailyIds(venues, diningDay());
       const byId = new Map(venues.map(v => [v.id, v]));
       setPublicCache(res, 900, 60);
       res.json(picks.slice(0, 5).flatMap((id, i) => {
