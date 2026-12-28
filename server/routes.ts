@@ -798,6 +798,20 @@ ${editions.map(({ article, lang, url }) => `  <url>
     }
   });
 
+  app.delete("/api/admin/newsletter/subscribers/:id", requireAuth, async (req, res) => {
+    setNoStoreCache(res);
+    const user = req.user as { role?: string; isActive?: boolean };
+    if (user.role !== "admin" || !user.isActive) return res.sendStatus(403);
+    const id = z.string().uuid().safeParse(req.params.id);
+    if (!id.success) return res.sendStatus(400);
+    try {
+      const deleted = await storage.deleteNewsletterSubscriber(id.data);
+      return res.sendStatus(deleted ? 204 : 404);
+    } catch {
+      return res.status(500).json({ error: "Não foi possível excluir o inscrito." });
+    }
+  });
+
   // Get all news including drafts (for admin panel)
   app.get("/api/admin/news", requireAuth, async (req, res) => {
     try {

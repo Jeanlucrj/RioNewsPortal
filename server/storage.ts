@@ -787,9 +787,16 @@ export class MemStorage implements IStorage {
   }
 
   async getNewsletterSubscribers() {
-    const { email, subscribedAt, isActive, country } = newsletterSubscribers;
-    return db.select({ email, country }).from(newsletterSubscribers)
+    const { id, email, subscribedAt, isActive, country } = newsletterSubscribers;
+    return db.select({ id, email, country }).from(newsletterSubscribers)
       .where(eq(isActive, true)).orderBy(desc(subscribedAt));
+  }
+
+  async deleteNewsletterSubscriber(id: string) {
+    const deleted = await db.delete(newsletterSubscribers)
+      .where(eq(newsletterSubscribers.id, id))
+      .returning({ id: newsletterSubscribers.id });
+    return deleted.length === 1;
   }
 
   async getNewsletterSubscriberCount(): Promise<number> {

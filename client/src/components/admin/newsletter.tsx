@@ -1,7 +1,11 @@
 /// <reference types="vite/client" />
 import { useMemo, useState } from "react";
-import { useQuery, useQueries } from "@tanstack/react-query";
-import { Copy } from "lucide-react";
+import { useMutation, useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
+import { Copy, Trash2 } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { ALL_LANGS, LANG_META, articleHref, type SupportedLang } from "@shared/article-languages";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -52,7 +56,7 @@ function EditionPicker({ lang, onLang }: Edition) {
   </label>;
 }
 
-type Subscriber = { country: string | null; email: string };
+type Subscriber = { id: string; country: string | null; email: string };
 const countries = new Intl.DisplayNames(["pt-BR"], { type: "region" });
 const flags = import.meta.glob<string>("../../../../node_modules/flag-icons/flags/4x3/*.svg", {
   eager: true, import: "default", query: "?url&no-inline",
@@ -67,6 +71,20 @@ function CountryFlag({ country }: Pick<Subscriber, "country">) {
 
 export function NewsletterSubscribers() {
   const url = "/api/admin/newsletter/subscribers";
+  const client = useQueryClient();
+  const { toast } = useToast();
+  const remove = useMutation({
+    mutationFn: (id: string) => apiRequest("DELETE", url + "/" + encodeURIComponent(id)),
+    onSuccess: (_, id) => {
+      client.setQueryData<Subscriber[]>([url], rows => rows?.filter(row => row.id !== id));
+      toast({ title: "Inscrito excluído" });
+    },
+    onError: () => toast({ title: "Não foi possível excluir o inscrito.", variant: "destructive" }),
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: [url] }),
+      client.invalidateQueries({ queryKey: ["/api/admin/stats"] }),
+    ]),
+  });
   const { data = [], isPending, isError } = useQuery<Subscriber[]>({
     queryKey: [url], queryFn: async () => (await apiRequest("GET", url)).json(),
     staleTime: 0, gcTime: 0, refetchOnWindowFocus: true,
@@ -76,10 +94,31 @@ export function NewsletterSubscribers() {
   if (!data.length) return <p className="text-sm text-muted-foreground">Ainda não há inscritos.</p>;
   return (
     <ul className="divide-y rounded-lg border bg-card px-4 text-sm" aria-label="Inscritos">
-      {data.map(({ email, country }) => (
-        <li key={email} className="flex items-center gap-2 py-3">
+      {data.map(({ id, email, country }) => (
+        <li key={id} className="flex items-center gap-2 py-3">
           <span className="break-all select-all">{email}</span>
           <CountryFlag country={country} />
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="ghost" size="icon" className="ml-auto shrink-0 hover:text-destructive"
+                disabled={remove.isPending} aria-label={`Excluir ${email}`} title="Excluir inscrito">
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Excluir inscrito?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  O cadastro de <strong className="break-all">{email}</strong> será removido permanentemente da newsletter.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  disabled={remove.isPending} onClick={() => remove.mutate(id)}>Excluir</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </li>
       ))}
     </ul>
