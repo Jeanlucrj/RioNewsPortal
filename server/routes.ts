@@ -20,6 +20,7 @@ import { generateArticle, reviewArticleWithAI, getAvailableAIProviders } from ".
 import { getDailyEditorialStatus } from "./services/daily-editorial-planner.js";
 import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
+import { detectLangFromCountry } from "../shared/article-languages.js";
 import { DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
@@ -587,6 +588,14 @@ ${editions.map(({ article, lang, url }) => `  <url>
       const { articles: localized } = await translateArticlesList(all.slice(offset, offset + limit), lang);
       res.json({ news: localized, total, page, limit, lang });
     }
+  });
+
+  // Geo language hint from Vercel country header (first-visit default only; never redirects bots)
+  app.get("/api/geo/lang", (req, res) => {
+    setNoStoreCache(res);
+    const country = (req.get("x-vercel-ip-country") || "").toUpperCase().slice(0, 4);
+    const lang = detectLangFromCountry(country);
+    res.json({ country: country || null, lang });
   });
 
   // Contextual AI-curated HD stock video for Redação ("Olá Carioca") publications

@@ -84,7 +84,16 @@ export function EventCard({ event }: EventCardProps) {
                   variant="outline"
                   className="text-xs font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
                 >
-                  {lang === "en" ? "Free" : lang === "es" ? "Gratis" : "Gratuito"}
+                  {({
+                    pt: "Gratuito",
+                    en: "Free",
+                    es: "Gratis",
+                    it: "Gratuito",
+                    fr: "Gratuit",
+                    ru: "Бесплатно",
+                    zh: "免费",
+                    hi: "निःशुल्क",
+                  } as Record<string, string>)[lang] || "Free"}
                 </Badge>
               )}
             </div>

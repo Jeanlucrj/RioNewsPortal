@@ -1,5 +1,5 @@
 import { currentEntries, guideDate, guideLink } from "../shared/guides.js";
-import { articleLocales, CATEGORY_LABELS } from "../shared/article-languages.js";
+import { articleLocales, CATEGORY_LABELS, isSupportedLang, LANG_OG_LOCALES, type SupportedLang } from "../shared/article-languages.js";
 import { alternates, articleVersions, type Version } from "./services/article-versions.js";
 
 function escAttr(value: string): string {
@@ -652,7 +652,8 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
   const baseUrl = getBaseUrl(req);
   const slugOrId = article.slug || article.id;
   const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
-  const requested = req.query?.lang === "en" || req.query?.lang === "es" ? req.query.lang : "pt";
+  const requestedRaw = String(req.query?.lang || "").toLowerCase().trim();
+  const requested: SupportedLang = isSupportedLang(requestedRaw) ? requestedRaw : "pt";
   let versions: Version[] = [];
   if (isOriginal) {
     try {
@@ -674,7 +675,17 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
   const robotsDirective = selected ? "index, follow, max-image-preview:large" : "noindex, follow";
   const catMeta = CATEGORY_META[article.category] || { label: article.category, desc: "" };
   const section = CATEGORY_LABELS[lang][article.category] || catMeta.label;
-  const labels = { pt: ["Início", "Fonte", "Editoria"], en: ["Home", "Source", "Section"], es: ["Inicio", "Fuente", "Sección"] }[lang];
+  const labels: Record<SupportedLang, [string, string, string]> = {
+    pt: ["Início", "Fonte", "Editoria"],
+    en: ["Home", "Source", "Section"],
+    es: ["Inicio", "Fuente", "Sección"],
+    it: ["Home", "Fonte", "Sezione"],
+    fr: ["Accueil", "Source", "Rubrique"],
+    ru: ["Главная", "Источник", "Раздел"],
+    zh: ["首页", "来源", "栏目"],
+    hi: ["होम", "स्रोत", "श्रेणी"],
+  };
+  const pageLabels = labels[lang];
   const displaySource = article.source === "Diário do Carioca" ? "Olá Carioca" : article.source;
   const displayAuthor =
     article.author === "Redação Diário do Carioca" ? "Redação Olá Carioca" : article.author;
@@ -716,7 +727,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
     {
       "@type": "BreadcrumbList",
       itemListElement: [
-        { "@type": "ListItem", position: 1, name: labels[0], item: `${baseUrl}/` },
+        { "@type": "ListItem", position: 1, name: pageLabels[0], item: `${baseUrl}/` },
         { "@type": "ListItem", position: 2, name: section, item: `${baseUrl}/categoria/${encodeURIComponent(article.category)}` },
         { "@type": "ListItem", position: 3, name: article.title, item: pageUrl },
       ],
@@ -745,7 +756,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
     <meta name="description" content="${description}" />
     <link rel="canonical" href="${pageUrl}" />
     ${selected ? alternates(versions) : ""}
-    <meta property="og:locale" content="${{ pt: "pt_BR", en: "en_US", es: "es_ES" }[lang]}" />
+    <meta property="og:locale" content="${LANG_OG_LOCALES[lang]}" />
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
     <meta property="og:url" content="${pageUrl}" />
@@ -769,7 +780,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
         <article>
           <h1>${title}</h1>
           <p>${description}</p>
-          <p><strong>${labels[1]}:</strong> ${escAttr(displaySource)} | <strong>${labels[2]}:</strong> ${escAttr(section)}</p>
+          <p><strong>${pageLabels[1]}:</strong> ${escAttr(displaySource)} | <strong>${pageLabels[2]}:</strong> ${escAttr(section)}</p>
           <img src="${image}" width="1200" height="675" alt="${title}" />
           ${article.guideUpdate && lang === "pt" ? `<section><h2>Programação no Rio</h2><ul>${currentEntries(article.guideUpdate).map(item =>
             `<li>${guideDate(item)} · <a href="${guideLink(item)}">${escAttr(item.title)}</a> ${escAttr(item.venue)}</li>`

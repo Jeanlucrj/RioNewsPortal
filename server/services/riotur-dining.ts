@@ -14,7 +14,8 @@ const venue = z.object({
 });
 
 async function fetchKind(kind: DiningVenue["kind"], lang: string): Promise<DiningVenue[]> {
-  const params = new URLSearchParams({ kind, locale: lang === "pt" ? "pt-BR" : lang });
+  const rioturLocale = lang === "pt" ? "pt-BR" : lang === "es" ? "es" : "en";
+  const params = new URLSearchParams({ kind, locale: rioturLocale });
   const response = await fetch("https://www.riotur.rio/api/v1/venues?" + params, {
     headers: { Accept: "application/json", "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)" },
     signal: AbortSignal.timeout(10000),

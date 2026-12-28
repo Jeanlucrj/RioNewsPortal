@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Heart, List, Map, MapPin, Search, Utensils } from "lucide-react";
 import { diningDay, diningLink, type DiningVenue } from "@shared/dining";
-import { useLanguage, withLangParam } from "@/lib/i18n";
+import { useLanguage, withLangParam, type SupportedLang } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TiltCard3D } from "@/components/cinematic-ui";
@@ -36,10 +36,14 @@ const savedKey = "oc-dining-favorites";
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const field = "mt-1.5 block w-full min-w-0 h-11 bg-background border rounded-lg px-3 text-base font-normal";
 
+function diningCopy(lang: string) {
+  return (copy as Record<string, typeof copy.pt>)[lang] || copy.en;
+}
+
 function DiningCard({ venue, saved, toggle }: { venue: DiningVenue; saved: boolean; toggle: () => void }) {
   const { lang } = useLanguage();
   const [broken, setBroken] = useState(false);
-  const kind = venue.kind === "bar" ? "Bar" : copy[lang].restaurant;
+  const kind = venue.kind === "bar" ? "Bar" : diningCopy(lang).restaurant;
   return (
     <article className="relative rounded-xl border bg-card overflow-hidden transition-colors hover:border-orange-500">
       <a className="group block h-full" href={diningLink(lang) + "/" + venue.slug} target="_blank" rel="noopener noreferrer">
@@ -60,7 +64,7 @@ function DiningCard({ venue, saved, toggle }: { venue: DiningVenue; saved: boole
         </div>
       </a>
       <button className="absolute top-2 right-2 grid place-items-center size-10 rounded-full bg-background/95 shadow"
-        aria-pressed={saved} aria-label={copy[lang].saved + " · " + venue.title} onClick={toggle}>
+        aria-pressed={saved} aria-label={diningCopy(lang).saved + " · " + venue.title} onClick={toggle}>
         <Heart className={saved ? "size-5 text-rose-500 fill-current" : "size-5"} />
       </button>
     </article>
@@ -98,8 +102,17 @@ export function useDining(enabled: boolean) {
 export function DailyVenue({ venue }: { venue: DiningVenue }) {
   const { lang } = useLanguage();
   const [broken, setBroken] = useState(false);
-  const label = { pt: "Dica do dia", en: "Today's pick", es: "Recomendación del día" }[lang];
-  const kind = venue.kind === "bar" ? "Bar" : copy[lang].restaurant;
+  const label = ({
+    pt: "Dica do dia",
+    en: "Today's pick",
+    es: "Recomendación del día",
+    it: "Consiglio del giorno",
+    fr: "Suggestion du jour",
+    ru: "Выбор дня",
+    zh: "今日推荐",
+    hi: "आज की पसंद",
+  } as Record<string, string>)[lang] || "Today's pick";
+  const kind = venue.kind === "bar" ? "Bar" : diningCopy(lang).restaurant;
   return (
     <TiltCard3D className="h-full rounded-xl">
       <a
@@ -145,8 +158,8 @@ export function DailyVenue({ venue }: { venue: DiningVenue }) {
   );
 }
 
-function Guide({ lang }: { lang: keyof typeof copy }) {
-  const t = copy[lang];
+function Guide({ lang }: { lang: SupportedLang }) {
+  const t = diningCopy(lang);
   const { data, isError, refetch } = useQuery<DiningVenue[]>({
     queryKey: ["/api/admin/riotur/dining", lang],
     queryFn: async () => {

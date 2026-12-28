@@ -110,13 +110,27 @@ export default function Category() {
             </h1>
             <p className="text-white/90 text-lg">
               {category === "gastronomia"
-                ? { pt: "Restaurantes, bares e notícias da cozinha carioca", en: "Restaurants, bars and food news from Rio", es: "Restaurantes, bares y noticias de la cocina carioca" }[lang]
+                ? ({
+                    pt: "Restaurantes, bares e notícias da cozinha carioca",
+                    en: "Restaurants, bars and food news from Rio",
+                    es: "Restaurantes, bares y noticias de la cocina carioca",
+                    it: "Ristoranti, bar e notizie della cucina carioca",
+                    fr: "Restaurants, bars et actualités de la cuisine carioca",
+                    ru: "Рестораны, бары и новости гастрономии Рио",
+                    zh: "里约餐厅、酒吧与美食资讯",
+                    hi: "रियो के रेस्टोरेंट, बार और खान-पान की खबरें",
+                  } as Record<string, string>)[lang] || "Restaurants, bars and food news from Rio"
                 : category === "regiao-metropolitana"
-                  ? {
+                  ? ({
                       pt: "Notícias de Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito e Tanguá",
                       en: "News from Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito and Tanguá",
                       es: "Noticias de Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito y Tanguá",
-                    }[lang]
+                      it: "Notizie da Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito e Tanguá",
+                      fr: "Actualités de Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito et Tanguá",
+                      ru: "Новости Нитерой, Сан-Гонсалу, Марика, Итабораи, Риу-Бониту и Тангуа",
+                      zh: "尼泰罗伊、圣贡萨洛等大都市区资讯",
+                      hi: "नितेरोई, साओ गोंसालो और मेट्रो क्षेत्र की खबरें",
+                    } as Record<string, string>)[lang] || "News from Greater Rio"
                   : t("cat.subtitle", { cat: label.toLowerCase() })}
             </p>
           </div>

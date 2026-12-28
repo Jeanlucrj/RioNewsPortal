@@ -24,6 +24,11 @@ function getWeatherLabel(code: number, lang: SupportedLang): string {
     pt: ["Ensolarado", "Poucas nuvens", "Nublado", "Neblina", "Chuva", "Neve", "Pancadas", "Trovoada", "Variável"],
     en: ["Sunny", "Partly cloudy", "Cloudy", "Fog", "Rain", "Snow", "Showers", "Thunderstorm", "Variable"],
     es: ["Soleado", "Pocas nubes", "Nublado", "Niebla", "Lluvia", "Nieve", "Chubascos", "Tormenta", "Variable"],
+    it: ["Soleggiato", "Poco nuvoloso", "Nuvoloso", "Nebbia", "Pioggia", "Neve", "Rovesci", "Temporale", "Variabile"],
+    fr: ["Ensoleillé", "Peu nuageux", "Nuageux", "Brouillard", "Pluie", "Neige", "Averses", "Orage", "Variable"],
+    ru: ["Ясно", "Малооблачно", "Облачно", "Туман", "Дождь", "Снег", "Ливень", "Гроза", "Переменно"],
+    zh: ["晴", "多云", "阴", "雾", "雨", "雪", "阵雨", "雷暴", "多变"],
+    hi: ["धूप", "आंशिक बादल", "बादल", "कोहरा", "बारिश", "बर्फ़", "बौछार", "आंधी", "परिवर्तनीय"],
   };
   const l = labels[lang];
   if (code === 0) return l[0];

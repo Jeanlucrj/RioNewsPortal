@@ -1,7 +1,7 @@
 import { inArray } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { articleTranslations, type NewsArticle } from "../../shared/schema.js";
-import { articleHref, articleLocales, type SupportedLang } from "../../shared/article-languages.js";
+import { articleHref, articleLocales, NON_DEFAULT_LANGS, type SupportedLang } from "../../shared/article-languages.js";
 import { isPortugueseLeak, translateSingleArticle } from "./translation-service.js";
 
 export type Version = { lang: SupportedLang; article: NewsArticle; url: string };
@@ -11,11 +11,12 @@ export function validTranslation(
   cached: Pick<typeof articleTranslations.$inferSelect, "title" | "content" | "description" | "lang">
 ) {
   const { lang, content, title, description } = cached;
-  if ((lang !== "en" && lang !== "es") || !content?.trim() || !title.trim() || !description.trim()) return false;
+  if (!(NON_DEFAULT_LANGS as readonly string[]).includes(lang) || !content?.trim() || !title.trim() || !description.trim()) return false;
+  const targetLang = lang as SupportedLang;
   const plain = (s: string) => s.replace(/<[^>]*>/g, " ").slice(0, 800);
-  return !isPortugueseLeak(title, source.title, lang) &&
-    !isPortugueseLeak(description, source.description || "", lang) &&
-    !isPortugueseLeak(plain(content), plain(source.content || ""), lang);
+  return !isPortugueseLeak(title, source.title, targetLang) &&
+    !isPortugueseLeak(description, source.description || "", targetLang) &&
+    !isPortugueseLeak(plain(content), plain(source.content || ""), targetLang);
 }
 
 // Read only persisted translations. Crawlers must not trigger translation jobs.
@@ -29,7 +30,7 @@ export async function articleVersions(articles: NewsArticle[], base: string): Pr
     for (const item of items) {
       const url = (lang: SupportedLang) => base.replace(/\/$/, "") + articleHref(item.slug || item.id, lang);
       const versions: Version[] = [{ lang: "pt", article: item, url: url("pt") }];
-      for (const lang of ["en", "es"] as const) {
+      for (const lang of NON_DEFAULT_LANGS) {
         const row = cache.get(item.id + ":" + lang);
         if (!row || !validTranslation(item, row)) continue;
         versions.push({ lang, url: url(lang), article: {
@@ -52,10 +53,10 @@ export function alternates(versions: Version[], xml = false) {
 export async function fillMissingTranslations(articles: NewsArticle[]) {
   const groups = await articleVersions(articles, "");
   const tasks: Promise<unknown>[] = [];
-  for (const group of groups) {
-    for (const lang of ["en", "es"] as const) {
+  for (const lang of NON_DEFAULT_LANGS) {
+    for (const group of groups) {
       if (!group.some(v => v.lang === lang)) tasks.push(translateSingleArticle(group[0].article, lang));
-      if (tasks.length >= 2) return Promise.allSettled(tasks);
+      if (tasks.length >= 4) return Promise.allSettled(tasks);
     }
   }
   return Promise.allSettled(tasks);

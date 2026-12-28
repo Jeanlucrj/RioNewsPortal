@@ -12,8 +12,12 @@ export interface DiningVenue {
 }
 
 export const diningUrl = "https://www.riotur.rio/onde-comer";
-export const diningLink = (lang: string) => lang === "en" ? "https://www.riotur.rio/en/restaurants"
-  : lang === "es" ? "https://www.riotur.rio/es/restaurantes" : diningUrl;
+export const diningLink = (lang: string) =>
+  lang === "pt"
+    ? diningUrl
+    : lang === "es"
+      ? "https://www.riotur.rio/es/restaurantes"
+      : "https://www.riotur.rio/en/restaurants";
 
 export const DINING_ROLLOVER_HOUR = 7;
 

@@ -4,19 +4,31 @@ import { geminiJson } from "./gemini.js";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { articleTranslations, type NewsArticle, type Event } from "../../shared/schema.js";
-
-export type SupportedLang = "pt" | "en" | "es";
+import type { SupportedLang } from "../../shared/article-languages.js";
+export type { SupportedLang } from "../../shared/article-languages.js";
 
 export function parseLang(raw?: unknown): SupportedLang {
   const val = String(raw || "").toLowerCase().trim();
   if (val === "en" || val.startsWith("en-")) return "en";
   if (val === "es" || val.startsWith("es-")) return "es";
+  if (val === "it" || val.startsWith("it-")) return "it";
+  if (val === "fr" || val.startsWith("fr-")) return "fr";
+  if (val === "ru" || val.startsWith("ru-")) return "ru";
+  if (val === "zh" || val.startsWith("zh-")) return "zh";
+  if (val === "hi" || val.startsWith("hi-")) return "hi";
   return "pt";
 }
 
-const LANG_NAMES: Record<"en" | "es", string> = {
+type TargetLang = Exclude<SupportedLang, "pt">;
+
+const LANG_NAMES: Record<TargetLang, string> = {
   en: "English (US journalistic style)",
   es: "Spanish (neutral Latin American journalistic style)",
+  it: "Italian (clear journalistic Italian)",
+  fr: "French (clear journalistic French)",
+  ru: "Russian (clear journalistic Russian in Cyrillic script)",
+  zh: "Simplified Chinese / Mandarin (clear journalistic zh-CN)",
+  hi: "Hindi (clear journalistic Hindi in Devanagari script)",
 };
 
 const SPANISH_STRICT_RULES = `
@@ -93,9 +105,10 @@ const EN_LEAK_WORDS_RE =
 
 // Check Portuguese-only orthography on lowercase/common words (skip capitalized Brazilian proper nouns like Mendonça, Galeão, Maranhão, São)
 const PT_LOWER_ORTHOGRAPHY_RE = /[A-Za-zÀ-ÿ]*[ãõç][A-Za-zÀ-ÿ]*/g;
+const PT_TILDE_ONLY_RE = /[A-Za-zÀ-ÿ]*[ãõ][A-Za-zÀ-ÿ]*/g;
 
-function hasPortugueseOrthographyLeak(text: string): boolean {
-  const matches = text.match(PT_LOWER_ORTHOGRAPHY_RE);
+function hasPortugueseOrthographyLeak(text: string, allowCedilla = false): boolean {
+  const matches = text.match(allowCedilla ? PT_TILDE_ONLY_RE : PT_LOWER_ORTHOGRAPHY_RE);
   if (!matches) return false;
   for (const word of matches) {
     // Allow capitalized proper nouns (e.g. Mendonça, Galeão, Maranhão, São, Conceição)
@@ -121,8 +134,15 @@ export function isPortugueseLeak(translated: string, original: string, lang: Sup
     return true;
   }
 
-  // Portuguese-only characters (ã, õ, ç) on non-proper-noun words
-  if (hasPortugueseOrthographyLeak(cleanTr)) {
+  // Non-Latin target scripts must contain characters from their target script when text is meaningful
+  if (cleanTr.length >= 10) {
+    if (lang === "ru" && !/[\u0400-\u04FF]/.test(cleanTr)) return true;
+    if (lang === "zh" && !/[\u4E00-\u9FFF]/.test(cleanTr)) return true;
+    if (lang === "hi" && !/[\u0900-\u097F]/.test(cleanTr)) return true;
+  }
+
+  // Portuguese-only characters (ã, õ, ç — note French legitimately uses ç)
+  if (hasPortugueseOrthographyLeak(cleanTr, lang === "fr")) {
     return true;
   }
 
@@ -130,7 +150,7 @@ export function isPortugueseLeak(translated: string, original: string, lang: Sup
     return true;
   }
 
-  if (lang === "en" && EN_LEAK_WORDS_RE.test(cleanTr)) {
+  if (lang !== "es" && EN_LEAK_WORDS_RE.test(cleanTr)) {
     return true;
   }
 
@@ -229,7 +249,7 @@ async function callTranslateLLM(
 
 async function runBatchChunk(
   chunk: NewsArticle[],
-  lang: "en" | "es",
+  lang: TargetLang,
   preferStrongerModel: boolean
 ): Promise<{
   good: Array<{ id: string; title: string; description: string }>;

@@ -1,6 +1,12 @@
 import { Link, useLocation } from "wouter";
-import { Search, Menu, Globe } from "lucide-react";
+import { Search, Menu, Globe, Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useState, useEffect } from "react";
 import { SearchModal } from "@/components/search-modal";
@@ -9,9 +15,21 @@ import { WeatherWidget } from "@/components/weather-widget";
 import { SportsScores } from "@/components/sports-scores";
 import { BrandLogo } from "@/components/brand-logo";
 import { useLanguage, prefetchCategory, type SupportedLang } from "@/lib/i18n";
+import { ALL_LANGS, LANG_META } from "@shared/article-languages";
 import type { NewsCategory } from "@shared/schema";
 
 const SHOW_SPORTS_SCORES = false;
+
+const METRO_SHORT_LABELS: Record<SupportedLang, string> = {
+  pt: "Metropolitana",
+  en: "Metro",
+  es: "Metro",
+  it: "Metro",
+  fr: "Métro",
+  ru: "Агломер.",
+  zh: "大都市",
+  hi: "मेट्रो",
+};
 
 const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<SupportedLang, string>; isMetro?: boolean }[] = [
   { id: "cidade", color: "primary" },
@@ -25,15 +43,9 @@ const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<Suppor
   {
     id: "regiao-metropolitana",
     color: "regiao-metropolitana",
-    shortLabel: { pt: "Metropolitana", en: "Metro", es: "Metro" },
+    shortLabel: METRO_SHORT_LABELS,
     isMetro: true,
   },
-];
-
-const LANG_OPTIONS: { code: SupportedLang; label: string }[] = [
-  { code: "pt", label: "PT" },
-  { code: "en", label: "EN" },
-  { code: "es", label: "ES" },
 ];
 
 export function Header() {
@@ -116,28 +128,39 @@ export function Header() {
             </nav>
 
             <div className="flex items-center gap-1 max-[350px]:gap-0 shrink-0">
-              <div
-                className="hidden sm:flex items-center rounded-md border bg-muted/40 p-0.5"
-                role="group"
-                aria-label="Language"
-              >
-                <Globe className="h-3.5 w-3.5 text-muted-foreground mx-1 shrink-0" />
-                {LANG_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    onClick={() => setLang(opt.code)}
-                    data-testid={`button-lang-${opt.code}`}
-                    className={`px-1.5 py-0.5 text-[11px] font-semibold rounded transition-colors ${
-                      lang === opt.code
-                        ? "bg-primary text-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="hidden sm:inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold"
+                    data-testid="button-lang-switcher"
+                    aria-label="Language"
                   >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+                    <Globe className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    <span>{LANG_META[lang].short}</span>
+                    <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  {ALL_LANGS.map((code) => (
+                    <DropdownMenuItem
+                      key={code}
+                      onClick={() => setLang(code)}
+                      data-testid={`button-lang-${code}`}
+                      className="flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="text-[11px] font-semibold text-muted-foreground w-6">
+                          {LANG_META[code].short}
+                        </span>
+                        <span>{LANG_META[code].nativeName}</span>
+                      </span>
+                      {lang === code && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <WeatherWidget />
               <Button
                 variant="ghost"
@@ -165,22 +188,28 @@ export function Header() {
 
           {isMobileMenuOpen && (
             <nav className="xl:hidden py-4 space-y-2">
-              <div className="flex items-center gap-1 pb-2 border-b">
-                <Globe className="h-4 w-4 text-muted-foreground mr-1" />
-                {LANG_OPTIONS.map((opt) => (
-                  <Button
-                    key={opt.code}
-                    variant={lang === opt.code ? "default" : "outline"}
-                    size="sm"
-                    className="h-7 px-2.5 text-xs"
-                    onClick={() => {
-                      setLang(opt.code);
-                      setIsMobileMenuOpen(false);
-                    }}
-                  >
-                    {opt.label}
-                  </Button>
-                ))}
+              <div className="pb-2 border-b">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-2 px-1">
+                  <Globe className="h-3.5 w-3.5" />
+                  <span>{LANG_META[lang].nativeName}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {ALL_LANGS.map((code) => (
+                    <Button
+                      key={code}
+                      variant={lang === code ? "default" : "outline"}
+                      size="sm"
+                      className="h-8 px-2 text-xs justify-start gap-1.5"
+                      onClick={() => {
+                        setLang(code);
+                        setIsMobileMenuOpen(false);
+                      }}
+                    >
+                      <span className="opacity-70 font-semibold">{LANG_META[code].short}</span>
+                      <span className="truncate">{LANG_META[code].nativeName}</span>
+                    </Button>
+                  ))}
+                </div>
               </div>
               {categoryIds.map((cat) => (
                 <div key={cat.id}>
