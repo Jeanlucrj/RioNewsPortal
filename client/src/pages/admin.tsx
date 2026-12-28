@@ -25,6 +25,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GoogleDeliveries } from "@/components/google-deliveries";
+import { PublicationHistory } from "@/components/admin/publication-history";
+import { History } from "lucide-react";
 import { NewsletterSubscribers, NewsletterNews } from "@/components/admin/newsletter";
 import type { SupportedLang } from "@shared/article-languages";
 import { Mail } from "lucide-react";
@@ -127,6 +129,7 @@ interface AdminStats {
       slotNumber: number;
       role: string;
       roleLabel: string;
+      urgentTitle?: string;
       category: string;
       focus?: string;
     } | null;
@@ -264,11 +267,13 @@ export default function Admin() {
 
   const [cityDays, setCityDays] = useState<1 | 7 | 30>(7);
   const { data: user } = useQuery<any>({ queryKey: ["/api/auth/me"] });
-  const { data: articles = [], isLoading } = useQuery<AdminArticleItem[]>({
+  const { data: articles = [], isLoading, isError: historyError, isFetching: fetchingNews, refetch: refreshNews } = useQuery<AdminArticleItem[]>({
     queryKey: ["/api/admin/news"],
+    refetchInterval: activeTab === "historico" ? 60000 : false,
   });
   const { data: stats, isError: statsError, refetch: refetchStats } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
+    refetchInterval: activeTab === "historico" ? 60000 : false,
     queryFn: async () => {
       const r = await fetch("/api/admin/stats", { credentials: "include" });
       if (!r.ok) {
@@ -813,10 +818,19 @@ export default function Admin() {
         </div>
 
         {/* Main Newsroom Tabs */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <Tabs value={activeTab} onValueChange={tab => {
+          setActiveTab(tab);
+          if (tab === "historico") {
+            void refreshNews();
+            void refetchStats();
+          }
+        }} className="w-full">
           <TabsList className="flex flex-wrap h-auto gap-1 mb-4">
             <TabsTrigger value="redacao" className="gap-1.5">
               <Newspaper className="h-4 w-4" /> Redação
+            </TabsTrigger>
+            <TabsTrigger value="historico" className="gap-1.5">
+              <History className="h-4 w-4" /> Histórico
             </TabsTrigger>
             <TabsTrigger value="radar" className="gap-1.5">
               <Radar className="h-4 w-4" /> Radar RSS ({effectiveRssCount})
@@ -845,6 +859,11 @@ export default function Admin() {
           {user?.role === "admin" && <TabsContent value="inscritos"><NewsletterSubscribers /></TabsContent>}
           <TabsContent value="newsletter" forceMount className="data-[state=inactive]:hidden">
             {isLoading ? <p>Carregando notícias…</p> : <NewsletterNews articles={allOriginalArticles} lang={edition} onLang={setEdition} active={activeTab === "newsletter"} />}
+          </TabsContent>
+          <TabsContent value="historico">
+            <PublicationHistory articles={allOriginalArticles} loading={isLoading} failed={historyError}
+              refreshing={fetchingNews} urgentTitle={stats?.dailyPlan?.nextSlot?.urgentTitle}
+              refresh={() => { void refreshNews(); void refetchStats(); }} />
           </TabsContent>
           <TabsContent value="google"><GoogleDeliveries /></TabsContent>
 

@@ -233,7 +233,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
 
     const slot = plan.nextSlot;
     chosenCategory = slot.category;
-    const isFrontPage = slot.role === "primeira-pagina";
+    const isFrontPage = slot.role === "primeira-pagina" || slot.role === "urgente";
     console.log(`🤖 [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Gerando em "${chosenCategory}" (${trigger})`);
 
     // Load all admin rows once to extract recent manual titles (72h dedup) & all existing image URLs
@@ -248,10 +248,12 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       .map((a) => a.imageUrl as string);
 
     // Get candidate sources excluding Olá Carioca / Diário do Carioca (also includes radar-only Agência Brasil drafts)
-    let sources = await storage.getNews(chosenCategory, 25, 0);
+    let sources = slot.urgentSourceIds
+      ? allAdminRows.filter(a => slot.urgentSourceIds!.includes(a.id))
+      : await storage.getNews(chosenCategory, 25, 0);
     sources = sources.filter((a) => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual);
 
-    if (sources.length < 10) {
+    if (!slot.urgentSourceIds && sources.length < 10) {
       const seenIds = new Set(sources.map((s) => s.id));
       for (const item of allAdminRows) {
         if (item.category === chosenCategory && !item.isManual && item.source !== "Olá Carioca" && item.source !== "Diário do Carioca" && !seenIds.has(item.id)) {
@@ -262,7 +264,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     }
 
     // For front-page leads, enrich pool with cidade + geral RJ items so RJ always leads
-    if (isFrontPage) {
+    if (isFrontPage && !slot.urgentSourceIds) {
       const seenIds = new Set(sources.map((s) => s.id));
       for (const item of allAdminRows) {
         if (
@@ -278,7 +280,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       }
     }
 
-    if (sources.length === 0) {
+    if (!slot.urgentSourceIds && sources.length === 0) {
       const anyRecent = await storage.getNews(undefined, 25, 0);
       sources = anyRecent.filter((a) => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual);
     }
@@ -295,14 +297,13 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       return age >= -24 * 60 * 60 * 1000 && age <= maxAgeMs;
     };
 
-    const prioritizedSources = filterAndPrioritizeRJSources(
-      sources,
-      chosenCategory,
-      isFrontPage,
-      recentManualTitles
-    ).filter(isFreshReliableSource);
+    const prioritizedSources = slot.urgentSourceIds
+      ? slot.urgentSourceIds.map(id => sources.find(a => a.id === id))
+          .filter((a): a is NewsArticle => !!a && !a.isManual && isFreshReliableSource(a))
+      : filterAndPrioritizeRJSources(sources, chosenCategory, isFrontPage, recentManualTitles)
+          .filter(isFreshReliableSource);
 
-    if (prioritizedSources.length === 0) {
+    if (prioritizedSources.length < (slot.urgentSourceIds ? 2 : 1)) {
       console.log(`⚠️  [AI] Sem fontes recentes (<= 72h) com data confiável para "${chosenCategory}" — pulando`);
       return { skipped: true, reason: "no_fresh_sources" as const, slot };
     }
@@ -310,7 +311,10 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     let generated = null;
     for (let attempt = 0; attempt < Math.min(5, prioritizedSources.length); attempt++) {
       const primary = prioritizedSources[attempt];
-      const pool = [primary, ...prioritizedSources.filter((s) => s.id !== primary.id)].slice(0, 10);
+      const pool = slot.urgentSourceIds
+        ? prioritizedSources.slice(attempt, attempt + 3)
+        : [primary, ...prioritizedSources.filter((s) => s.id !== primary.id)].slice(0, 10);
+      if (slot.urgentSourceIds && pool.length < 2) break;
       try {
         generated = await generateArticle({
           category: chosenCategory,
@@ -335,6 +339,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     }
 
     const tags = Array.isArray(generated.tags) ? [...generated.tags] : [];
+    if (slot.urgentSourceIds && !tags.includes("urgente")) tags.push("urgente");
     if (isFrontPage && !tags.includes("destaque-capa")) {
       tags.push("destaque-capa");
     }

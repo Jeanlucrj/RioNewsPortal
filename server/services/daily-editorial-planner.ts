@@ -1,4 +1,5 @@
 import { db } from "../../db/index.js";
+import { pickUrgent } from "./urgent-news.js";
 import { newsArticles, type NewsCategory } from "../../shared/schema.js";
 import { getEditorialSettings, SELECTABLE_AI_CATEGORIES } from "./editorial-settings-service.js";
 
@@ -19,7 +20,7 @@ export const ALL_SECTIONS: NewsCategory[] = [
 
 const SHIFT_LABELS = ["Manhã", "Tarde", "Noite"];
 
-export type DailySlotRole = "primeira-pagina" | "secao-mais-lida" | "alternancia";
+export type DailySlotRole = "primeira-pagina" | "secao-mais-lida" | "alternancia" | "urgente";
 
 export interface DailyPlanSlot {
   slotNumber: number;
@@ -27,6 +28,8 @@ export interface DailyPlanSlot {
   roleLabel: string;
   category: NewsCategory;
   focus?: string;
+  urgentSourceIds?: string[];
+  urgentTitle?: string;
 }
 
 export interface CategoryReadStat {
@@ -197,6 +200,21 @@ export async function getDailyEditorialStatus(): Promise<DailyEditorialStatus> {
         role: "alternancia",
         roleLabel: `Alternância · ${shiftLabel}`,
         category: pick,
+      };
+    }
+  }
+
+  if (nextSlot) {
+    const urgent = pickUrgent(rows, activeSections);
+    if (urgent) {
+      nextSlot = {
+        slotNumber: nextSlot.slotNumber,
+        role: "urgente",
+        roleLabel: "Urgente",
+        category: urgent[0].category as NewsCategory,
+        urgentSourceIds: urgent.map(a => a.id),
+        urgentTitle: urgent[0].title,
+        focus: "Priorize o acontecimento principal, com local e data. Cruze os relatos, atribua declarações e não apresente hipóteses, números incertos ou alegações como fatos.",
       };
     }
   }
