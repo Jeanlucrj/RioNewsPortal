@@ -16,36 +16,66 @@ const RIO_GUIDES = [
     pt: "Réveillon Rio 2027",
     en: "Rio New Year's Eve 2027",
     es: "Año Nuevo Río 2027",
+    it: "Capodanno 2027 a Rio",
+    fr: "Nouvel An 2027 à Rio",
+    ru: "Новый год 2027 в Рио",
+    zh: "2027 年里约跨年夜",
+    hi: "रियो में नववर्ष 2027",
   },
   {
     slug: "shows-no-rio-de-janeiro-agenda-casas-ingressos",
     pt: "Shows no Rio",
     en: "Concerts in Rio",
     es: "Shows en Río",
+    it: "Concerti a Rio",
+    fr: "Concerts à Rio",
+    ru: "Концерты в Рио",
+    zh: "里约演唱会",
+    hi: "रियो में संगीत कार्यक्रम",
   },
   {
     slug: "eventos-culturais-rio-de-janeiro-agenda-por-bairro",
     pt: "Eventos Culturais",
     en: "Cultural Events",
     es: "Eventos Culturales",
+    it: "Eventi culturali",
+    fr: "Événements culturels",
+    ru: "Культурные события",
+    zh: "文化活动",
+    hi: "सांस्कृतिक कार्यक्रम",
   },
   {
     slug: "carnaval-rio-de-janeiro-2027-blocos-desfiles-sapucai",
     pt: "Carnaval Rio 2027",
     en: "Rio Carnival 2027",
     es: "Carnaval Río 2027",
+    it: "Carnevale di Rio 2027",
+    fr: "Carnaval de Rio 2027",
+    ru: "Карнавал в Рио 2027",
+    zh: "2027 年里约狂欢节",
+    hi: "रियो कार्निवल 2027",
   },
   {
     slug: "baladas-no-rio-de-janeiro-melhores-points-vida-noturna",
     pt: "Baladas e Vida Noturna",
     en: "Nightlife & Clubs",
     es: "Vida Nocturna",
+    it: "Discoteche e vita notturna",
+    fr: "Clubs et vie nocturne",
+    ru: "Клубы и ночная жизнь",
+    zh: "夜店与夜生活",
+    hi: "नाइटक्लब और नाइटलाइफ़",
   },
   {
     slug: "o-que-fazer-no-rio-de-janeiro-guia-completo",
     pt: "O que Fazer no Rio",
     en: "What to Do in Rio",
     es: "Qué Hacer en Río",
+    it: "Cosa fare a Rio",
+    fr: "Que faire à Rio ?",
+    ru: "Чем заняться в Рио",
+    zh: "里约游玩攻略",
+    hi: "रियो में क्या करें",
   },
 ] as const;
 
@@ -129,7 +159,7 @@ export function Footer() {
                     onMouseEnter={() => prefetchArticle(g.slug, lang)}
                     className="block text-sm text-muted-foreground hover:text-foreground"
                   >
-                    {lang === "en" ? g.en : lang === "es" ? g.es : g.pt}
+                    {g[lang]}
                   </Link>
                 ))}
               </nav>
