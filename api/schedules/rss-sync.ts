@@ -6,7 +6,6 @@ import { EventsService } from "../../server/services/events-service.js";
 import { translateArticlesList, translateEventsList } from "../../server/services/translation-service.js";
 import { storage } from "../../server/storage.js";
 import { ensureDiningPicks } from "../../server/services/dining-picks.js";
-import { fillMissingTranslations } from "../../server/services/article-versions.js";
 import { preparePhotoMotion } from "../../server/services/photo-motion.js";
 
 export const POST = handleSchedule(async (metadata) => {
@@ -21,8 +20,6 @@ export const POST = handleSchedule(async (metadata) => {
       return [];
     }),
     ensureDiningPicks().catch(() => console.warn("Falha ao preparar destaques da Riotur")),
-    storage.getOriginalArticles(100).then(fillMissingTranslations)
-      .catch(() => console.warn("Falha ao completar traduções da redação")),
     preparePhotoMotion().catch(() => console.warn("Falha ao preparar movimentos de fotos")),
   ]);
   const saved = await storage.saveNews([...articles, ...metroArticles]);

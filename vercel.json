@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "dist",
   "functions": {
+    "api/schedules/newsroom-translations.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
     "api/index.ts": {
       "maxDuration": 60,
       "includeFiles": "dist/*.html"
@@ -20,6 +24,11 @@
     }
   },
   "schedules": {
+    "newsroom-translations": {
+      "schedule": "5,15,25,35,45,55 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "function": "api/schedules/newsroom-translations"
+    },
     "guide-refresh": {
       "schedule": "0,20,40 4-7 * * *",
       "timezone": "America/Sao_Paulo",

@@ -506,7 +506,7 @@ ${JSON.stringify({
     try {
       const raw = await callTranslateLLM(prompt, needsContent ? 4096 : 1200, preferStronger);
       const parsed = parseJsonObject<{ title?: string; description?: string; content?: string }>(raw);
-      if (!parsed?.title) continue;
+      if (!parsed?.title || (needsContent && !parsed.content?.trim())) continue;
 
       const translatedTitle = String(parsed.title).trim();
       const translatedDesc = String(parsed.description ?? article.description).trim();

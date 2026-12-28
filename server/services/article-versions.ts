@@ -50,14 +50,17 @@ export function alternates(versions: Version[], xml = false) {
   return [...versions.map(v => link(articleLocales[v.lang], v.url)), link("x-default", versions[0].url)].join("\n    ");
 }
 
-export async function fillMissingTranslations(articles: NewsArticle[]) {
+export async function fillMissingTranslations(articles: NewsArticle[], timestamp = Date.now()) {
   const groups = await articleVersions(articles, "");
-  const tasks: Promise<unknown>[] = [];
-  for (const lang of NON_DEFAULT_LANGS) {
-    for (const group of groups) {
-      if (!group.some(v => v.lang === lang)) tasks.push(translateSingleArticle(group[0].article, lang));
-      if (tasks.length >= 4) return Promise.allSettled(tasks);
-    }
-  }
-  return Promise.allSettled(tasks);
+  const pending = groups.flatMap(group => NON_DEFAULT_LANGS
+    .filter(lang => !group.some(v => v.lang === lang))
+    .map(lang => ({ article: group[0].article, lang })));
+  // Prioritize recent stories but rotate two slots so failed editions cannot block the queue.
+  const batch = pending.slice(0, 2);
+  const rest = pending.slice(2);
+  const tick = Math.floor(timestamp / 600000);
+  for (let i = 0; i < Math.min(2, rest.length); i++) batch.push(rest[(2 * tick + i) % rest.length]);
+  const results = await Promise.allSettled(batch.map(({ article, lang }) => translateSingleArticle(article, lang)));
+  const completed = results.filter(r => r.status === "fulfilled" && r.value.complete).length;
+  return { pending: pending.length, attempted: batch.length, completed, remaining: pending.length - completed };
 }
