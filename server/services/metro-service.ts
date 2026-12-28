@@ -157,7 +157,7 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
   const perPage = source.categoriesParam ? 30 : 10;
   const endpoint = `${source.baseUrl}/wp-json/wp/v2/posts?per_page=${perPage}&_embed=1${catQuery}`;
   const resp = await fetch(endpoint, {
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(25_000),
     headers: {
       "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)",
       Accept: "application/json",
@@ -269,7 +269,7 @@ async function fetchPageOgImage(url: string): Promise<string | undefined> {
 async function fetchOSaoGoncaloPosts(): Promise<NewsArticle[]> {
   const parser = new Parser({ timeout: 15_000 });
   const resp = await fetch("https://www.osaogoncalo.com.br/feed/", {
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(25_000),
     headers: {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
       Accept: "application/rss+xml, application/xml, text/xml, */*",
