@@ -786,6 +786,12 @@ export class MemStorage implements IStorage {
       .onConflictDoNothing();
   }
 
+  async getNewsletterSubscribers() {
+    const { email, subscribedAt, isActive } = newsletterSubscribers;
+    return db.select({ email, subscribedAt }).from(newsletterSubscribers)
+      .where(eq(isActive, true)).orderBy(desc(subscribedAt));
+  }
+
   async getNewsletterSubscriberCount(): Promise<number> {
     const rows = await db.select({ count: sql<number>`count(*)::int` }).from(newsletterSubscribers);
     return rows[0]?.count ?? 0;

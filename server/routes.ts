@@ -45,6 +45,7 @@ function setNoStoreCache(res: Response) {
   res.set("CDN-Cache-Control", "no-store");
 }
 import { sendWelcomeEmail } from "./services/email-service.js";
+import { z } from "zod";
 import { registerUserSchema, loginUserSchema, changePasswordSchema, createNewsArticleSchema, updateNewsArticleSchema, type NewsCategory, type NewsArticle } from "../shared/schema.js";
 
 const newsService = new NewsService();
@@ -332,11 +333,12 @@ ${editions.map(({ article, lang, url }) => `  <url>
   // ========== NEWSLETTER ROUTES ==========
   app.post("/api/newsletter/subscribe", async (req, res) => {
     try {
-      const { email } = req.body;
-      if (!email || typeof email !== 'string' || !email.includes('@')) {
+      const parsed = z.string().trim().email().max(254).safeParse(req.body?.email);
+      if (!parsed.success) {
         return res.status(400).json({ error: "E-mail inválido" });
       }
 
+      const email = parsed.data.toLowerCase();
       await storage.addNewsletterSubscriber(email);
 
       // Send welcome email via Resend (fire-and-forget — não bloqueia a resposta)
@@ -778,6 +780,17 @@ ${editions.map(({ article, lang, url }) => `  <url>
   });
 
   // ========== ADMIN NEWS ROUTES (Protected) ==========
+
+  app.get("/api/admin/newsletter/subscribers", requireAuth, async (req, res) => {
+    setNoStoreCache(res);
+    const user = req.user as { role?: string; isActive?: boolean };
+    if (user.role !== "admin" || !user.isActive) return res.sendStatus(403);
+    try {
+      res.json(await storage.getNewsletterSubscribers());
+    } catch {
+      res.status(500).json({ error: "Não foi possível consultar os inscritos." });
+    }
+  });
 
   // Get all news including drafts (for admin panel)
   app.get("/api/admin/news", requireAuth, async (req, res) => {

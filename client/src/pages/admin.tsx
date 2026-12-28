@@ -25,6 +25,8 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GoogleDeliveries } from "@/components/google-deliveries";
+import { NewsletterSubscribers, NewsletterNews } from "@/components/admin/newsletter";
+import { Mail } from "lucide-react";
 import {
   BarChart,
   Bar,
@@ -829,7 +831,19 @@ export default function Admin() {
             <TabsTrigger value="google" className="gap-1.5">
               <Search className="h-4 w-4" /> Envios ao Google
             </TabsTrigger>
+            {user?.role === "admin" && (
+              <TabsTrigger value="inscritos" className="gap-1.5">
+                <Users className="h-4 w-4" /> Inscritos
+              </TabsTrigger>
+            )}
+            <TabsTrigger value="newsletter" className="gap-1.5">
+              <Mail className="h-4 w-4" /> Notícias para envio
+            </TabsTrigger>
           </TabsList>
+          {user?.role === "admin" && <TabsContent value="inscritos"><NewsletterSubscribers /></TabsContent>}
+          <TabsContent value="newsletter" forceMount className="data-[state=inactive]:hidden">
+            {isLoading ? <p>Carregando notícias…</p> : <NewsletterNews articles={allOriginalArticles} />}
+          </TabsContent>
           <TabsContent value="google"><GoogleDeliveries /></TabsContent>
 
           {/* ── TAB 1: REDAÇÃO (Matérias Originais) ───────────────────────── */}
