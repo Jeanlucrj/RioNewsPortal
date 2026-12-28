@@ -179,8 +179,8 @@ async function callTranslateLLM(
   if (process.env.GROQ_API_KEY) {
     const fast = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
     const ordered = preferStrongerModel
-      ? ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", fast]
-      : [fast, "qwen/qwen3.8-27b", "openai/gpt-oss-120b"];
+      ? ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", fast]
+      : [fast, "openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
     const models = Array.from(new Set(ordered));
 
     let lastErr: any;
@@ -192,7 +192,7 @@ async function callTranslateLLM(
             {
               role: "system",
               content:
-                "You are a precise Brazilian news translator. Never leave Portuguese words untranslated or mix languages (no Portuñol). Preserve official proper nouns, numbers, and HTML tags exactly. Always reply with valid JSON only.",
+                "You are a precise Brazilian news translator. Translate EVERYTHING into the requested target language and script. Never leave Portuguese words untranslated or mix languages. Preserve official proper nouns, numbers, and HTML tags. Always reply with valid JSON only.",
             },
             { role: "user", content: prompt },
           ],
@@ -208,7 +208,7 @@ async function callTranslateLLM(
           "https://api.groq.com/openai/v1/chat/completions",
           body,
           {
-            timeout: process.env.GEMINI_API_KEY ? 9000 : 25000,
+            timeout: 18000,
             headers: {
               Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
               "Content-Type": "application/json",
@@ -221,7 +221,6 @@ async function callTranslateLLM(
       } catch (err: any) {
         lastErr = err;
         const status = err?.response?.status;
-        if (process.env.GEMINI_API_KEY) break;
         console.warn(`[i18n] Groq model ${model} failed (${status || err?.message}), trying next...`);
       }
     }
@@ -268,7 +267,7 @@ Return ONLY valid JSON: {"items":[{"i":0,"t":"...","d":"..."}]}
 Input:
 ${JSON.stringify(payload)}`;
 
-  const raw = await callTranslateLLM(prompt, 2400, preferStrongerModel);
+  const raw = await callTranslateLLM(prompt, 4096, preferStrongerModel || lang === "ru" || lang === "zh" || lang === "hi");
   const parsed = parseJsonObject<{ items?: Array<{ i: number; t: string; d: string }> }>(raw);
   const items = Array.isArray(parsed?.items) ? parsed!.items : [];
 
@@ -352,8 +351,9 @@ export async function translateArticlesList(
   }
 
   const missingAll = articles.filter((a) => !cacheMap.has(a.id)).slice(0, 16);
-  for (let i = 0; i < missingAll.length; i += 8) {
-    const chunk = missingAll.slice(i, i + 8);
+  const chunkSize = lang === "ru" || lang === "zh" || lang === "hi" ? 4 : 6;
+  for (let i = 0; i < missingAll.length; i += chunkSize) {
+    const chunk = missingAll.slice(i, i + chunkSize);
     try {
       const firstPass = await runBatchChunk(chunk, lang, false);
       const allGood = [...firstPass.good];
