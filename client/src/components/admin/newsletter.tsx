@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueries } from "@tanstack/react-query";
 import { Copy, RefreshCw } from "lucide-react";
-import { articleHref } from "@shared/article-languages";
+import { ALL_LANGS, LANG_META, articleHref, type SupportedLang } from "@shared/article-languages";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,9 +31,30 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-type Subscriber = { email: string; subscribedAt: string };
+type Edition = { lang: SupportedLang; onLang: (lang: SupportedLang) => void };
+const copy: Record<SupportedLang, [string, string, string, string, string]> = {
+  pt: ["Destaques do Rio de Janeiro", "Olá! Confira os destaques da Redação do Olá Carioca.", "Leia na íntegra", "Redação Olá Carioca", "Para sair da newsletter, responda com SAIR."],
+  en: ["Rio de Janeiro highlights", "Hello! Here are the latest stories from Olá Carioca.", "Read the full story", "Olá Carioca newsroom", "To unsubscribe, reply with UNSUBSCRIBE."],
+  es: ["Lo más destacado de Río de Janeiro", "¡Hola! Estas son las noticias destacadas de Olá Carioca.", "Leer la noticia completa", "Redacción de Olá Carioca", "Para dejar de recibir el boletín, responde con BAJA."],
+  it: ["Notizie da Rio de Janeiro", "Ciao! Ecco le principali notizie di Olá Carioca.", "Leggi l’articolo completo", "Redazione di Olá Carioca", "Per annullare l’iscrizione, rispondi con CANCELLA."],
+  fr: ["L’essentiel de Rio de Janeiro", "Bonjour ! Voici les actualités sélectionnées par Olá Carioca.", "Lire l’article", "La rédaction d’Olá Carioca", "Pour vous désabonner, répondez STOP."],
+  ru: ["Главные новости Рио-де-Жанейро", "Здравствуйте! Читайте главные новости от Olá Carioca.", "Читать полностью", "Редакция Olá Carioca", "Чтобы отписаться от рассылки, ответьте СТОП."],
+  zh: ["里约热内卢新闻精选", "您好！以下是 Olá Carioca 为您精选的新闻。", "阅读全文", "Olá Carioca 编辑部", "如需取消订阅，请回复“退订”。"],
+  hi: ["रियो डी जेनेरो की प्रमुख खबरें", "नमस्कार! पढ़िए Olá Carioca की चुनिंदा खबरें।", "पूरी खबर पढ़ें", "Olá Carioca संपादकीय टीम", "न्यूज़लेटर बंद करने के लिए जवाब में STOP लिखें।"],
+};
 
-export function NewsletterSubscribers() {
+function EditionPicker({ lang, onLang, subscribers }: Edition & { subscribers?: Subscriber[] }) {
+  return <label className="flex flex-wrap items-center gap-2 text-sm font-medium">Idioma da edição
+    <select className="rounded-md border bg-background p-2" value={lang} onChange={e => onLang(e.target.value as SupportedLang)}>
+      {ALL_LANGS.map(code => <option key={code} value={code}>{LANG_META[code].nativeName}
+        {subscribers && ` (${subscribers.filter(s => s.lang === code).length})`}</option>)}
+    </select>
+  </label>;
+}
+
+type Subscriber = { lang: SupportedLang; email: string; subscribedAt: string };
+
+export function NewsletterSubscribers({ lang, onLang }: Edition) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const url = "/api/admin/newsletter/subscribers";
@@ -41,7 +62,7 @@ export function NewsletterSubscribers() {
     queryKey: [url], queryFn: async () => (await apiRequest("GET", url)).json(),
     staleTime: 0, gcTime: 0,
   });
-  const filtered = data.filter(s => s.email.toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = data.filter(s => s.lang === lang && s.email.toLowerCase().includes(search.trim().toLowerCase()));
   const pages = Math.max(1, Math.ceil(filtered.length / 50));
   const current = Math.min(page, pages - 1);
   const rows = filtered.slice(current * 50, current * 50 + 50);
@@ -55,6 +76,7 @@ export function NewsletterSubscribers() {
           <RefreshCw className="mr-2 h-4 w-4" />Atualizar
         </Button>
       </div>
+      <EditionPicker lang={lang} onLang={value => { setPage(0); onLang(value); }} subscribers={data} />
       <p className="text-sm text-muted-foreground">Cole os e-mails em <strong>Cco</strong> para que cada pessoa veja apenas o próprio endereço. A cópia inclui até 50 endereços por página.</p>
       <div className="flex flex-wrap gap-3 justify-between">
         <Input type="search" className="max-w-sm" placeholder="Buscar por e-mail" aria-label="Buscar por e-mail" value={search}
@@ -62,10 +84,10 @@ export function NewsletterSubscribers() {
         <CopyButton text={isError || isFetching ? "" : emails.join(", ")} label={`Copiar para Cco (${emails.length})`} />
       </div>
       {isPending ? <p>Carregando inscritos…</p> : isError ? <p role="alert">Não foi possível carregar os inscritos. Tente atualizar.</p>
-        : !rows.length ? <p>{data.length ? "Nenhum e-mail encontrado." : "Ainda não há inscritos. Os cadastros do rodapé aparecerão aqui."}</p>
+        : !rows.length ? <p>{data.length ? "Nenhum e-mail encontrado neste idioma." : "Ainda não há inscritos. Os cadastros do rodapé aparecerão aqui."}</p>
         : <ul className="divide-y">{rows.map(s => (
           <li key={s.email} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-            <span className="break-all select-all">{s.email}</span>
+            <span className="break-all select-all">{s.email} <small className="text-muted-foreground">{LANG_META[s.lang].short}</small></span>
             <span className="text-muted-foreground">Inscrição em {date.format(new Date(s.subscribedAt))} (Brasília)</span>
           </li>
         ))}</ul>}
@@ -78,21 +100,37 @@ export function NewsletterSubscribers() {
   );
 }
 
-export function NewsletterNews({ articles }: { articles: AdminArticleItem[] }) {
+export function NewsletterNews({ articles, lang, onLang, active }: Edition & { articles: AdminArticleItem[]; active: boolean }) {
   const news = useMemo(() => articles.filter(a => a.isManual && !a.isDraft && Date.parse(a.publishedAt) <= Date.now())
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt)), [articles]);
   const [ids, setIds] = useState(() => news.slice(0, 5).map(a => a.id));
   const [search, setSearch] = useState("");
-  const [subject, setSubject] = useState("Olá Carioca | Destaques do Rio de Janeiro");
+  const [subjects, setSubjects] = useState<Partial<Record<SupportedLang, string>>>({});
+  const [headline, intro, read, signature, leave] = copy[lang];
+  const subject = subjects[lang] ?? "Olá Carioca | " + headline;
   const selected = news.filter(a => ids.includes(a.id));
-  const body = selected.length ? [
-    "Olá! Confira os destaques da Redação do Olá Carioca.",
-    ...selected.map(a => [
-      a.title, a.description?.trim(),
-      "Leia a notícia completa em https://olacarioca.com.br" + articleHref(a.slug || a.id, "pt"),
-    ].filter(Boolean).join("\n")),
-    "Redação Olá Carioca\n" + sender,
-    "Você recebeu esta mensagem porque se inscreveu na nossa newsletter. Para sair da lista, responda com a palavra SAIR.",
+  const translations = useQueries({ queries: selected.map(a => ({
+    queryKey: ["newsletter-edition", a.id, lang, a.title, a.description],
+    enabled: active && lang !== "pt",
+    staleTime: 600000,
+    queryFn: async (): Promise<{ title: string; description: string }> => {
+      const r = await apiRequest("GET", "/api/news/" + encodeURIComponent(a.id) + "?lang=" + lang);
+      const item = await r.json();
+      if (item.id !== a.id || item.translationPending || !item.title || !item.description) throw new Error("Tradução pendente");
+      return { title: item.title, description: item.description };
+    },
+  })) });
+  const pending = lang !== "pt" && translations.some(t => !t.data);
+  const failed = lang !== "pt" && translations.some(t => t.isError);
+  const body = selected.length && !pending ? [
+    intro,
+    ...selected.map((a, i) => {
+      const translated = lang === "pt" ? a : translations[i].data!;
+      return [translated.title, translated.description?.trim(),
+        read + " → https://olacarioca.com.br" + articleHref(a.slug || a.id, lang),
+      ].filter(Boolean).join("\n");
+    }),
+    signature + "\n" + sender, leave,
   ].join("\n\n") : "";
   const visible = news.filter(a => a.title.toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="grid gap-4 lg:grid-cols-5">
@@ -114,17 +152,23 @@ export function NewsletterNews({ articles }: { articles: AdminArticleItem[] }) {
     </Card>
     <Card className="min-w-0 space-y-4 p-4 lg:col-span-3">
       <h2 className="text-lg font-semibold">Envio manual</h2>
+      <EditionPicker lang={lang} onLang={onLang} />
       <p className="text-sm text-muted-foreground">No webmail de <strong className="break-all">{sender}</strong>, crie uma mensagem e cole em Cco os e-mails da aba Inscritos. Depois cole o assunto e o texto abaixo.</p>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <label htmlFor="newsletter-subject" className="font-medium">Assunto</label>
         <CopyButton text={subject} label="Copiar assunto" />
       </div>
-      <Input id="newsletter-subject" value={subject} onChange={e => setSubject(e.target.value)} />
+      <Input id="newsletter-subject" value={subject} onChange={e => setSubjects({ ...subjects, [lang]: e.target.value })} />
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <label htmlFor="newsletter-message" className="font-medium">Mensagem ({selected.length})</label>
         <CopyButton text={body} label="Copiar mensagem" />
       </div>
-      <Textarea id="newsletter-message" readOnly className="min-h-80 text-sm leading-relaxed" value={body} placeholder="Selecione as notícias para montar a mensagem." />
+      {pending && (failed ? <div role="alert" className="space-y-2 text-sm">
+        <p>Tradução indisponível. Desmarque as matérias abaixo ou tente novamente.</p>
+        {selected.map((a, i) => translations[i].isError && <p key={a.id}>{a.title}</p>)}
+        <Button size="sm" variant="outline" onClick={() => translations.filter(t => t.isError).forEach(t => t.refetch())}>Tentar novamente</Button>
+      </div> : <p role="status">Preparando a edição em {LANG_META[lang].nativeName}…</p>)}
+      <Textarea id="newsletter-message" readOnly className="min-h-80 text-sm leading-relaxed" value={body} placeholder={pending ? "" : "Selecione as notícias para montar a mensagem."} />
     </Card>
   </div>;
 }

@@ -67,7 +67,7 @@ export function Footer() {
 
     setLoading(true);
     try {
-      await apiRequest("POST", "/api/newsletter/subscribe", { email });
+      await apiRequest("POST", "/api/newsletter/subscribe", { email, lang });
       toast({
         title: t("footer.subSuccess"),
         description: t("footer.subSuccessDesc"),

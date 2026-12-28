@@ -339,10 +339,11 @@ ${editions.map(({ article, lang, url }) => `  <url>
       }
 
       const email = parsed.data.toLowerCase();
-      await storage.addNewsletterSubscriber(email);
+      const lang = parseLang(req.body.lang);
+      await storage.addNewsletterSubscriber(email, lang);
 
       // Send welcome email via Resend (fire-and-forget — não bloqueia a resposta)
-      sendWelcomeEmail(email).catch(err =>
+      if (lang === "pt") sendWelcomeEmail(email).catch(err =>
         console.error("⚠️  Falha ao enviar e-mail de boas-vindas:", err.message)
       );
 

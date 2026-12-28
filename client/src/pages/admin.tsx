@@ -26,6 +26,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GoogleDeliveries } from "@/components/google-deliveries";
 import { NewsletterSubscribers, NewsletterNews } from "@/components/admin/newsletter";
+import type { SupportedLang } from "@shared/article-languages";
 import { Mail } from "lucide-react";
 import {
   BarChart,
@@ -217,6 +218,7 @@ export default function Admin() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState("redacao");
+  const [edition, setEdition] = useState<SupportedLang>("pt");
 
   // Editor dialog state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -840,9 +842,9 @@ export default function Admin() {
               <Mail className="h-4 w-4" /> Notícias para envio
             </TabsTrigger>
           </TabsList>
-          {user?.role === "admin" && <TabsContent value="inscritos"><NewsletterSubscribers /></TabsContent>}
+          {user?.role === "admin" && <TabsContent value="inscritos"><NewsletterSubscribers lang={edition} onLang={setEdition} /></TabsContent>}
           <TabsContent value="newsletter" forceMount className="data-[state=inactive]:hidden">
-            {isLoading ? <p>Carregando notícias…</p> : <NewsletterNews articles={allOriginalArticles} />}
+            {isLoading ? <p>Carregando notícias…</p> : <NewsletterNews articles={allOriginalArticles} lang={edition} onLang={setEdition} active={activeTab === "newsletter"} />}
           </TabsContent>
           <TabsContent value="google"><GoogleDeliveries /></TabsContent>
 
