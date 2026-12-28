@@ -1,3 +1,4 @@
+import { ALL_LANGS } from "../../shared/article-languages.js";
 ﻿import type { Request, Response } from "express";
 import { waitUntil } from "@vercel/functions";
 import { reverse, resolve4, resolve6 } from "node:dns/promises";
@@ -48,16 +49,32 @@ export async function googleDeliveries() {
   const articles = (await storage.getOriginalArticles(5000)).filter(a => a.source === "Olá Carioca");
   const groups = await articleVersions(articles, process.env.SITE_URL || "https://olacarioca.com.br");
   const rows = await db.execute(sql`
-    SELECT article_id, url, min(first_sent) AS first_sent, max(last_sent) AS last_sent,
-      string_agg(sitemap, ', ' ORDER BY last_sent DESC) AS maps
-    FROM google_sitemap_deliveries GROUP BY article_id, url
+    SELECT article_id, url, sitemap, first_sent, last_sent
+    FROM google_sitemap_deliveries ORDER BY last_sent DESC
   `);
-  const records = new Map(rows.map(row => [row.article_id + ":" + row.url, row]));
-  return groups.map(group => ({
-    id: group[0].article.id, title: group[0].article.title, published: group[0].article.publishedAt,
-    versions: group.map(({ article, lang, url }) => {
-      const record = records.get(article.id + ":" + url);
-      return { lang, url, first: record?.first_sent ?? null, last: record?.last_sent ?? null, maps: record?.maps };
-    }),
-  }));
+  type Reading = { sitemap: string; first: string; last: string };
+  const records = new Map<string, Reading[]>();
+  const latest = new Map<string, string>();
+  for (const row of rows) {
+    const key = row.article_id + ":" + row.url;
+    const sitemap = String(row.sitemap);
+    const first = new Date(row.first_sent as string).toISOString();
+    const last = new Date(row.last_sent as string).toISOString();
+    if (!latest.has(sitemap)) latest.set(sitemap, last);
+    const readings = records.get(key) ?? [];
+    readings.push({ sitemap, first, last });
+    records.set(key, readings);
+  }
+  return {
+    checkedAt: new Date().toISOString(),
+    latest: Object.fromEntries(latest),
+    items: groups.map(group => ({
+      id: group[0].article.id, title: group[0].article.title, published: group[0].article.publishedAt,
+      versions: ALL_LANGS.map(lang => {
+        const version = group.find(v => v.lang === lang);
+        const readings = version ? records.get(version.article.id + ":" + version.url) : undefined;
+        return { lang, url: version?.url ?? null, readings: readings ?? [] };
+      }),
+    })),
+  };
 }
