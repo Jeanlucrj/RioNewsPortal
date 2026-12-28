@@ -40,6 +40,11 @@ function setHtmlPublicCache(res: Response, sMaxAge = 300, swr = 3600) {
   res.set("CDN-Cache-Control", `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
 }
 
+function vercelCountry(req: Request) {
+  const code = req.get("x-vercel-ip-country")?.trim().toUpperCase();
+  return code && /^[A-Z]{2}$/.test(code) && code !== "XX" ? code : null;
+}
+
 function setNoStoreCache(res: Response) {
   res.set("Cache-Control", "no-store");
   res.set("CDN-Cache-Control", "no-store");
@@ -340,7 +345,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
 
       const email = parsed.data.toLowerCase();
       const lang = parseLang(req.body.lang);
-      await storage.addNewsletterSubscriber(email, lang);
+      await storage.addNewsletterSubscriber(email, lang, vercelCountry(req));
 
       // Send welcome email via Resend (fire-and-forget — não bloqueia a resposta)
       if (lang === "pt") sendWelcomeEmail(email).catch(err =>
@@ -597,7 +602,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   // Geo language hint from Vercel country header (first-visit default only; never redirects bots)
   app.get("/api/geo/lang", (req, res) => {
     setNoStoreCache(res);
-    const country = (req.get("x-vercel-ip-country") || "").toUpperCase().slice(0, 4);
+    const country = vercelCountry(req);
     const lang = detectLangFromCountry(country);
     res.json({ country: country || null, lang });
   });

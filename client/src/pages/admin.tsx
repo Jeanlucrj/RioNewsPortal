@@ -842,7 +842,7 @@ export default function Admin() {
               <Mail className="h-4 w-4" /> Notícias para envio
             </TabsTrigger>
           </TabsList>
-          {user?.role === "admin" && <TabsContent value="inscritos"><NewsletterSubscribers lang={edition} onLang={setEdition} /></TabsContent>}
+          {user?.role === "admin" && <TabsContent value="inscritos"><NewsletterSubscribers /></TabsContent>}
           <TabsContent value="newsletter" forceMount className="data-[state=inactive]:hidden">
             {isLoading ? <p>Carregando notícias…</p> : <NewsletterNews articles={allOriginalArticles} lang={edition} onLang={setEdition} active={activeTab === "newsletter"} />}
           </TabsContent>

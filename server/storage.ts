@@ -74,7 +74,7 @@ export interface IStorage {
   cleanupOldNews(daysOld?: number): Promise<number>;
   incrementViews(id: string, reader: string): Promise<boolean>;
   getMostRead(limit?: number): Promise<NewsArticle[]>;
-  addNewsletterSubscriber(email: string, lang: string): Promise<void>;
+  addNewsletterSubscriber(email: string, lang: string, country: string | null): Promise<void>;
 }
 
 function normalizeBrandText(text?: string | null): string | undefined {
@@ -780,15 +780,15 @@ export class MemStorage implements IStorage {
     return deletedCount;
   }
 
-  async addNewsletterSubscriber(email: string, lang: string): Promise<void> {
+  async addNewsletterSubscriber(email: string, lang: string, country: string | null): Promise<void> {
     await db.insert(newsletterSubscribers)
-      .values({ email, lang })
+      .values({ email, lang, country })
       .onConflictDoNothing();
   }
 
   async getNewsletterSubscribers() {
-    const { email, subscribedAt, isActive, lang } = newsletterSubscribers;
-    return db.select({ email, subscribedAt, lang }).from(newsletterSubscribers)
+    const { email, subscribedAt, isActive, country } = newsletterSubscribers;
+    return db.select({ email, country }).from(newsletterSubscribers)
       .where(eq(isActive, true)).orderBy(desc(subscribedAt));
   }
 

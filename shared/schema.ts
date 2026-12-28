@@ -206,6 +206,7 @@ export type InsertComment = z.infer<typeof insertCommentSchema>;
 export type Comment = typeof comments.$inferSelect;
 
 export const newsletterSubscribers = pgTable("newsletter_subscribers", {
+  country: varchar("country", { length: 2 }),
   lang: varchar("lang", { length: 5 }).notNull().default("pt"),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   email: text("email").notNull().unique(),

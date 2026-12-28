@@ -1,6 +1,7 @@
+/// <reference types="vite/client" />
 import { useMemo, useState } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
-import { Copy, RefreshCw } from "lucide-react";
+import { Copy } from "lucide-react";
 import { ALL_LANGS, LANG_META, articleHref, type SupportedLang } from "@shared/article-languages";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -43,60 +44,45 @@ const copy: Record<SupportedLang, [string, string, string, string, string]> = {
   hi: ["रियो डी जेनेरो की प्रमुख खबरें", "नमस्कार! पढ़िए Olá Carioca की चुनिंदा खबरें।", "पूरी खबर पढ़ें", "Olá Carioca संपादकीय टीम", "न्यूज़लेटर बंद करने के लिए जवाब में STOP लिखें।"],
 };
 
-function EditionPicker({ lang, onLang, subscribers }: Edition & { subscribers?: Subscriber[] }) {
+function EditionPicker({ lang, onLang }: Edition) {
   return <label className="flex flex-wrap items-center gap-2 text-sm font-medium">Idioma da edição
     <select className="rounded-md border bg-background p-2" value={lang} onChange={e => onLang(e.target.value as SupportedLang)}>
-      {ALL_LANGS.map(code => <option key={code} value={code}>{LANG_META[code].nativeName}
-        {subscribers && ` (${subscribers.filter(s => s.lang === code).length})`}</option>)}
+      {ALL_LANGS.map(code => <option key={code} value={code}>{LANG_META[code].nativeName}</option>)}
     </select>
   </label>;
 }
 
-type Subscriber = { lang: SupportedLang; email: string; subscribedAt: string };
+type Subscriber = { country: string | null; email: string };
+const countries = new Intl.DisplayNames(["pt-BR"], { type: "region" });
+const flags = import.meta.glob<string>("../../../../node_modules/flag-icons/flags/4x3/*.svg", {
+  eager: true, import: "default", query: "?url&no-inline",
+});
 
-export function NewsletterSubscribers({ lang, onLang }: Edition) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(0);
+function CountryFlag({ country }: Pick<Subscriber, "country">) {
+  const src = country && flags[`../../../../node_modules/flag-icons/flags/4x3/${country.toLowerCase()}.svg`];
+  if (!src) return null;
+  const name = countries.of(country) || country;
+  return <img width="24" height="18" className="shrink-0 rounded-sm" src={src} alt={name} title={name} loading="lazy" />;
+}
+
+export function NewsletterSubscribers() {
   const url = "/api/admin/newsletter/subscribers";
-  const { data = [], isPending, isError, isFetching, refetch } = useQuery<Subscriber[]>({
+  const { data = [], isPending, isError } = useQuery<Subscriber[]>({
     queryKey: [url], queryFn: async () => (await apiRequest("GET", url)).json(),
-    staleTime: 0, gcTime: 0,
+    staleTime: 0, gcTime: 0, refetchOnWindowFocus: true,
   });
-  const filtered = data.filter(s => s.lang === lang && s.email.toLowerCase().includes(search.trim().toLowerCase()));
-  const pages = Math.max(1, Math.ceil(filtered.length / 50));
-  const current = Math.min(page, pages - 1);
-  const rows = filtered.slice(current * 50, current * 50 + 50);
-  const emails = [...new Set(rows.map(s => s.email.trim().toLowerCase())
-    .filter(email => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)))];
+  if (isPending) return <p role="status">Carregando…</p>;
+  if (isError) return <p role="alert">Não foi possível carregar os inscritos.</p>;
+  if (!data.length) return <p className="text-sm text-muted-foreground">Ainda não há inscritos.</p>;
   return (
-    <Card className="p-4 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Inscritos na newsletter{!isPending && !isError && ` (${data.length})`}</h2>
-        <Button variant="outline" size="sm" disabled={isFetching} onClick={() => refetch()}>
-          <RefreshCw className="mr-2 h-4 w-4" />Atualizar
-        </Button>
-      </div>
-      <EditionPicker lang={lang} onLang={value => { setPage(0); onLang(value); }} subscribers={data} />
-      <p className="text-sm text-muted-foreground">Cole os e-mails em <strong>Cco</strong> para que cada pessoa veja apenas o próprio endereço. A cópia inclui até 50 endereços por página.</p>
-      <div className="flex flex-wrap gap-3 justify-between">
-        <Input type="search" className="max-w-sm" placeholder="Buscar por e-mail" aria-label="Buscar por e-mail" value={search}
-          onChange={e => { setSearch(e.target.value); setPage(0); }} />
-        <CopyButton text={isError || isFetching ? "" : emails.join(", ")} label={`Copiar para Cco (${emails.length})`} />
-      </div>
-      {isPending ? <p>Carregando inscritos…</p> : isError ? <p role="alert">Não foi possível carregar os inscritos. Tente atualizar.</p>
-        : !rows.length ? <p>{data.length ? "Nenhum e-mail encontrado neste idioma." : "Ainda não há inscritos. Os cadastros do rodapé aparecerão aqui."}</p>
-        : <ul className="divide-y">{rows.map(s => (
-          <li key={s.email} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-            <span className="break-all select-all">{s.email} <small className="text-muted-foreground">{LANG_META[s.lang].short}</small></span>
-            <span className="text-muted-foreground">Inscrição em {date.format(new Date(s.subscribedAt))} (Brasília)</span>
-          </li>
-        ))}</ul>}
-      {pages > 1 && <div className="flex items-center justify-center gap-3">
-        <Button variant="outline" disabled={!current} onClick={() => setPage(current - 1)}>Anterior</Button>
-        {current + 1} / {pages}
-        <Button variant="outline" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Próxima</Button>
-      </div>}
-    </Card>
+    <ul className="divide-y rounded-lg border bg-card px-4 text-sm" aria-label="Inscritos">
+      {data.map(({ email, country }) => (
+        <li key={email} className="flex items-center gap-2 py-3">
+          <span className="break-all select-all">{email}</span>
+          <CountryFlag country={country} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
