@@ -1,5 +1,5 @@
 import { articleHref } from "@shared/article-languages";
-import { currentEntries, guideDate } from "@shared/guides";
+import { guideUpdated, currentEntries, guideDate } from "@shared/guides";
 import { Link } from "wouter";
 import { Calendar } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -113,12 +113,12 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
             className={`text-muted-foreground mb-4 ${featured ? "text-base line-clamp-3" : "text-sm line-clamp-2"}`}
             data-testid={`text-description-${article.id}`}
           >
-            {next ? guideDate(next, lang) + " · " + next.title : article.description}
+            {next?.title ? guideDate(next, lang) + " · " + next.title : article.description}
           </p>
           <div className="flex items-center gap-4 text-sm text-muted-foreground">
             <span className="flex items-center gap-1">
               <Calendar className="h-4 w-4" />
-              {article.guideUpdate?.updatedAt && (lang === "en" ? "Updated " : lang === "es" ? "Actualizado " : "Atualizado ")}{timeAgo}
+              {article.guideUpdate?.updatedAt ? guideUpdated(lang, timeAgo) : timeAgo}
             </span>
             {article.source && (
               <span className="truncate" data-testid={`text-source-${article.id}`}>

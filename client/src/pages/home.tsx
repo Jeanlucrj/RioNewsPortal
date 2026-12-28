@@ -53,7 +53,6 @@ export default function Home() {
   const { data: guides = [] } = useQuery<NewsArticle[]>({
     queryKey: ["/api/news/guides", lang],
     queryFn: () => fetch(withLangParam("/api/news/guides", lang)).then((r) => (r.ok ? r.json() : [])),
-    placeholderData: keepPreviousData,
     staleTime: 10 * 60 * 1000,
     refetchInterval: 10 * 60 * 1000,
   });
