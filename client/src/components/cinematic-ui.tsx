@@ -66,17 +66,33 @@ export function cameraStyle(plan?: PhotoMotion): CSSProperties {
   const { x = 50, y = 45, shot = "reveal" } = plan ?? {};
   const pan = shot === "pan-left" ? 1 : shot === "pan-right" ? -1 : 0;
   const portrait = shot === "portrait";
-  const scale = portrait ? 1.085 : pan ? 1.17 : 1.24;
-  const dx = pan ? -6 * pan : (50 - x) * (portrait ? 0.065 : 0.20);
-  const dy = (50 - y) * (portrait ? 0.065 : 0.15);
-  // Reduce travel and zoom together so a pan never exposes an edge of the photo.
-  const frame = (tx: number, ty: number, zoom: number) =>
-    `translate3d(calc(${tx}% * var(--camera-strength, 1)), calc(${ty}% * var(--camera-strength, 1)), 0) scale(calc(1 + ${zoom - 1} * var(--camera-strength, 1)))`;
-  const close = frame(dx, dy, scale);
-  const wide = frame(5 * pan, 0, pan ? 1.14 : 1.01);
+  // Follow the planned focal point through a curved dolly shot. Leave crop
+  // margin at each keyframe for the perspective change and lateral travel.
+  const direction = pan || (x < 50 ? -1 : 1);
+  const clamp = (v: number, limit: number) => Math.max(-limit, Math.min(limit, v));
+  const dx = pan ? -8 * pan : clamp((50 - x) * .32 - 5 * direction, 11);
+  const dy = clamp((50 - y) * .28 - 3, 8);
+  const frame = (tx: number, ty: number, zoom: number, yaw: number, pitch: number) => {
+    const travel = (v: number, unit: string) => `calc(${v}${unit} * var(--camera-strength, 1))`;
+    return [
+      "perspective(1900px)",
+      `translate3d(${travel(tx, "%")}, ${travel(ty, "%")}, 0)`,
+      `rotateY(${travel(yaw, "deg")}) rotateX(${travel(pitch, "deg")})`,
+      `scale(calc(1 + ${zoom} * var(--camera-strength, 1)))`,
+    ].join(" ");
+  };
+  const close = portrait
+    ? frame(clamp((50 - x) * .14, 6), clamp((50 - y) * .14, 6), .21, 0, 0)
+    : frame(dx, dy, pan ? .32 : .46, 3 * direction, -2);
+  const arc = portrait
+    ? frame(clamp((50 - x) * .08, 3), clamp((50 - y) * .08, 3), .12, 0, 0)
+    : frame(dx * .5 + (pan ? 4 : 2) * direction, dy * .5 + 3, pan ? .24 : .22, .6 * direction, .5);
+  const wide = portrait ? frame(0, 0, .03, 0, 0)
+    : frame((pan ? 8 : 1) * direction, 0, pan ? .25 : .06, -direction, 0);
   return {
     objectPosition: `${x}% ${y}%`,
     "--camera-start": shot === "approach" ? wide : close,
+    "--camera-arc": arc,
     "--camera-end": shot === "approach" ? close : wide,
   } as CSSProperties;
 }

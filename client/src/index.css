@@ -546,12 +546,13 @@
   }
 
   @keyframes editorialCamera {
-    from { transform: var(--camera-start); }
+    from { transform: var(--camera-start); animation-timing-function: cubic-bezier(.33, .04, .66, .61); }
+    50% { transform: var(--camera-arc); animation-timing-function: cubic-bezier(.34, .39, .67, .96); }
     to { transform: var(--camera-end); }
   }
 
   .editorial-camera {
-    animation: editorialCamera 10s cubic-bezier(.25, .1, .75, .9) infinite alternate;
+    animation: editorialCamera 10s linear infinite alternate;
   }
 
   @media (prefers-reduced-motion: reduce) {
