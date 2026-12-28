@@ -7,9 +7,22 @@ import { translateArticlesList, translateEventsList } from "../../server/service
 import { storage } from "../../server/storage.js";
 import { ensureDiningPicks } from "../../server/services/dining-picks.js";
 import { preparePhotoMotion } from "../../server/services/photo-motion.js";
+import { fillMissingTranslations } from "../../server/services/article-versions.js";
 
 export const POST = handleSchedule(async (metadata) => {
   console.log(`⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()}`);
+  const translations = storage.getOriginalArticles(5000)
+    .then(articles => fillMissingTranslations(
+      articles.filter(article => article.source === "Olá Carioca"),
+      metadata.scheduledAt.getTime()
+    ))
+    .then(result => console.log("[newsroom-translations]", JSON.stringify(result)))
+    .catch(() => console.warn("Falha ao completar traduções da redação"));
+  // Only the top-of-hour run also refreshes feeds, events and other hourly tasks.
+  if (metadata.scheduledAt.getUTCMinutes() !== 0) {
+    await translations;
+    return;
+  }
   const rssService = new RSSService();
   const eventsService = new EventsService();
 
@@ -21,6 +34,7 @@ export const POST = handleSchedule(async (metadata) => {
     }),
     ensureDiningPicks().catch(() => console.warn("Falha ao preparar destaques da Riotur")),
     preparePhotoMotion().catch(() => console.warn("Falha ao preparar movimentos de fotos")),
+    translations,
   ]);
   const saved = await storage.saveNews([...articles, ...metroArticles]);
   await eventsService.syncExternalEvents().catch((err) =>

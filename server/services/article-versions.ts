@@ -58,7 +58,7 @@ export async function fillMissingTranslations(articles: NewsArticle[], timestamp
   // Prioritize recent stories but rotate two slots so failed editions cannot block the queue.
   const batch = pending.slice(0, 2);
   const rest = pending.slice(2);
-  const tick = Math.floor(timestamp / 600000);
+  const tick = Math.floor(timestamp / (15 * 60_000));
   for (let i = 0; i < Math.min(2, rest.length); i++) batch.push(rest[(2 * tick + i) % rest.length]);
   const results = await Promise.allSettled(batch.map(({ article, lang }) => translateSingleArticle(article, lang)));
   const completed = results.filter(r => r.status === "fulfilled" && r.value.complete).length;
