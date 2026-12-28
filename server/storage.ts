@@ -5,6 +5,7 @@ import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSub
 import { eq, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
+import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
 import { newsKey } from "./services/news-key.js";
 import { isGenericShareImage } from "./services/ge-image.js";
 
@@ -519,6 +520,8 @@ export class MemStorage implements IStorage {
         and(
           eq(newsArticlesTable.isDraft, false),
           eq(newsArticlesTable.isManual, true),
+          eq(newsArticlesTable.source, "Olá Carioca"),
+          sql`${newsArticlesTable.publishedAt} <= now()`,
           sql`length(trim(${newsArticlesTable.content})) >= 300`,
           since ? gte(newsArticlesTable.publishedAt, since) : undefined
         )
@@ -612,7 +615,7 @@ export class MemStorage implements IStorage {
 
     await db.insert(newsArticlesTable).values(newsData);
 
-    if (!newsData.isDraft) {
+    if (publishedByNewsroom(newsData)) {
       // Notifica o Google em background (fire and forget)
       seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(newsData.slug || newsData.id)}`, "URL_UPDATED").catch(console.error);
     }
@@ -737,9 +740,9 @@ export class MemStorage implements IStorage {
       throw new Error('Article not found after update');
     }
 
-    if (!updated.isDraft) {
+    if (publishedByNewsroom(updated)) {
       seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(updated.slug || updated.id)}`, "URL_UPDATED").catch(console.error);
-    } else if (current.isDraft === false && updated.isDraft === true) {
+    } else if (publishedByNewsroom(current) && updated.isDraft === true) {
       seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(updated.slug || updated.id)}`, "URL_DELETED").catch(console.error);
     }
 
@@ -750,7 +753,7 @@ export class MemStorage implements IStorage {
     const article = await this.getNewsById(id, true);
     const result = await db.delete(newsArticlesTable).where(eq(newsArticlesTable.id, id));
     
-    if (article && !article.isDraft) {
+    if (article && publishedByNewsroom(article)) {
       seoService.notifyGoogle(`${SITE_URL}/noticia/${encodeURIComponent(article.slug || id)}`, "URL_DELETED").catch(console.error);
     }
     

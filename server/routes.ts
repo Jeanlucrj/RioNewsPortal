@@ -29,6 +29,7 @@ import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
 import { articleVersions, alternates } from "./services/article-versions.js";
 import { seoService } from "./services/seo-service.js";
 import { trackGoogleDelivery, googleDeliveries } from "./services/google-deliveries.js";
+import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
 
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
   res.set("Cache-Control", `public, max-age=30, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
@@ -1045,7 +1046,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
       if (!id) return res.status(400).json({ error: "ID do artigo é obrigatório" });
       const article = await storage.getNewsById(id, true);
       if (!article) return res.status(404).json({ error: "Artigo não encontrado" });
-      if (article.isDraft || !article.isManual) {
+      if (!publishedByNewsroom(article)) {
         return res.status(400).json({ error: "Apenas matérias originais publicadas podem ser reindexadas." });
       }
       const baseUrl = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
@@ -1661,8 +1662,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   // ========== RSS FEED ==========
   app.get("/rss.xml", async (req, res) => {
     try {
-      const originalArticles = await storage.getOriginalArticles(50);
-      const articles = originalArticles.length > 0 ? originalArticles : await storage.getNews(undefined, 50, 0);
+      const articles = await storage.getOriginalArticles(50);
       const baseUrl = (process.env.SITE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
 
       const items = articles.map(a => {

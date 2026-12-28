@@ -1,6 +1,7 @@
 import { currentEntries, guideDate, guideLink } from "../shared/guides.js";
 import { articleLocales, CATEGORY_LABELS, isSupportedLang, LANG_OG_LOCALES, type SupportedLang } from "../shared/article-languages.js";
 import { alternates, articleVersions, type Version } from "./services/article-versions.js";
+import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
 
 function escAttr(value: string): string {
   return String(value || "")
@@ -651,7 +652,7 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
 
   const baseUrl = getBaseUrl(req);
   const slugOrId = article.slug || article.id;
-  const isOriginal = Boolean(article.isManual && article.content && article.content.trim().length >= 300);
+  const isOriginal = Boolean(publishedByNewsroom(article) && article.content && article.content.trim().length >= 300);
   const requestedRaw = String(req.query?.lang || "").toLowerCase().trim();
   const requested: SupportedLang = isSupportedLang(requestedRaw) ? requestedRaw : "pt";
   let versions: Version[] = [];
