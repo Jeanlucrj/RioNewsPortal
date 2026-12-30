@@ -9,7 +9,7 @@ import { AdSlot } from "@/components/ad-slot";
 import { ReadingProgressBar, RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/components/cinematic-ui";
 import type { NewsArticle } from "@shared/schema";
 import { articleHref, articleLocales } from "@shared/article-languages";
-import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
+import { getDefaultImage } from "@/lib/image-service";
 import { sanitizeHtml } from "@/lib/sanitize";
 import { Calendar, Clock, ExternalLink, Share2, Copy, Check, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,6 +105,7 @@ export default function Article() {
   const [, params] = useRoute("/noticia/:id");
   const articleId = params?.id ? decodeURIComponent(params.id) : undefined;
   const [copied, setCopied] = useState(false);
+  const [failedHeroSrc, setFailedHeroSrc] = useState<string | null>(null);
   const [fontSize, setFontSize] = useState<ArticleFontSize>(readInitialFontSize);
   const { lang, t, categoryLabel, dateLocale } = useLanguage();
 
@@ -387,10 +388,10 @@ export default function Article() {
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/40 to-transparent" />
             </div>
-          ) : (
+          ) : article.imageUrl && failedHeroSrc !== article.imageUrl ? (
             <div className="relative mb-8 rounded-xl overflow-hidden shadow-lg ring-1 ring-border/50">
               <img
-                src={heroImage}
+                src={article.imageUrl}
                 alt={article.title}
                 width={1200}
                 height={675}
@@ -398,17 +399,19 @@ export default function Article() {
                 fetchPriority="high"
                 className="w-full h-auto max-h-96 object-cover article-cover-settle"
                 data-testid="img-article-hero"
-                onError={(e) => {
+                onLoad={(e) => {
                   const img = e.currentTarget;
-                  if (img.dataset.fallbackApplied) return;
-                  img.dataset.fallbackApplied = "1";
-                  const fallback = getDefaultImage(article.category, article.title, article.description);
-                  img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+                  if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                    setFailedHeroSrc(article.imageUrl || null);
+                  }
+                }}
+                onError={() => {
+                  setFailedHeroSrc(article.imageUrl || null);
                 }}
               />
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
             </div>
-          )}
+          ) : null}
 
           {article.guideUpdate && (
             <section className="mb-8 rounded-xl border border-primary/30 bg-card p-5" aria-labelledby="guide-program">

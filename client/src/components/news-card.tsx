@@ -1,12 +1,13 @@
+import { useState } from "react";
 import { articleHref } from "@shared/article-languages";
 import { guideUpdated, currentEntries, guideDate } from "@shared/guides";
 import { Link } from "wouter";
-import { Calendar } from "lucide-react";
+import { Calendar, Newspaper } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle } from "@shared/schema";
 import { formatDistanceToNow } from "date-fns";
-import { getDefaultImage, FALLBACK_RIO_IMAGE } from "@/lib/image-service";
+import { getDefaultImage } from "@/lib/image-service";
 import { useLanguage, prefetchArticle } from "@/lib/i18n";
 import { EditorialVideoLayer, TiltCard3D, isNewsroomArticle } from "@/components/cinematic-ui";
 
@@ -30,8 +31,21 @@ const categoryColors: Record<string, string> = {
   "regiao-metropolitana": "bg-rose-600 hover:bg-rose-700 text-white border-0",
 };
 
+const categoryPlaceholderGradients: Record<string, string> = {
+  cultura: "from-purple-950/90 via-purple-900/50 to-background",
+  esportes: "from-green-950/90 via-green-900/50 to-background",
+  shows: "from-pink-950/90 via-pink-900/50 to-background",
+  gastronomia: "from-orange-950/90 via-orange-900/50 to-background",
+  internacional: "from-blue-950/90 via-blue-900/50 to-background",
+  "vida-noturna": "from-indigo-950/90 via-indigo-900/50 to-background",
+  geral: "from-cyan-950/90 via-cyan-900/50 to-background",
+  cidade: "from-teal-950/90 via-teal-900/50 to-background",
+  "regiao-metropolitana": "from-rose-950/90 via-rose-900/50 to-background",
+};
+
 export function NewsCard({ article, guideHighlight, featured = false, cinematicVideo = false, onClick }: NewsCardProps) {
   const { lang, categoryLabel, dateLocale } = useLanguage();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const timeAgo = formatDistanceToNow(new Date(article.guideUpdate?.updatedAt || article.publishedAt), {
     addSuffix: true,
@@ -40,14 +54,15 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
 
   const agenda = currentEntries(article.guideUpdate);
   const next = agenda.find(e => e.slug === guideHighlight) || agenda[0];
-  const imageUrl = article.imageUrl || getDefaultImage(
-    article.category,
-    article.title,
-    article.description
-  );
+  const isRedacao = isNewsroomArticle(article);
+  const rawImageUrl = article.imageUrl?.trim() || "";
+  const imageUrl = isRedacao
+    ? (rawImageUrl || getDefaultImage(article.category, article.title, article.description))
+    : rawImageUrl;
+  const showExternalPlaceholder = !isRedacao && (!imageUrl || failedSrc === imageUrl);
+  const displaySource = article.source === "Diário do Carioca" ? "Olá Carioca" : article.source;
 
   const slugOrId = article.slug || article.id;
-  const isRedacao = isNewsroomArticle(article);
   const enableVideo = Boolean(cinematicVideo || isRedacao);
 
   const content = (
@@ -69,6 +84,16 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
               className="w-full h-full"
               imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.06]"
             />
+          ) : showExternalPlaceholder ? (
+            <div
+              className={`flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br ${categoryPlaceholderGradients[article.category] || categoryPlaceholderGradients.geral} px-4 text-center`}
+              data-testid={`placeholder-article-${article.id}`}
+            >
+              <Newspaper className="h-8 w-8 text-white/45" aria-hidden="true" />
+              <span className="text-xs font-medium tracking-wide uppercase text-white/70 truncate max-w-full">
+                {displaySource || categoryLabel(article.category)}
+              </span>
+            </div>
           ) : (
             <img
               src={imageUrl}
@@ -79,18 +104,12 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
               data-testid={`img-article-${article.id}`}
               onLoad={(e) => {
                 const img = e.currentTarget;
-                if ((img.naturalWidth <= 10 || img.naturalHeight <= 10) && !img.dataset.fallbackApplied) {
-                  img.dataset.fallbackApplied = "1";
-                  const fallback = getDefaultImage(article.category, article.title, article.description);
-                  img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+                if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                  setFailedSrc(imageUrl);
                 }
               }}
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.dataset.fallbackApplied) return;
-                img.dataset.fallbackApplied = "1";
-                const fallback = getDefaultImage(article.category, article.title, article.description);
-                img.src = img.src === fallback ? FALLBACK_RIO_IMAGE : fallback;
+              onError={() => {
+                setFailedSrc(imageUrl);
               }}
             />
           )}

@@ -116,6 +116,38 @@ function isValidOriginalPhoto(url?: string | null, mime?: string | null): boolea
   return true;
 }
 
+async function isImageReachable(url: string): Promise<boolean> {
+  try {
+    const head = await fetch(url, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5_000),
+      headers: {
+        "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)",
+        Accept: "image/*",
+      },
+    });
+    const ct = (head.headers.get("content-type") || "").toLowerCase();
+    if (head.headers.get("cf-mitigated")) return false;
+    if (head.ok && ct.startsWith("image/") && !ct.includes("svg")) return true;
+    if (head.status !== 405 && head.status !== 501) return false;
+
+    const range = await fetch(url, {
+      method: "GET",
+      signal: AbortSignal.timeout(5_000),
+      headers: {
+        "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)",
+        Accept: "image/*",
+        Range: "bytes=0-0",
+      },
+    });
+    const rangeCt = (range.headers.get("content-type") || "").toLowerCase();
+    if (range.headers.get("cf-mitigated")) return false;
+    return range.ok && rangeCt.startsWith("image/") && !rangeCt.includes("svg");
+  } catch {
+    return false;
+  }
+}
+
 function parseWpDate(dateGmt?: string | null, dateLocal?: string | null): number {
   if (dateGmt) {
     const iso = dateGmt.endsWith("Z") ? dateGmt : `${dateGmt}Z`;
@@ -201,6 +233,9 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
     if (Number.isNaN(publishedMs)) continue;
     if (nowMs - publishedMs > maxAgeMs || publishedMs - nowMs > maxFutureMs) continue;
 
+    // Skip sources that block direct image loading (e.g. Cloudflare 403 challenge returning HTML)
+    if (!imageUrl || !(await isImageReachable(imageUrl))) continue;
+
     const title = stripHtml(post.title.rendered);
     if (!title) continue;
 
@@ -238,9 +273,10 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
       author: undefined,
       tags,
     });
+    if (articles.length >= 10) break;
   }
 
-  return articles.slice(0, 10);
+  return articles;
 }
 
 async function fetchPageOgImage(url: string): Promise<string | undefined> {
@@ -315,7 +351,7 @@ async function fetchOSaoGoncaloPosts(): Promise<NewsArticle[]> {
       const cleanLink = String(item.link).replace(/#.*$/, "").replace(/\/$/, "");
       const imageUrl = await fetchPageOgImage(cleanLink);
       // Never invent or substitute stock photos on original news
-      if (!imageUrl) return null;
+      if (!imageUrl || !(await isImageReachable(imageUrl))) return null;
 
       const title = stripHtml(String(item.title));
       if (!title) return null;
