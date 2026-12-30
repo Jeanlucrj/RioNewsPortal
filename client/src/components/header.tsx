@@ -14,24 +14,13 @@ import { BreakingNewsTicker } from "@/components/breaking-news-ticker";
 import { WeatherWidget } from "@/components/weather-widget";
 import { SportsScores } from "@/components/sports-scores";
 import { BrandLogo } from "@/components/brand-logo";
-import { useLanguage, prefetchCategory, type SupportedLang } from "@/lib/i18n";
+import { useLanguage, prefetchCategory } from "@/lib/i18n";
 import { ALL_LANGS, LANG_META } from "@shared/article-languages";
 import type { NewsCategory } from "@shared/schema";
 
 const SHOW_SPORTS_SCORES = false;
 
-const METRO_SHORT_LABELS: Record<SupportedLang, string> = {
-  pt: "Metropolitana",
-  en: "Metro",
-  es: "Metro",
-  it: "Metro",
-  fr: "Métro",
-  ru: "Агломер.",
-  zh: "大都市",
-  hi: "मेट्रो",
-};
-
-const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<SupportedLang, string>; isMetro?: boolean }[] = [
+const categoryIds: { id: NewsCategory; color: string; isMetro?: boolean }[] = [
   { id: "cidade", color: "primary" },
   { id: "cultura", color: "cultura" },
   { id: "esportes", color: "esportes" },
@@ -43,7 +32,6 @@ const categoryIds: { id: NewsCategory; color: string; shortLabel?: Record<Suppor
   {
     id: "regiao-metropolitana",
     color: "regiao-metropolitana",
-    shortLabel: METRO_SHORT_LABELS,
     isMetro: true,
   },
 ];
@@ -106,14 +94,7 @@ export function Header() {
                     data-testid={`link-category-${cat.id}`}
                     title={categoryLabel(cat.id)}
                   >
-                    {cat.shortLabel ? (
-                      <>
-                        <span className="2xl:hidden">{cat.shortLabel[lang]}</span>
-                        <span className="hidden 2xl:inline">{categoryLabel(cat.id)}</span>
-                      </>
-                    ) : (
-                      categoryLabel(cat.id)
-                    )}
+                    {categoryLabel(cat.id)}
                     {isActive(`/categoria/${cat.id}`) && (
                       <span
                         className="absolute bottom-0 left-0 right-0 h-0.5"

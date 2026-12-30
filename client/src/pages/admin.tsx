@@ -138,7 +138,7 @@ interface AdminStats {
 
 const CATEGORIES = [
   { value: "cidade", label: "Cidade" },
-  { value: "regiao-metropolitana", label: "Região Metropolitana" },
+  { value: "regiao-metropolitana", label: "Grande Rio" },
   { value: "geral", label: "Geral" },
   { value: "esportes", label: "Esportes" },
   { value: "cultura", label: "Cultura" },
@@ -498,7 +498,7 @@ export default function Admin() {
     gastronomia: "Gastron.",
     internacional: "Internac.",
     "vida-noturna": "Noite",
-    "regiao-metropolitana": "Metrop.",
+    "regiao-metropolitana": "Grande Rio",
   };
 
   const chartByCategory = useMemo(() => {
