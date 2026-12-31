@@ -515,7 +515,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
 
 
   // Sync RSS feeds to database
-  app.post("/api/news/sync-rss", async (req, res) => {
+  app.post("/api/news/sync-rss", requireAuth, async (req, res) => {
     try {
       const articles = await rssService.fetchAllRSSFeeds();
       const savedCount = await storage.saveNews(articles);
@@ -1335,7 +1335,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   });
 
   // Fix Gazeta do Povo in Esportes
-  app.post("/api/news/fix-gazeta", async (req, res) => {
+  app.post("/api/news/fix-gazeta", requireAuth, async (req, res) => {
     try {
       const { db } = await import("../db/index.js");
       const { newsArticles } = await import("../shared/schema.js");
@@ -1358,7 +1358,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   });
 
   // Clear cache endpoint (for manual refresh)
-  app.post("/api/cache/clear", async (req, res) => {
+  app.post("/api/cache/clear", requireAuth, async (req, res) => {
     try {
       await storage.clearCache();
       res.json({ message: "Cache cleared successfully" });
@@ -1368,24 +1368,26 @@ ${editions.map(({ article, lang, url }) => `  <url>
     }
   });
 
-  // Recategorize all articles in DB using improved categorization logic
-  app.post("/api/news/recategorize", async (req, res) => {
+  // Recategorize non-manual articles in DB using improved categorization logic
+  app.post("/api/news/recategorize", requireAuth, async (req, res) => {
     try {
       const { db } = await import("../db/index.js");
       const { newsArticles } = await import("../shared/schema.js");
-      const { detectCategory } = await import("../shared/categorization.js");
+      const { resolveCorrectCategory } = await import("../shared/categorization.js");
       const { eq } = await import("drizzle-orm");
 
-      const allArticles = await db.select().from(newsArticles);
+      const allArticles = await db.select().from(newsArticles).where(eq(newsArticles.isManual, false));
       let changed = 0;
       const changes: { title: string; from: string; to: string }[] = [];
 
       for (const article of allArticles) {
-        const newCategory = detectCategory(
-          article.title,
-          article.description,
-          article.source
-        );
+        const newCategory = resolveCorrectCategory({
+          title: article.title,
+          description: article.description,
+          source: article.source,
+          category: article.category as any,
+          isManual: article.isManual,
+        });
 
         if (newCategory !== article.category) {
           await db.update(newsArticles)
@@ -1414,7 +1416,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
   });
 
   // Sync external events (Sympla + Eventbrite)
-  app.post("/api/events/sync", async (req, res) => {
+  app.post("/api/events/sync", requireAuth, async (req, res) => {
     try {
       const result = await eventsService.syncExternalEvents();
       res.json({

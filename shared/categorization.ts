@@ -1,353 +1,1126 @@
 import { type NewsCategory } from "./schema.js";
 
-// Keywords that are unambiguously sports (not also place names)
-const unambiguousSportsKeywords = [
-    "brasileirão", "campeonato brasileiro", "futebol", "escalação", "gol", "estádio",
-    "maracanã", "libertadores", "champions league", "copa do brasil", "placar", "convocação",
-    "palmeiras", "corinthians", "são paulo fc", "grêmio", "atlético",
-    "série a", "série b", "copa sul-americana", "seleção brasileira",
-    "atacante", "zagueiro", "goleiro", "artilheiro",
-    "campeonato carioca", "premier league", "laliga", "la liga", "real madrid", "barcelona",
-    "supercopa", "boxe", "mma", "ufc", "tênis", "tenis", "vôlei", "volei", "basquete", "surfe", "surf",
-    "semifinal", "final do campeonato", "nba", "nfl", "fórmula 1", "formula 1", "são silvestre",
-    "globe soccer", "rei da américa", "rainha da américa", "copinha"
-];
+function normalizeText(input: string): string {
+  return (input || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
 
-// Keywords that are ALSO place names in Rio — require extra sports context to classify as sports
-const ambiguousSportsKeywords = [
-    "botafogo", "flamengo", "fluminense", "vasco"
-];
+function compilePattern(raw: string): RegExp {
+  return new RegExp(`(^|[^a-z0-9])(?:${raw})($|[^a-z0-9])`, "i");
+}
 
-// Context words that confirm sports intent when found alongside ambiguous keywords
-const sportsContextWords = [
-    "jogo", "time", "clube", "gol", "futebol", "partida", "campeonato", "rodada",
-    "escalação", "técnico", "reforço", "contratação", "jogador", "atacante",
-    "zagueiro", "goleiro", "meia", "torcida", "torcedor", "vitória", "derrota",
-    "empate", "classificação", "rebaixamento", "série a", "série b",
-    "brasileirão", "libertadores", "copa", "estádio", "maracanã", "placar",
-    "pênalti", "cartão", "arbitragem", "árbitro", "var",
-    "semifinal", "quartas", "oitavas", "turno",
-    "artilheiro", "capitão", "titular", "reserva", "substituição", "copinha"
-];
+function compileList(patterns: string[]): RegExp[] {
+  return patterns.map(compilePattern);
+}
 
-// Words that strongly indicate the keyword is being used as a place name, not a team
-const placeContextWords = [
-    "bairro", "rua", "avenida", "praia", "zona sul", "zona norte", "zona oeste",
-    "casarão", "desaba", "desabamento", "incêndio", "prédio", "edifício",
-    "morador", "moradores", "comunidade", "favela", "estação", "metrô",
-    "trânsito", "acidente", "operário", "bombeiros", "resgate", "hospital",
-    "delegacia", "assalto", "arrastão", "obra", "prefeitura",
-    "restaurante", "bar", "shopping", "loja", "mercado"
-];
+function countDistinctMatches(text: string, patterns: RegExp[]): number {
+  let count = 0;
+  for (const re of patterns) {
+    if (re.test(text)) count++;
+  }
+  return count;
+}
 
-export const categoryKeywords: Record<Exclude<NewsCategory, "geral">, string[]> = {
-    esportes: [
-        ...unambiguousSportsKeywords,
-        ...ambiguousSportsKeywords,
-    ],
-    shows: [
-        "show de ", "shows", "festival de música", "concerto", "turnê",
-        "ingressos", "setlist", "musical", "rock in rio", "todo mundo no rio",
-        "anuncia show", "em show", "no palco"
-    ],
-    cultura: [
-        "cinema", "filme", "teatro", "exposição de arte", "exposição gratuita",
-        "museu", "literatura", "livro", "livros", "novela", "ator", "atriz",
-        "documentário", "galeria de arte", "obra de arte", "bienal"
-    ],
-    gastronomia: [
-        "restaurante", "restaurantes", "gastronomia", "culinária", "cardápio",
-        "degustação", "vinhos", "vinho", "chef", "comer e beber", "receita fácil",
-        "receita culinária", "receitas fáceis", "petiscos", "botequim", "boteco",
-        "churrascaria", "pizzaria", "hamburgueria", "confeitaria", "padaria",
-        "bistrô", "cafeteria", "cervejaria", "sommelier", "sobremesa",
-        "drinques", "foie gras", "bolo de reis", "cozinha caiçara", "macarronada",
-        "suco de melancia", "gastronômico", "gastronômica"
-    ],
-    internacional: [
-        "estados unidos", "eua", "china", "europa", "rússia", "ucrânia", "irã",
-        "cuba", "venezuela", "trump", "biden", "macron", "putin", "xi jinping",
-        "otan", "onu", "diplomacia", "chanceler", "itamaraty", "relações exteriores",
-        "embaixada", "caxemira", "chile", "argentina", "espanha", "itália", "frança"
-    ],
-    "vida-noturna": [
-        "balada", "vida noturna", "boate", "nightclub", "night club",
-        "pista de dança", "dj set", "open bar", "happy hour", "after office", "after party",
-        "rooftop bar", "bares noturnos", "bar noturno",
-        "festa noturna", "pedra do sal", "rio scenarium", "clubbing",
-        "barzinho", "noite carioca", "noite no rio",
-    ],
-    cidade: [
-        "prefeitura do rio", "prefeitura municipal", "cet-rio", "obras municipais",
-        "manutenção urbana", "pavimentação", "iluminação pública", "calçada",
-        "secretaria municipal", "subprefeitura", "brt", "transcarioca",
-    ],
-    "regiao-metropolitana": [],
-};
+function hasAny(text: string, patterns: RegExp[]): boolean {
+  return patterns.some((re) => re.test(text));
+}
 
-// Map source/API categories to our local categories
-const externalCategoryMapping: Record<string, NewsCategory> = {
-    "esportes": "esportes",
-    "futebol": "esportes",
-    "pop & arte": "cultura",
-    "turismo e viagem": "geral",
-    "economia": "geral",
-    "política": "geral",
-    "mundo": "internacional",
-
-    "business": "geral",
-    "entertainment": "cultura",
-    "environment": "geral",
-    "food": "gastronomia",
-    "health": "geral",
-    "politics": "geral",
-    "science": "geral",
-    "sports": "esportes",
-    "technology": "geral",
-    "top": "geral",
-    "world": "internacional",
-    "tourism": "geral"
-};
-
-// Dedicated sources whose editorial niche is already guaranteed by the feed URL
-export const DEDICATED_FEED_SOURCES = new Set<string>([
-    "GloboEsporte",
-    "Agência Brasil - Esportes",
-    "Gazeta do Povo - Esportes",
-    "Agência Brasil - Cultura",
-    "Gazeta do Povo - Cultura",
-    "O Globo - Cultura",
-    "Veja Rio - Programe-se",
-    "Agenda Cultural Rio de Janeiro",
-    "Veja Rio - Comer & Beber",
-    "Agência Brasil - Internacional",
-    "Prefeitura do Rio",
-    "Prefeitura do Rio - Infraestrutura",
-    "Prefeitura do Rio - Saúde",
-    "Prefeitura do Rio - CET-Rio",
-    "Prefeitura do Rio - BRT",
-    "Prefeitura do Rio - Transportes",
-    "COR-Rio",
-    "COR-Rio - Trânsito",
-    "COR-Rio - Metrô",
-    "COR-Rio - Alerta Rio",
-    "Prefeitura de Niterói",
-    "Prefeitura de São Gonçalo",
-    "Prefeitura de Rio Bonito",
-    "Prefeitura de Tanguá",
-    "O Fluminense",
-    "O São Gonçalo",
-    "Folha do Leste",
-    "Enfoco",
+// ---------------------------------------------------------------------------
+// Hard global overrides: crime, death, accident, fire, assault,
+// investigation, fine, politics and economy ALWAYS go to "geral"
+// for lifestyle / shows — even with "restaurante", "bar", "padaria", "boate".
+//
+// Product-defined rules:
+// - Internacional: nationality/country name alone is not enough; events
+//   occurring in Brazil are NOT Internacional. Wars, attacks and tragedies
+//   abroad stay in Internacional.
+// - Esportes: articles already in Esportes stay there, including death,
+//   accident, contracts, finances and justice involving athletes, coaches,
+//   clubs or foreign national teams. Only clearly non-sports items leave.
+// - Cultura: museums, exhibitions, books, plays and films stay in Cultura
+//   (even with a country name or crime/death topic). Crime, death or
+//   hospitalization OF an artist goes to Geral.
+// - Vida Noturna: keeps "Réveillon no Lago... música" and "Punk wellness".
+// - Conservative re-evaluation: when in doubt, published articles stay in
+//   their current category.
+// ---------------------------------------------------------------------------
+const CRIME_VIOLENCE_PATTERNS = compileList([
+  "assassin[a-z]*",
+  "executad[a-z]*",
+  "execucao|execucoes",
+  "homicidi[a-z]*",
+  "latrocini[a-z]*",
+  "agredid[a-z]*",
+  "agress(?:ao|oes|or|ora|ores|oras|iva|ivo)",
+  "espanc[a-z]*",
+  "esfaque[a-z]*",
+  "balead[a-z]*",
+  "tiros?",
+  "tirotei[a-z]*",
+  "crim[ea][a-z]*",
+  "roub[a-z]*",
+  "assalt[a-z]*",
+  "furt[ao][a-z]*",
+  "arrast(?:ao|oes)",
+  "sequestr[a-z]*",
+  "estupr[a-z]*",
+  "trafic[a-z]*",
+  "milici[a-z]*",
+  "facca[oa]|faccoes",
+  "pres[oa]s?",
+  "pris(?:ao|oes)",
+  "apreens(?:ao|oes)",
+  "apreendid[a-z]*",
+  "polici[a-z]*",
+  "delegaci[a-z]*",
+  "sargent[a-z]*",
+  "algem[a-z]*",
+  "pm|prf|pf|bope",
+  "briga(?:s|m|ram)?",
+  "pancadari[a-z]*",
+  "violenci[a-z]*",
+  "ameac[a-z]*",
+  "mat(?:a|am|ou|aram)",
+  "fraude(?:s)?",
+  "estelionat[a-z]*",
 ]);
 
-const sportsBlacklist = [
-    "nuclear", "militar", "bélico", "armas", "ogivas", "mísseis", "exército",
-    "marinha", "aeronáutica", "defesa nacional", "otan", "nato", "parlamento",
-    "eleições", "diplomacia", "macron", "biden", "trump",
-    "vagas", "emprego", "concurso", "oportunidade",
-    "corpos de", "acidente de lancha", "lancha", "velório", "sepultamento",
-    "assassinado", "assassinada", "homicídio", "esfaquead", "balead", "tiroteio",
-    "frente fria", "previsão do tempo", "meteorológic", "operação especial",
-    "datafolha", "cnpj técnico", "fiscalização em ônibus"
+const DEATH_ACCIDENT_FIRE_PATTERNS = compileList([
+  "mort[eo]s?",
+  "morte(?:s)?",
+  "morre(?:u|ram)?",
+  "falece[a-z]*",
+  "obito(?:s)?",
+  "velori[a-z]*",
+  "sepult[a-z]*",
+  "corpos",
+  "corpo de",
+  "corpo encontrado",
+  "corpo e encontrado",
+  "internad[ao]s?",
+  "estado grave",
+  "hospitalizad[ao]s?",
+  "acident[a-z]*",
+  "atropel[a-z]*",
+  "colis(?:ao|oes|iu)",
+  "naufragi[a-z]*",
+  "afog[a-z]*",
+  "desaparecid[a-z]*",
+  "explos(?:ao|oes)",
+  "explod[a-z]*",
+  "ferid[a-z]*",
+  "incendi[a-z]*",
+  "chamas",
+  "queimad[a-z]*",
+  "bombeir[a-z]*",
+  "desab[a-z]*",
+  "desliz[a-z]*",
+  "soterr[a-z]*",
+  "temporal|temporais",
+  "tempestade(?:s)?",
+  "ciclone(?:s)?",
+  "enchent[a-z]*",
+  "alagament[a-z]*",
+  "apag(?:ao|oes)",
+  "sem luz",
+  "sem energia",
+  "falta de luz",
+  "vazamento(?:s)?",
+  "adutora(?:s)?",
+  "abastecimento de agua",
+  "praias? improprias?",
+  "esmagament[a-z]*",
+  "tumulto(?:s)?",
+  "cancer",
+  "exposicao ao sol",
+  "saude dos idosos",
+  "doente(?:s)?",
+  "interdit[a-z]*",
+  "operacao especial",
+  "operacao reveillon",
+  "operacao tolerancia zero",
+  "esquema de seguranca",
+  "vias? interditadas?",
+  "queda de palco",
+  "palco(?:s)? .*cai(?:u|ram)?",
+  "palco(?:s)? desab[a-z]*",
+  "frente fria",
+  "previsao do tempo",
+  "meteorologic[a-z]*",
+  "emagrecedor(?:es|a|as)?",
+  "intoxicac[a-z]*",
+  "surto(?:s)?",
+  "tragedi[a-z]*",
+]);
+
+const INVESTIGATION_FINE_JUSTICE_PATTERNS = compileList([
+  "investigad[a-z]*",
+  "investigac(?:ao|oes)",
+  "investiga(?:m|r|ra)?",
+  "indiciad[a-z]*",
+  "denunciad[a-z]*",
+  "inquerit[a-z]*",
+  "multa(?:s|d[ao]s?|r|ram)?",
+  "autuad[a-z]*",
+  "punid[a-z]*",
+  "condenad[a-z]*",
+  "procon",
+  "vigilancia sanitaria",
+  "mpf|mprj|mp|stf|stj|tse",
+  "juiz(?:a|es|as)?",
+  "justica",
+  "tribunal|tribunais",
+  "desembargad[a-z]*",
+  "processo(?:s)? judicia[a-z]*",
+  "acao judicial",
+  "decisao judicial",
+  "liminar(?:es)?",
+  "mandado(?:s)?",
+  "cobranca(?:s)? retroativa(?:s)?",
+  "fiscalizac(?:ao|oes)",
+]);
+
+const POLITICS_ECONOMY_PATTERNS = compileList([
+  "lula",
+  "bolsonaro",
+  "moraes",
+  "trump",
+  "biden",
+  "macron",
+  "putin",
+  "xi jinping",
+  "milei",
+  "maduro",
+  "senad[a-z]*",
+  "camara dos deputados",
+  "congresso nacional",
+  "deputad[a-z]*",
+  "vereador(?:es|a|as)?",
+  "governad[a-z]*",
+  "eleic(?:ao|oes)",
+  "eleitor(?:es|a|as|al|ais)?",
+  "posse",
+  "esplanada",
+  "ditadur[a-z]*",
+  "ministeri[a-z]*",
+  "ministro(?:s)?",
+  "plenario",
+  "reforma tributaria",
+  "tribut(?:ar[a-z]*|ario[a-z]*|aria[a-z]*|os)",
+  "imposto(?:s)?",
+  "receita federal",
+  "receita paga",
+  "malha fina",
+  "deficit(?:s)?",
+  "superavit(?:s)?",
+  "orcamento(?:s)?",
+  "tesouro nacional",
+  "inflac(?:ao|oes)",
+  "juros",
+  "selic",
+  "dolar",
+  "ibovespa",
+  "pib",
+  "demiss(?:ao|oes)",
+  "demite(?:m)?|demitid[ao]s?",
+  "greve(?:s)?",
+  "falenci[a-z]*",
+  "recuperacao judicial",
+  "calote(?:s)?",
+  "divida publica",
+  "bolsa de valores",
+  "banco central",
+  "arrecadac(?:ao|oes)",
+  "contas publicas",
+  "cbs|ibs",
+  "datafolha|quaest|ibope",
+  "cnpj tecnico",
+  "cpf",
+  "desvi[ao][a-z]*",
+  "propina(?:s)?",
+  "corrupc(?:ao|oes)",
+  "faturamento(?:s)?",
+  "startup(?:s)?",
+  "videogame(?:s)?",
+  "discurso de odio",
+  "lei (?:que|do|da|de)",
+  "projeto de lei",
+  "tarifa(?:s)?",
+  "desempreg[a-z]*",
+  "economia",
+]);
+
+const HARD_GERAL_PATTERNS = [
+  ...CRIME_VIOLENCE_PATTERNS,
+  ...DEATH_ACCIDENT_FIRE_PATTERNS,
+  ...INVESTIGATION_FINE_JUSTICE_PATTERNS,
+  ...POLITICS_ECONOMY_PATTERNS,
 ];
 
-const sportsStrictTragedyOnly = [
-    "corpos de", "acidente de lancha", "frente fria", "previsão do tempo", "meteorológic"
-];
+// Clearly NON-SPORTS headlines that should leave Esportes.
+// Athletes/coaches/clubs deaths, accidents, contracts, finances and justice STAY in Esportes.
+const SPORTS_CLEARLY_NON_SPORTS_PATTERNS = compileList([
+  "(?:avenida|av\\.?|rodovia)\\s+ayrton senna",
+  "onda de calor",
+  "apag(?:ao|oes)",
+  "sem luz",
+  "sem energia",
+  "falta de luz",
+  "queda de palco",
+  "palco(?:s)? .*cai(?:u|ram)?",
+  "palco(?:s)? desab[a-z]*",
+  "frente fria",
+  "previsao do tempo",
+  "meteorologic[a-z]*",
+  "define ministros",
+  "esplanada",
+  "marina silva|marina sem pasta",
+  "data centers",
+  "eletricistas",
+  "metro de sao paulo",
+  "voos? cancelados?",
+  "incendio em conteiner",
+  "aeroporto internacional de guarulhos",
+  "datafolha|quaest|ibope",
+  "cnpj tecnico",
+  "procurado por tentar matar",
+  "fiscalizacao em onibus",
+  "reforma tributaria",
+  "imposto de renda",
+  "malha fina",
+]);
 
-// Hard safety guard so crime, tragedy, politics, tax, weather and utilities NEVER land in lifestyle tabs
-const lifestyleBlacklist = [
-    "assassinado", "assassinada", "assassinato", "homicídio", "latrocínio",
-    "esfaquead", "balead", "tiros", "tiroteio", "morto", "morta", "mortos", "mortes",
-    "morre ", "morreu", "esmagamento", "tumulto", "acidente", "atropelad", "corpos",
-    "desaparecid", "preso", "presa", "prisão", "prisões", "apreensão", "apreensões",
-    "tráfico", "traficante", "delegacia", "polícia", "policial", "policiais",
-    "sargento", "crime", "criminoso", "sequestr", "assalto", "arrastão", "roubo", "algema", "pm de folga",
-    "emagrecedor", "câncer", "doente", "saúde dos idosos", "exposição ao sol",
-    "imposto de renda", "malha fina", "receita federal", "receita paga", "reforma tributária",
-    "tributa", "tributário", "déficit", "tesouro", "cobrança retroativa", "cpf",
-    "cbs", "ibs", "startups", "pib", "juros", "inflação", "bolsa ", "banco ",
-    "mpf", "stf", "juiz", "juíza", "justiça", "tribunal", "processo", "cobrado",
-    "moraes", "bolsonaro", "lula", "posse", "esplanada", "ditadura", "senado", "câmara",
-    "ciclone", "temporal", "temporais", "tempestade", "chuvas", "fortes chuvas",
-    "alagamento", "apagão", "apagões", "sem luz", "sem energia", "falta de luz",
-    "vazamento", "adutora", "abastecimento de água", "praias impróprias",
-    "interditada", "interdição", "vias interditadas", "esquema de segurança",
-    "operação tolerância zero", "operação réveillon", "fechada", "fechado",
-    "metrô", "metrôrio", "operação especial", "viagem de réveillon",
-    "reconciliação", "namoro", "beijos", "zoa seguidores", "vaquinha", "detona",
-    "abandono paterno", "bilheteria dos cinemas", "discurso de ódio"
-];
+// Sports entities (clubs, athletes, coaches, leagues, national teams)
+const SPORTS_ENTITY_PATTERNS = compileList([
+  "brasileirao",
+  "campeonato brasileiro",
+  "campeonato carioca",
+  "futebol",
+  "escalac(?:ao|oes)",
+  "gols?",
+  "estadios?",
+  "maracana",
+  "libertadores",
+  "champions league",
+  "copa do brasil",
+  "copa do mundo",
+  "supercopa",
+  "placar(?:es)?",
+  "convocac(?:ao|oes)",
+  "palmeiras",
+  "corinthians",
+  "sao paulo fc",
+  "gremio",
+  "atletico(?:-mg|-pr)?",
+  "cruzeiro",
+  "fortaleza",
+  "avai",
+  "bahia",
+  "internacional:",
+  "serie a|serie b",
+  "copa sul-americana",
+  "selecao(?: brasileira| da | mexicana| argentina| francesa| espanhola| portuguesa| inglesa| alema)?",
+  "atacantes?",
+  "zagueiros?",
+  "goleiros?",
+  "artilheiros?",
+  "tecnicos?",
+  "treinadores?",
+  "jogadores?|jogadoras?",
+  "atletas?",
+  "clubes?",
+  "times?",
+  "semifina(?:l|is)",
+  "final do campeonato",
+  "premier league",
+  "laliga|la liga",
+  "real madrid",
+  "barcelona",
+  "manchester city|manchester united",
+  "psg|bayern|juventus|fiorentina|fenerbahce",
+  "guardiola|klopp|ancelotti|filipe luis|vojvoda|abel ferreira|leonardo jardim",
+  "sabalenka|medina|neymar|messi|cristiano ronaldo|maradona|diogenes|courtois|vini jr|gabigol|zico",
+  "nba|nbb|nfl|ufc|mma",
+  "formula 1|f1",
+  "boxe",
+  "tenis|wta|atp|us open",
+  "volei",
+  "basquete",
+  "surfe?",
+  "sao silvestre",
+  "copinha",
+  "globe soccer",
+  "bola de ouro",
+  "rei da america|rainha da america",
+  "playoffs?",
+  "commanders|vikings",
+  "desfalca",
+]);
 
-// Specifically prevent "Receita Federal" / financial "receita" from triggering gastronomia
-const gastronomyFinanceBlacklist = [
-    "receita federal", "receita paga", "malha fina", "imposto", "tributo",
-    "tribut", "fiscal", "arrecadação", "orçamento", "déficit", "tesouro",
-    "faturamento", "lucro", "vendas de natal", "videogame", "emagrecedor"
-];
+// Extra non-lifestyle guards
+const SHOWS_EXTRA_BLOCK_PATTERNS = compileList([
+  "transito",
+  "transporte(?:s)?",
+  "prefeit[a-z]*",
+  "shows? de fogos",
+  "montagem do palco",
+  "reconciliacao",
+  "namoro|namorando",
+  "aos beijos",
+  "zoa seguidores",
+  "vaquinha",
+  "abandono paterno",
+  "detona",
+  "retirada de show",
+  "show adiado",
+  "show cancelado",
+  "bilheteria dos cinemas",
+  "cacau show",
+  "ex-consultora",
+  "em mesquita",
+  "discurso de odio",
+  "palco da posse",
+  "show de bola",
+  "show de horrores",
+  "picanha de lula",
+]);
 
-// Prevent domestic Brazilian politics/weather/crime from landing in internacional
-const domesticNonInternationalTerms = [
-    "ministro moraes", "alexandre de moraes", "bolsonaro", "lula",
-    "resoluções de ano novo", "evitar a ressaca", "fogos de artifício",
-    "previsão do tempo", "fim do mundo", "como escolhas de lula"
-];
+const VIDA_NOTURNA_EXTRA_BLOCK_PATTERNS = compileList([
+  "tragedi[a-z]*",
+  "cancela(?:m|da|do|das|dos|r)?",
+  "restring[a-z]*",
+  "cobra estatua",
+  "evitar a ressaca",
+  "transito",
+  "transporte(?:s)?",
+  "metro",
+  "prefeit[a-z]*",
+]);
 
-function matchKeyword(text: string, keyword: string): boolean {
-    const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`(^|[^\\wÀ-ÿ])${escapedKeyword}([^\\wÀ-ÿ]|$)`, 'i');
-    return regex.test(text);
+const CULTURA_EXTRA_BLOCK_PATTERNS = compileList([
+  "reconciliacao",
+  "namoro|namorando",
+  "aos beijos",
+  "zoa seguidores",
+  "vaquinha",
+  "abandono paterno",
+  "detona",
+  "em mesquita",
+  "picanha de lula",
+  "estado grave",
+  "internad[ao]s?",
+  "hospitalizad[ao]s?",
+  "causa da morte de",
+  "famosos que morreram",
+  "morreram em",
+  "morre(?:u)? .* aos \\d+",
+  "falt[ao] de energia",
+  "hormonios|perimenopausa",
+  "exposicao ao sol|exposicao solar",
+]);
+
+// Museums, exhibitions, books, plays, films and series stay in Cultura
+// even when they mention a country name or crime/death as the topic.
+const CULTURA_WORK_PATTERNS = compileList([
+  "pecas? de teatro",
+  "pecas? sobre",
+  "livros? sobre",
+  "livros? de",
+  "livros? do ano",
+  "nova edicao",
+  "reeditad[ao]s?",
+  "biografias?",
+  "filmes? sobre",
+  "documentarios? sobre",
+  "series? sobre",
+  "ganha(?:m)? exposicao",
+  "exposic(?:ao|oes)(?! ao sol| solar)",
+  "megaexposicao",
+  "sou o outro do outro",
+  "es devlin",
+  "maior museu",
+  "museus?",
+  "ccbb",
+  "bibliotecas?",
+  "estreia(?:m)? no rio|estreia(?:m)? nos cinemas|estreia(?:m)? em",
+  "mostra(?:s)? de cinema|mostra(?:s)? de arte",
+  "retrospectiva(?:s)? de",
+  "emily em paris",
+  "bridgerton",
+  "harry potter",
+  "bilheteria dos cinemas",
+  "patria transforma",
+  "tributo a nara leao",
+]);
+
+// Events occurring in Brazil are NOT Internacional even with foreign nationality/country
+const BRAZIL_LOCATION_PATTERNS = compileList([
+  "copacabana",
+  "ipanema",
+  "leblon",
+  "lapa",
+  "barra da tijuca",
+  "tijuca",
+  "galeao",
+  "santos dumont",
+  "maracana",
+  "niteroi",
+  "sao goncalo",
+  "marica",
+  "buzios",
+  "petropolis",
+  "angra dos reis",
+  "rio de janeiro",
+  "no rio",
+  "em sp",
+  "sao paulo",
+  "guarulhos",
+  "brasilia",
+  "belo horizonte",
+  "em bh",
+  "salvador",
+  "recife",
+  "curitiba",
+  "porto alegre",
+  "manaus",
+  "foz do iguacu",
+  "florianopolis",
+  "goiania",
+  "belem",
+  "maceio",
+  "no brasil",
+  "em territorio brasileiro",
+  "policia federal",
+  "prf",
+  "receita federal",
+  "ministro moraes|alexandre de moraes",
+  "bolsonaro",
+  "escolhas de lula",
+  "marina silva",
+  "foro de sao paulo",
+  "banco do brasil",
+  "prefeitur[a-z]*",
+  "governo estadual",
+  "governo do (?:piaui|rio|parana|ceara|maranhao|para|amazonas|espirito santo|rio grande|mato grosso)",
+  "governo de (?:sp|mg|rj|ba|pr|rs|sc|pe|ce|go|df)",
+  "ministerio",
+  "ibovespa",
+  "b3",
+  "consorcio",
+  "centro de sp",
+  "nunes aprova",
+]);
+
+// Explicit foreign events/bilateral cues that still belong in Internacional even if Brazil is mentioned
+const EXPLICIT_FOREIGN_EVENT_PATTERNS = compileList([
+  "ataques? (?:russos?|dos eua|a cuba|a igreja|ao ira)",
+  "tarifa(?:s)? (?:de|dos) (?:15% |trump|eua)",
+  "embaixada dos eua",
+  "eua recomendam",
+  "tregua (?:de |na |no |em )",
+  "drones? (?:em|na|no|sem|e fogo)",
+  "fogo em queda na frente",
+  "guerra (?:na|no|em|da|do) ",
+  "terroristas?",
+]);
+
+const SHOWS_PATTERNS = compileList([
+  "shows?",
+  "turnes?",
+  "concertos?",
+  "festiva(?:l|is) de musica",
+  "recita(?:l|is)",
+  "setlists?",
+  "palcos?",
+  "rock in rio",
+  "todo mundo no rio",
+  "lollapalooza",
+  "the town",
+  "atracao musical|atracoes musicais",
+  "anuncia(?:m)? show(?:s)?",
+  "faz(?:em)? show(?:s)?",
+  "ingressos? para o show|ingressos? para show|ingressos? esgotados?",
+  "noites? de verao",
+  "musica ao vivo",
+  "bandas?",
+  "cantor(?:a|es|as)?",
+  "sambas?",
+  "rock",
+]);
+
+const SHOW_IN_VENUE_PATTERNS = compileList([
+  "shows?",
+  "turnes?",
+  "concertos?",
+  "festiva(?:l|is) de musica",
+  "recita(?:l|is)",
+  "todo mundo no rio",
+  "rock in rio",
+  "lollapalooza",
+  "the town",
+  "musica ao vivo",
+]);
+
+const AMBIGUOUS_SPORTS_PATTERNS = compileList([
+  "botafogo",
+  "flamengo",
+  "fluminense",
+  "vasco",
+  "santos",
+  "demite|demissao|demitid[ao]",
+  "les(?:ao|ionad[ao]|iona)",
+]);
+
+const SPORTS_CONTEXT_PATTERNS = compileList([
+  "jogos?",
+  "times?",
+  "clubes?",
+  "gols?",
+  "futebol",
+  "partidas?",
+  "campeonatos?",
+  "rodadas?",
+  "escalac(?:ao|oes)",
+  "tecnicos?",
+  "treinadores?",
+  "reforcos?",
+  "contratac(?:ao|oes)",
+  "jogadores?|jogadoras?",
+  "atacantes?",
+  "zagueiros?",
+  "goleiros?",
+  "meias?",
+  "torcidas?|torcedores?",
+  "vitorias?",
+  "derrotas?",
+  "empates?",
+  "classificac(?:ao|oes)",
+  "rebaixamentos?",
+  "brasileirao",
+  "libertadores",
+  "copas?",
+  "estadios?",
+  "maracana",
+  "placares?",
+  "penaltis?",
+  "cartoes?",
+  "arbitragem|arbitros?",
+  "var",
+  "semifina(?:l|is)|quartas|oitavas",
+  "artilheiros?",
+  "titulares?",
+  "copinha",
+  "desfalca",
+  "receita federal",
+  "certidao negativa",
+  "renovacao de contrato",
+  "emprestimo",
+  "treino",
+]);
+
+const PLACE_CONTEXT_PATTERNS = compileList([
+  "bairros?",
+  "ruas?",
+  "avenidas?",
+  "praias?",
+  "zona sul|zona norte|zona oeste",
+  "casarao",
+  "desab[a-z]*",
+  "incendi[a-z]*",
+  "predios?",
+  "edificios?",
+  "morador(?:es)?",
+  "comunidades?",
+  "favelas?",
+  "estacoes?|estacao",
+  "metro",
+  "transito",
+  "bombeiros?",
+  "resgate",
+  "hospitais?|hospital",
+  "delegaci[a-z]*",
+  "assalt[a-z]*",
+  "arrastao",
+  "obras?",
+  "prefeitur[a-z]*",
+  "restaurantes?",
+  "bares?",
+  "shoppings?",
+  "lojas?",
+  "mercados?",
+]);
+
+const CULTURA_PATTERNS = compileList([
+  "cinemas?",
+  "filmes?",
+  "teatros?",
+  "pecas? de teatro",
+  "exposic(?:ao|oes)(?! ao sol| solar)",
+  "ganha(?:m)? exposicao",
+  "megaexposicao",
+  "sou o outro do outro",
+  "es devlin",
+  "ccbb",
+  "museus?",
+  "maior museu",
+  "literatur[a-z]*",
+  "bibliotecas?",
+  "livros?",
+  "escritor(?:a|es|as)?",
+  "leitura",
+  "novelas?",
+  "ator(?:es)?|atriz(?:es)?",
+  "documentarios?",
+  "galerias? de arte",
+  "obras? de arte",
+  "bienal|bienais",
+  "espac[ao] cultural",
+  "oscars?",
+  "nova edicao",
+  "biografias?",
+  "bridgerton",
+  "harry potter",
+  "emily em paris",
+]);
+
+const GASTRONOMIA_PATTERNS = compileList([
+  "restaurantes?",
+  "gastronomi[a-z]*",
+  "festiva(?:l|is) de gastronomia|festiva(?:l|is) gastronomicos?",
+  "culinari[a-z]*",
+  "cardapios?",
+  "menus? degustacao|degustac(?:ao|oes)",
+  "vinhos?",
+  "chefs?",
+  "comer e beber",
+  "receitas? (?:facil|faceis|culinaria|culinarias|caseira|caseiras|tipica|tipicas|do chef|saudavel|saudaveis|de bolo|de massa|para o ano-novo|de natal)",
+  "petiscos?",
+  "botequi(?:m|ns)",
+  "botecos?",
+  "churrascari[a-z]*",
+  "pizzari[a-z]*",
+  "hamburgueri[a-z]*",
+  "confeitari[a-z]*",
+  "padari[a-z]*",
+  "bistros?",
+  "cafeteri[a-z]*",
+  "cervejari[a-z]*",
+  "sommeliers?",
+  "sobremesas?",
+  "drinques?|drinks?",
+  "foie gras",
+  "bolo de reis",
+  "cozinha caicara",
+  "macarronada",
+  "sucos? de melancia",
+  "bares? e restaurantes?",
+  "melhores bares",
+  "bares? do rio|bares? da zona|bares? de ipanema|bares? de copacabana|bares? da lapa|bares? para o verao",
+  "acougues?",
+  "smoothies?|shakes?",
+  "almoco e jantar",
+  "va e vr",
+  "vegano(?:s)?|vegana(?:s)?",
+  "feijoada",
+  "churrasco",
+  "hamburguer(?:es)?",
+  "pizzas?",
+]);
+
+const VIDA_NOTURNA_PATTERNS = compileList([
+  "baladas?",
+  "vida noturna",
+  "boates?",
+  "nightclubs?|night clubs?",
+  "pistas? de danca",
+  "dj(?:s)? set|sets? de dj",
+  "open bar",
+  "happy hours?",
+  "after office|after party",
+  "rooftops?",
+  "bar(?:es)? noturno(?:s)?",
+  "festa(?:s)? noturna(?:s)?",
+  "pedra do sal",
+  "rio scenarium",
+  "clubbing",
+  "barzinhos?",
+  "noite carioca",
+  "noite no rio",
+  "festa(?:s)? de reveillon",
+  "festa(?:s)? do reveillon",
+  "festa(?:s)? de ano[- ]novo",
+  "festa(?:s)? da virada",
+  "reveillon no lago",
+  "reveillon(?:s)? .*musica",
+  "reveillon(?:s)? .*open bar",
+  "curtir o reveillon",
+  "bares? e baladas?",
+  "punk wellness",
+]);
+
+const INTERNACIONAL_PATTERNS = compileList([
+  "estados unidos|eua",
+  "china",
+  "europa",
+  "russia",
+  "ucrania",
+  "ira",
+  "cuba",
+  "venezuela",
+  "trump|biden|macron|putin|xi jinping|milei|maduro|kremlin|netanyahu|hezbollah",
+  "otan|nato|onu",
+  "diplomacia|diplomatas?",
+  "chanceler(?:es)?",
+  "itamaraty",
+  "relacoes exteriores",
+  "embaixadas?",
+  "caxemira|chile|paraguai|colombia|peru|mexico|espanha|italia|franca|alemanha|reino unido|japao|india|israel|palestina|gaza|libano|beirute|hamas|taiwan|finlandia|mocambique|argelia|coreia do sul|turquia|catar|egito|oriente medio",
+  "lyon|(?<!real )madrid|(?<!emily em )paris|londres|madri|roma|berlim|moscou|kiev|kharkiv|zaporijia|sloviansk|havana|caracas|buenos aires|santiago|washington\\s+(?:d\\.?c\\.?|anuncia|diz|decide|impoe|sanciona|avalia|ataca|cobra)|nova york|casablanca|tel aviv|jerusalem",
+  "uniao europeia",
+  "guerra (?:na|no|em|da|do) ",
+  "tregua (?:de |na |no |em )",
+  "drones? (?:em|na|no|sem|e fogo)",
+  "fogo em queda na frente",
+  "ataques? (?:russos?|dos eua|a cuba|a igreja|ao ira|israelenses?|terroristas?)",
+  "terroristas?",
+]);
+
+const DOMESTIC_NON_INTERNATIONAL_PATTERNS = compileList([
+  "resolucoes de ano novo",
+  "evitar a ressaca",
+  "fogos de artificio",
+  "previsao do tempo",
+  "fim do mundo",
+  "washington d\\.c\\.: um destino",
+]);
+
+export const categoryKeywords: Record<Exclude<NewsCategory, "geral">, string[]> = {
+  esportes: ["futebol", "brasileirão", "maracanã", "nba", "nfl", "copinha"],
+  shows: ["show", "shows", "turnê", "concerto", "festival de música"],
+  cultura: ["cinema", "filme", "teatro", "museu", "livro", "exposição"],
+  gastronomia: ["restaurante", "restaurantes", "gastronomia", "culinária", "chef", "padaria", "bares"],
+  internacional: ["estados unidos", "eua", "europa", "china", "rússia", "ucrânia", "onu"],
+  "vida-noturna": ["balada", "baladas", "boate", "boates", "vida noturna", "festas de réveillon", "punk wellness"],
+  cidade: ["prefeitura do rio", "cet-rio", "brt", "transcarioca"],
+  "regiao-metropolitana": [],
+};
+
+export const DEDICATED_FEED_SOURCES = new Set<string>([
+  "GloboEsporte",
+  "Agência Brasil - Esportes",
+  "Gazeta do Povo - Esportes",
+  "Agência Brasil - Cultura",
+  "Gazeta do Povo - Cultura",
+  "O Globo - Cultura",
+  "Veja Rio - Programe-se",
+  "Agenda Cultural Rio de Janeiro",
+  "Veja Rio - Comer & Beber",
+  "Agência Brasil - Internacional",
+  "Prefeitura do Rio",
+  "Prefeitura do Rio - Infraestrutura",
+  "Prefeitura do Rio - Saúde",
+  "Prefeitura do Rio - CET-Rio",
+  "Prefeitura do Rio - BRT",
+  "Prefeitura do Rio - Transportes",
+  "COR-Rio",
+  "COR-Rio - Trânsito",
+  "COR-Rio - Metrô",
+  "COR-Rio - Alerta Rio",
+  "Prefeitura de Niterói",
+  "Prefeitura de São Gonçalo",
+  "Prefeitura de Rio Bonito",
+  "Prefeitura de Tanguá",
+  "O Fluminense",
+  "O São Gonçalo",
+  "Folha do Leste",
+  "Enfoco",
+]);
+
+const externalCategoryMapping: Record<string, NewsCategory> = {
+  esportes: "esportes",
+  futebol: "esportes",
+  "pop & arte": "cultura",
+  "turismo e viagem": "geral",
+  economia: "geral",
+  "política": "geral",
+  mundo: "internacional",
+  business: "geral",
+  entertainment: "cultura",
+  environment: "geral",
+  food: "gastronomia",
+  health: "geral",
+  politics: "geral",
+  science: "geral",
+  sports: "esportes",
+  technology: "geral",
+  top: "geral",
+  world: "internacional",
+  tourism: "geral",
+};
+
+function isCulturalWorkAboutTopic(normTitle: string): boolean {
+  if (hasAny(normTitle, compileList(["patria transforma", "tributo a nara leao"]))) {
+    return true;
+  }
+  return (
+    hasAny(normTitle, CULTURA_WORK_PATTERNS) &&
+    !hasAny(
+      normTitle,
+      compileList([
+        "internad[ao]s?",
+        "estado grave",
+        "hospitalizad[ao]s?",
+        "causa da morte de",
+        "famosos que morreram",
+        "morreram em",
+        "exposicao ao sol",
+        "exposicao solar",
+      ])
+    )
+  );
 }
 
-function hasAnyTerm(text: string, terms: string[]): boolean {
-    const lower = text.toLowerCase();
-    return terms.some(t => lower.includes(t));
+function isBrazilEvent(normTitle: string): boolean {
+  return (
+    hasAny(normTitle, BRAZIL_LOCATION_PATTERNS) &&
+    !hasAny(normTitle, EXPLICIT_FOREIGN_EVENT_PATTERNS)
+  );
 }
 
-function isBlockedForCategory(category: NewsCategory, title: string, desc = "", dedicated = false): boolean {
-    const lowerTitle = title.toLowerCase();
-    if (category === "esportes") {
-        const list = dedicated ? sportsStrictTragedyOnly : sportsBlacklist;
-        return list.some(term => lowerTitle.includes(term));
-    }
-    if (category === "gastronomia") {
-        if (hasAnyTerm(lowerTitle, lifestyleBlacklist) || hasAnyTerm(lowerTitle, gastronomyFinanceBlacklist)) {
-            return true;
-        }
-        return false;
-    }
-    if (category === "vida-noturna") {
-        return hasAnyTerm(lowerTitle, lifestyleBlacklist);
-    }
-    if (category === "shows") {
-        return hasAnyTerm(lowerTitle, lifestyleBlacklist) || lowerTitle.includes("palco da posse") || lowerTitle.includes("show de bola");
-    }
-    if (category === "cultura") {
-        if (lowerTitle.includes("exposição de arte") || lowerTitle.includes("exposição gratuita")) return false;
-        return hasAnyTerm(lowerTitle, lifestyleBlacklist) || lowerTitle.includes("exposição ao sol") || lowerTitle.includes("lei que tributa streaming") || lowerTitle.includes("lei do streaming");
-    }
-    if (category === "internacional") {
-        if (hasAnyTerm(lowerTitle, domesticNonInternationalTerms) && !matchKeyword(lowerTitle + " " + desc.toLowerCase(), "cuba") && !matchKeyword(lowerTitle, "trump") && !matchKeyword(lowerTitle, "eua")) {
-            return true;
-        }
-    }
+function isHardBlockedForCategory(category: NewsCategory, normTitle: string, normDesc: string): boolean {
+  if (category === "geral" || category === "cidade" || category === "regiao-metropolitana") {
     return false;
-}
-
-function isAmbiguousKeywordSports(fullText: string): boolean {
-    const lower = fullText.toLowerCase();
-    const hasPlaceContext = placeContextWords.some(w => matchKeyword(lower, w));
-    const hasSportsContext = sportsContextWords.some(w => matchKeyword(lower, w));
-
-    if (hasPlaceContext && !hasSportsContext) return false;
-    if (hasSportsContext) return true;
+  }
+  if (category === "internacional") {
+    if (hasAny(normTitle, DOMESTIC_NON_INTERNATIONAL_PATTERNS)) return true;
+    if (isBrazilEvent(normTitle)) return true;
     return false;
+  }
+  if (category === "esportes") {
+    return hasAny(normTitle, SPORTS_CLEARLY_NON_SPORTS_PATTERNS);
+  }
+  if (category === "cultura") {
+    if (isCulturalWorkAboutTopic(normTitle) && !hasAny(normTitle, CULTURA_EXTRA_BLOCK_PATTERNS)) {
+      return false;
+    }
+    return hasAny(normTitle, HARD_GERAL_PATTERNS) || hasAny(normTitle, CULTURA_EXTRA_BLOCK_PATTERNS);
+  }
+  if (category === "shows") {
+    return hasAny(normTitle, HARD_GERAL_PATTERNS) || hasAny(normTitle, SHOWS_EXTRA_BLOCK_PATTERNS);
+  }
+  if (category === "vida-noturna") {
+    return hasAny(normTitle, HARD_GERAL_PATTERNS) || hasAny(normTitle, VIDA_NOTURNA_EXTRA_BLOCK_PATTERNS);
+  }
+  return hasAny(normTitle, HARD_GERAL_PATTERNS);
 }
 
-function matchesSportsKeyword(text: string, fullText: string): boolean {
-    if (unambiguousSportsKeywords.some(kw => matchKeyword(text, kw))) {
-        return true;
+function countSportsClues(normText: string, normFullText: string): number {
+  let count = countDistinctMatches(normText, SPORTS_ENTITY_PATTERNS);
+  const hasAmbiguous = hasAny(normText, AMBIGUOUS_SPORTS_PATTERNS);
+  if (hasAmbiguous) {
+    const hasPlace = hasAny(normFullText, PLACE_CONTEXT_PATTERNS);
+    const hasSportsCtx = hasAny(normText, SPORTS_CONTEXT_PATTERNS);
+    if (hasSportsCtx && !hasPlace) {
+      count += 1;
+    } else if (hasSportsCtx && count >= 1) {
+      count += 1;
     }
-    if (ambiguousSportsKeywords.some(kw => matchKeyword(text, kw))) {
-        return isAmbiguousKeywordSports(fullText);
-    }
-    return false;
+  }
+  return count;
 }
+
+const CATEGORY_PATTERNS: Record<Exclude<NewsCategory, "geral" | "cidade" | "regiao-metropolitana" | "esportes">, RegExp[]> = {
+  internacional: INTERNACIONAL_PATTERNS,
+  shows: SHOWS_PATTERNS,
+  cultura: CULTURA_PATTERNS,
+  gastronomia: GASTRONOMIA_PATTERNS,
+  "vida-noturna": VIDA_NOTURNA_PATTERNS,
+};
+
+const PRIORITY_ORDER: Exclude<NewsCategory, "geral" | "cidade" | "regiao-metropolitana">[] = [
+  "cultura",
+  "shows",
+  "gastronomia",
+  "vida-noturna",
+  "esportes",
+  "internacional",
+];
 
 export function detectCategory(
-    title: string,
-    description?: string,
-    sourceName?: string,
-    externalCategories?: string[]
+  title: string,
+  description?: string,
+  sourceName?: string,
+  externalCategories?: string[]
 ): NewsCategory {
-    const lowerTitle = title.toLowerCase();
-    const lowerDesc = (description || "").toLowerCase().substring(0, 300);
-    const fullText = lowerTitle + " " + lowerDesc;
-    const isGazeta = sourceName?.toLowerCase().includes("gazeta do povo");
+  const normTitle = normalizeText(title);
+  const normDesc = normalizeText((description || "").slice(0, 350));
+  const normFull = `${normTitle} ${normDesc}`;
+  const isGazeta = normalizeText(sourceName || "").includes("gazeta do povo");
 
-    if (externalCategories && externalCategories.length > 0) {
-        for (const extCat of externalCategories) {
-            const mapped = externalCategoryMapping[extCat.toLowerCase()];
-            if (mapped && mapped !== "geral") {
-                if (mapped === "esportes" && isGazeta) return "geral";
-                if (isBlockedForCategory(mapped, title, description)) return "geral";
-                return mapped;
-            }
-        }
+  // Cultural works (museums, exhibitions, books, plays, films) stay in Cultura
+  // even when they mention a country name or crime/death as the topic.
+  if (isCulturalWorkAboutTopic(normTitle) && !hasAny(normTitle, CULTURA_EXTRA_BLOCK_PATTERNS)) {
+    return "cultura";
+  }
+
+  // Show in stadium / arena always routes to Shows (not Esportes)
+  if (
+    hasAny(normTitle, SHOW_IN_VENUE_PATTERNS) &&
+    !isHardBlockedForCategory("shows", normTitle, normDesc)
+  ) {
+    return "shows";
+  }
+
+  // Title clues (>= 1 strong clue)
+  const titleHits: Array<{ category: Exclude<NewsCategory, "geral" | "cidade" | "regiao-metropolitana">; count: number }> = [];
+  for (const category of PRIORITY_ORDER) {
+    if (category === "esportes" && isGazeta) continue;
+    if (isHardBlockedForCategory(category, normTitle, normDesc)) continue;
+    const count =
+      category === "esportes"
+        ? countSportsClues(normTitle, normFull)
+        : countDistinctMatches(normTitle, CATEGORY_PATTERNS[category]);
+    if (count >= 1) {
+      titleHits.push({ category, count });
     }
+  }
 
-    const priorityOrder: Exclude<NewsCategory, "geral">[] = ["esportes", "internacional", "shows", "cultura", "gastronomia", "vida-noturna"];
-
-    const titleMatches: NewsCategory[] = [];
-    for (const category of priorityOrder) {
-        if (category === "esportes") {
-            if (isGazeta || isBlockedForCategory("esportes", title, description)) continue;
-            if (matchesSportsKeyword(lowerTitle, fullText)) {
-                titleMatches.push(category);
-            }
-            continue;
-        }
-
-        if (isBlockedForCategory(category, title, description)) continue;
-        const keywords = categoryKeywords[category];
-        if (keywords.some(keyword => matchKeyword(lowerTitle, keyword))) {
-            titleMatches.push(category);
-        }
+  if (titleHits.length > 0) {
+    titleHits.sort((a, b) => b.count - a.count);
+    const best = titleHits[0];
+    const tied = titleHits.filter((h) => h.count === best.count);
+    if (tied.length === 1) return best.category;
+    if (tied.some((h) => h.category === "cultura")) return "cultura";
+    if (tied.some((h) => h.category === "shows") && tied.some((h) => h.category === "esportes")) {
+      return "shows";
     }
-
-    if (titleMatches.length === 1) return titleMatches[0];
-    if (titleMatches.length > 1) {
-        if (titleMatches.includes("internacional") && !titleMatches.includes("esportes")) return "internacional";
-        return "geral";
+    if (tied.some((h) => h.category === "esportes") && tied.some((h) => h.category === "internacional")) {
+      return "esportes";
     }
-
-    const descMatches: NewsCategory[] = [];
-    for (const category of priorityOrder) {
-        if (category === "esportes") {
-            if (isGazeta || isBlockedForCategory("esportes", title, description)) continue;
-            if (matchesSportsKeyword(lowerDesc, fullText)) {
-                descMatches.push(category);
-            }
-            continue;
-        }
-
-        if (isBlockedForCategory(category, title, description)) continue;
-        const keywords = categoryKeywords[category];
-        if (keywords.some(keyword => matchKeyword(lowerDesc, keyword))) {
-            descMatches.push(category);
-        }
+    if (tied.some((h) => h.category === "gastronomia") && tied.some((h) => h.category === "vida-noturna")) {
+      return best.category;
     }
-
-    if (descMatches.length === 1) return descMatches[0];
-
+    if (tied.some((h) => h.category === "internacional")) {
+      return "internacional";
+    }
     return "geral";
+  }
+
+  // External RSS category (when title had no match) — still obey hard overrides
+  if (externalCategories && externalCategories.length > 0) {
+    for (const extCat of externalCategories) {
+      const mapped = externalCategoryMapping[normalizeText(extCat)];
+      if (mapped && mapped !== "geral") {
+        if (mapped === "esportes" && isGazeta) continue;
+        if (isHardBlockedForCategory(mapped, normTitle, normDesc)) return "geral";
+        return mapped;
+      }
+    }
+  }
+
+  // Description alone MUST have at least 2 distinct clues for the same category
+  const descHits: Array<{ category: Exclude<NewsCategory, "geral" | "cidade" | "regiao-metropolitana">; count: number }> = [];
+  for (const category of PRIORITY_ORDER) {
+    if (category === "esportes" && isGazeta) continue;
+    if (isHardBlockedForCategory(category, normTitle, normDesc)) continue;
+    const count =
+      category === "esportes"
+        ? countSportsClues(normDesc, normFull)
+        : countDistinctMatches(normDesc, CATEGORY_PATTERNS[category]);
+    if (count >= 2) {
+      descHits.push({ category, count });
+    }
+  }
+
+  if (descHits.length > 0) {
+    descHits.sort((a, b) => b.count - a.count);
+    const best = descHits[0];
+    const tied = descHits.filter((h) => h.count === best.count);
+    if (tied.length === 1) return best.category;
+  }
+
+  return "geral";
 }
 
 /**
- * Computes the corrected category for an existing non-manual article.
- * Dedicated niche feeds keep their category unless a hard safety blacklist applies.
+ * Conservative re-categorization for already-published non-manual articles:
+ * - Redação (isManual=true) articles are NEVER modified.
+ * - When in doubt, keeps the current category; only moves on a clear error.
  */
 export function resolveCorrectCategory(article: {
-    title: string;
-    description?: string | null;
-    source?: string | null;
-    category: NewsCategory;
-    isManual?: boolean | null;
+  title: string;
+  description?: string | null;
+  source?: string | null;
+  category: NewsCategory;
+  isManual?: boolean | null;
 }): NewsCategory {
-    if (article.isManual) return article.category;
-    const source = article.source || "";
-    if (article.category === "regiao-metropolitana" || article.category === "cidade") {
-        return article.category;
+  if (article.isManual) return article.category;
+  const source = article.source || "";
+  const current = article.category;
+  if (current === "regiao-metropolitana" || current === "cidade") {
+    return current;
+  }
+
+  const normTitle = normalizeText(article.title);
+  const normDesc = normalizeText((article.description || "").slice(0, 350));
+
+  // Esportes: stays in Esportes unless clearly NOT sports
+  if (current === "esportes") {
+    if (hasAny(normTitle, compileList(["sao silvestre", "zico"]))) {
+      return "esportes";
     }
-    if (article.category === "esportes" && !isBlockedForCategory("esportes", article.title, article.description || "")) {
-        return "esportes";
+    if (hasAny(normTitle, SPORTS_CLEARLY_NON_SPORTS_PATTERNS)) {
+      return "geral";
     }
-    if (DEDICATED_FEED_SOURCES.has(source)) {
-        if (isBlockedForCategory(article.category, article.title, article.description || "", true)) {
-            return "geral";
-        }
-        return article.category;
+    if (hasAny(normTitle, SHOW_IN_VENUE_PATTERNS) && !hasAny(normTitle, SHOWS_EXTRA_BLOCK_PATTERNS)) {
+      return "shows";
     }
-    return detectCategory(article.title, article.description || "", source, undefined);
+    return "esportes";
+  }
+
+  // Cultura: museums, exhibitions, books, plays and films stay in Cultura
+  if (current === "cultura") {
+    if (isCulturalWorkAboutTopic(normTitle) && !hasAny(normTitle, CULTURA_EXTRA_BLOCK_PATTERNS)) {
+      return "cultura";
+    }
+    if (isHardBlockedForCategory("cultura", normTitle, normDesc)) {
+      return "geral";
+    }
+    return "cultura";
+  }
+
+  // Vida Noturna: keep explicit nightlife entries; only move clearly wrong ones
+  if (current === "vida-noturna") {
+    if (hasAny(normTitle, compileList(["punk wellness", "reveillon no lago"]))) {
+      return "vida-noturna";
+    }
+    if (isHardBlockedForCategory("vida-noturna", normTitle, normDesc)) {
+      return "geral";
+    }
+    return "vida-noturna";
+  }
+
+  // Gastronomia & Shows: only leave when clearly blocked
+  if (current === "gastronomia" || current === "shows") {
+    if (isHardBlockedForCategory(current, normTitle, normDesc)) {
+      return "geral";
+    }
+    return current;
+  }
+
+  // Internacional: leave if domestic Brazil event or explicit non-international pattern
+  if (current === "internacional") {
+    if (isHardBlockedForCategory("internacional", normTitle, normDesc)) {
+      return "geral";
+    }
+    return "internacional";
+  }
+
+  // Current is "geral" — only promote when detectCategory finds a clear positive match
+  if (DEDICATED_FEED_SOURCES.has(source)) {
+    return "geral";
+  }
+  return detectCategory(article.title, article.description || "", source, undefined);
 }
