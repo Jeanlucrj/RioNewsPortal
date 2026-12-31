@@ -2,7 +2,7 @@ import { useState } from "react";
 import { articleHref } from "@shared/article-languages";
 import { guideUpdated, currentEntries, guideDate } from "@shared/guides";
 import { Link } from "wouter";
-import { Calendar, Newspaper } from "lucide-react";
+import { Calendar } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { NewsArticle } from "@shared/schema";
@@ -31,18 +31,6 @@ const categoryColors: Record<string, string> = {
   "regiao-metropolitana": "bg-rose-600 hover:bg-rose-700 text-white border-0",
 };
 
-const categoryPlaceholderGradients: Record<string, string> = {
-  cultura: "from-purple-950/90 via-purple-900/50 to-background",
-  esportes: "from-green-950/90 via-green-900/50 to-background",
-  shows: "from-pink-950/90 via-pink-900/50 to-background",
-  gastronomia: "from-orange-950/90 via-orange-900/50 to-background",
-  internacional: "from-blue-950/90 via-blue-900/50 to-background",
-  "vida-noturna": "from-indigo-950/90 via-indigo-900/50 to-background",
-  geral: "from-cyan-950/90 via-cyan-900/50 to-background",
-  cidade: "from-teal-950/90 via-teal-900/50 to-background",
-  "regiao-metropolitana": "from-rose-950/90 via-rose-900/50 to-background",
-};
-
 export function NewsCard({ article, guideHighlight, featured = false, cinematicVideo = false, onClick }: NewsCardProps) {
   const { lang, categoryLabel, dateLocale } = useLanguage();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -59,11 +47,9 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
   const imageUrl = isRedacao
     ? (rawImageUrl || getDefaultImage(article.category, article.title, article.description))
     : rawImageUrl;
-  const showExternalPlaceholder = !isRedacao && (!imageUrl || failedSrc === imageUrl);
-  const displaySource = article.source === "Diário do Carioca" ? "Olá Carioca" : article.source;
-
   const slugOrId = article.slug || article.id;
   const enableVideo = Boolean(cinematicVideo || isRedacao);
+  const showImageSlot = enableVideo || (Boolean(imageUrl) && failedSrc !== imageUrl);
 
   const content = (
     <TiltCard3D className={featured ? "md:col-span-2 md:row-span-2 h-full rounded-xl" : "h-full rounded-xl"}>
@@ -73,48 +59,40 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
         }`}
         data-testid={`card-article-${article.id}`}
       >
-        <div className={`relative overflow-hidden ${featured ? "h-48 sm:h-64 md:h-96" : "h-40 sm:h-48"}`}>
-          {enableVideo ? (
-            <EditorialVideoLayer
-              article={article}
-              posterUrl={imageUrl}
-              active={true}
-              eager={false}
-              showBadge={true}
-              className="w-full h-full"
-              imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.06]"
-            />
-          ) : showExternalPlaceholder ? (
-            <div
-              className={`flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br ${categoryPlaceholderGradients[article.category] || categoryPlaceholderGradients.geral} px-4 text-center`}
-              data-testid={`placeholder-article-${article.id}`}
-            >
-              <Newspaper className="h-8 w-8 text-white/45" aria-hidden="true" />
-              <span className="text-xs font-medium tracking-wide uppercase text-white/70 truncate max-w-full">
-                {displaySource || categoryLabel(article.category)}
-              </span>
-            </div>
-          ) : (
-            <img
-              src={imageUrl}
-              alt={article.title}
-              loading="lazy"
-              decoding="async"
-              className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
-              data-testid={`img-article-${article.id}`}
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+        {showImageSlot && (
+          <div className={`relative overflow-hidden ${featured ? "h-48 sm:h-64 md:h-96" : "h-40 sm:h-48"}`}>
+            {enableVideo ? (
+              <EditorialVideoLayer
+                article={article}
+                posterUrl={imageUrl}
+                active={true}
+                eager={false}
+                showBadge={true}
+                className="w-full h-full"
+                imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.06]"
+              />
+            ) : (
+              <img
+                src={imageUrl}
+                alt={article.title}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
+                data-testid={`img-article-${article.id}`}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                    setFailedSrc(imageUrl);
+                  }
+                }}
+                onError={() => {
                   setFailedSrc(imageUrl);
-                }
-              }}
-              onError={() => {
-                setFailedSrc(imageUrl);
-              }}
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500 pointer-events-none" />
-        </div>
+                }}
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500 pointer-events-none" />
+          </div>
+        )}
         <div className="p-4 sm:p-6">
           <Badge
             className={`mb-3 uppercase text-xs font-bold tracking-wider px-3 py-1 rounded-md ${categoryColors[article.category]}`}
