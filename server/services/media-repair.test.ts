@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveDisplayedMedia } from "../../shared/schema.js";
 import {
+  applyVideoRepairDecision,
   isMediaUrlHealthy,
+  orderPhotoRetryQueue,
   orderVideoRetryQueue,
   stampVideoAttempt,
 } from "./daily-editorial-runner.js";
@@ -103,4 +105,48 @@ test("com 3 vídeos pendentes, todos os 3 são ordenados e tentados (nunca só o
     nextRound.map((x) => x.articleId),
     ["c-older", "a-recent", "b-never"]
   );
+});
+
+test("vídeo quebrado com substituto aprovado é salvo e sem substituto vai para [foto-temporaria] com backup", async () => {
+  let saved: any = null;
+  const outcomeReplaced = await applyVideoRepairDecision({
+    articleId: "art-1",
+    previousVideoUrl: "https://videos.pexels.com/broken-old.mp4",
+    previousMatchReason: "old reason",
+    replacement: {
+      videoUrl: "https://videos.pexels.com/new-ok.mp4",
+      posterUrl: "https://images.pexels.com/new-ok.jpg",
+      provider: "pexels",
+      query: "soccer ball grass",
+      description: "soccer ball on green pitch",
+      matchReason: "[visão Groq nota 9/10, 3q: Bola de futebol no gramado]",
+    },
+    persist: async (upd) => { saved = upd; },
+  });
+  assert.equal(outcomeReplaced, "replaced");
+  assert.equal(saved.videoUrl, "https://videos.pexels.com/new-ok.mp4");
+  assert.equal(saved.backupVideoUrl, "https://videos.pexels.com/broken-old.mp4");
+
+  let cleared: any = null;
+  const outcomeCleared = await applyVideoRepairDecision({
+    articleId: "art-2",
+    previousVideoUrl: "https://videos.pexels.com/broken-404.mp4",
+    previousMatchReason: "old",
+    replacement: null,
+    attemptIso: "2026-12-31T19:00:00.000Z",
+    persist: async (upd) => { cleared = upd; },
+  });
+  assert.equal(outcomeCleared, "cleared_to_temp");
+  assert.equal(cleared.videoUrl, null);
+  assert.ok(cleared.matchReason.includes("[foto-temporaria]"));
+  assert.ok(cleared.matchReason.includes("[backup-video=https://videos.pexels.com/broken-404.mp4]"));
+  assert.ok(cleared.matchReason.includes("[tentativa=2026-12-31T19:00:00.000Z]"));
+
+  // Photo retry queue orders oldest-attempt-first (never-attempted first)
+  const photoQueue = orderPhotoRetryQueue([
+    { id: "p-recent", photoCredit: { lastAttemptAt: "2026-12-31T10:00:00.000Z" } },
+    { id: "p-never", photoCredit: null },
+    { id: "p-old", photoCredit: { lastAttemptAt: "2026-12-29T10:00:00.000Z" } },
+  ]);
+  assert.deepEqual(photoQueue.map((p) => p.id), ["p-never", "p-old", "p-recent"]);
 });

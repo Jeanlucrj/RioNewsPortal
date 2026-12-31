@@ -169,4 +169,37 @@ test("vídeo ou foto de cidade estrangeira ou aeroporto é bloqueado em trânsit
     compatibleClip("Operação de trânsito para Encontro de Natal em Copacabana", "hong kong international airport"),
     false
   );
+  // Lisbon / Oeiras / Carnaxide / Porto / Ecuador (in description OR video page URL)
+  assert.equal(
+    compatibleClip("Flamengo confirma ausência na Copinha 2027", "soccer match in stadium", "https://www.pexels.com/video/football-match-lisbon-123/"),
+    false
+  );
+  assert.equal(
+    compatibleClip("Flamengo confirma ausência na Copacabana", "oeiras sports complex"),
+    false
+  );
+  assert.equal(
+    compatibleClip("Botafogo reduz folha em R$ 10 mi", "aerial view of estadio rodrigo paz delgado"),
+    false
+  );
+});
+
+test("Série A gera busca de futebol, nunca de cinema, e não existe reserva genérica de caderno", () => {
+  const serieA = buildSubjectVideoQueries({ title: "Flamengo conquista o 10º título da Série A com 24 vitórias em 2026" });
+  assert.ok(serieA.length >= 6);
+  assert.ok(serieA.some((q) => /soccer|futebol/i.test(q)));
+  assert.ok(!serieA.some((q) => /cinema|movie|projector|theater/i.test(q)));
+
+  const unknown = buildSubjectVideoQueries({ title: "Assunto inédito totalmente desconhecido xyz123" });
+  assert.deepEqual(unknown, []);
+  for (const title of [
+    "Banqueteiras do Rio revelam bastidores",
+    "Papais Noel da Tijuca encerram temporada",
+    "Sopão do Bem entrega 600 ceias no Largo da Carioca",
+    "Forte de Copacabana abre mostra de arte contemporânea",
+    "Clint Eastwood: de anti-herói do western a diretor",
+  ]) {
+    const qs = buildSubjectVideoQueries({ title });
+    assert.ok(!qs.some((q) => /newspaper desk|journalism notebook|mesa jornal|caderno redacao/i.test(q)), title);
+  }
 });

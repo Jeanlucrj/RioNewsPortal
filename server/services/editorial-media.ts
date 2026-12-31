@@ -82,9 +82,30 @@ export function localVideoScene(article: { title: string; description: string })
   };
 }
 
-export function compatibleClip(text: string, description: string) {
+export const FOREIGN_CITY_VIDEO_RE =
+  /\b(lisbon|lisboa|oeiras|carnaxide|portugal|braga|coimbra|benfica|sporting|equador|ecuador|quito|guayaquil|rodrigo paz delgado|madrid|barcelona|spain|espanha|london|londres|emirates stadium|manchester|liverpool|paris|france|franca|berlin|munich|germany|alemanha|rome|roma|milan|turin|italy|italia|amsterdam|brussels|zurich|geneva|prague|vienna|athens|warsaw|stockholm|oslo|tokyo|japan|japao|seoul|korea|bangkok|thailand|hong kong|shanghai|beijing|china|kolkata|mumbai|delhi|india|dubai|moscow|russia|istanbul|new york|nyc|chicago|los angeles|las vegas|miami|san francisco|seattle|boston|houston|atlanta|dallas|colombia|cartagena|bogota|mexico|buenos aires|santiago|lima|toronto|sydney|singapore|cairo)\b/i;
+
+export function hasForeignPlace(topicText: string, description: string, sourceUrl = ""): boolean {
+  const topic = topicText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const combined = `${description} ${sourceUrl}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const matches = combined.match(new RegExp(FOREIGN_CITY_VIDEO_RE.source, "gi")) || [];
+  for (const raw of matches) {
+    const place = raw.toLowerCase();
+    const re = new RegExp(`\\b${place.replace(/\s+/g, "\\s+")}\\b`);
+    if (!re.test(topic)) return true;
+  }
+  // Check "Porto" specifically as Portuguese city (not "porto de Havana" / "aeroporto")
+  if (/\bporto\b/.test(combined) && !/\bporto\b/.test(topic)) {
+    if (!/\b(cargo port|harbor|harbour|seaport|ship|ferry|boat|porto de)\b/.test(combined)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function compatibleClip(text: string, description: string, sourceUrl = "") {
   const topic = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const desc = description.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const desc = `${description} ${sourceUrl}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
   // Niterói articles must NEVER show Rio de Janeiro postcards
   if (/\bniteroi\b|\bicarai\b|\bcamboinhas\b|\bcharitas\b|\bcaminho niemeyer\b/.test(topic)) {
@@ -106,27 +127,14 @@ export function compatibleClip(text: string, description: string) {
     return /\bbasketball\b/.test(desc);
   }
 
-  // Films / TV series / streaming must NOT show art galleries or museums
-  if (/\b(filme|filmes|movie|cinema|serie|series|hbo|netflix|streaming|trailer|thriller|estreia nos cinemas)\b/.test(topic)) {
+  // Films / TV series / streaming (excluding football "Série A/B/C/D"!) must NOT show art galleries or museums
+  if (/\b(filme|filmes|movie|cinema|serie(?!\s+[abcd]\b)|series|hbo|netflix|streaming|trailer|thriller|estreia nos cinemas)\b/.test(topic)) {
     if (/\b(art gallery|gallery|museum|painting|sculpture|exhibition)\b/.test(desc)) return false;
   }
 
-  // Reject recognizable foreign cities/countries in metadata when not mentioned in the article
-  const foreignPlaces = [
-    "madrid", "barcelona", "spain", "espanha", "lisbon", "lisboa", "portugal",
-    "london", "londres", "paris", "france", "franca", "berlin", "germany", "alemanha",
-    "rome", "roma", "italy", "italia", "amsterdam", "tokyo", "japan", "japao",
-    "seoul", "korea", "bangkok", "thailand", "hong kong", "shanghai", "beijing", "china",
-    "kolkata", "mumbai", "delhi", "india", "dubai", "moscow", "russia", "istanbul",
-    "new york", "nyc", "chicago", "los angeles", "miami", "san francisco",
-    "colombia", "cartagena", "bogota", "mexico", "buenos aires", "santiago", "lima",
-    "toronto", "sydney", "singapore", "cairo", "prague", "vienna",
-  ];
-  for (const place of foreignPlaces) {
-    const re = new RegExp(`\\b${place}\\b`);
-    if (re.test(desc) && !re.test(topic)) {
-      return false;
-    }
+  // Reject recognizable foreign cities/countries in metadata AND video page URL when not mentioned in article
+  if (hasForeignPlace(topic, description, sourceUrl)) {
+    return false;
   }
 
   // Reject airport videos when article is about urban street traffic
@@ -138,5 +146,5 @@ export function compatibleClip(text: string, description: string) {
     return /\b(university|college|library|bookshelves|books|campus|classroom|academic|education)\b/.test(desc);
 
   return !/\b(football|soccer|stadium|goalpost)\b/.test(desc)
-    || /\b(futebol|brasileirao|gols?|maracana|libertadores|chuteira|artilheiro|champions league|copa feminina)\b/.test(topic);
+    || /\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|gols?|maracana|libertadores|chuteira|artilheiro|champions league|copa feminina|flamengo|fluminense|vasco|botafogo|neymar|vinicius)\b/.test(topic);
 }

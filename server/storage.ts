@@ -94,7 +94,7 @@ function requireStockCover(url: unknown, photoCredit?: any) {
   }
   const allowed =
     url === "https://olacarioca.com.br/og-default.png" ||
-    /^https:\/\/(?:imagens\.ebc\.com\.br\/|upload\.wikimedia\.org\/|images\.pexels\.com\/(?:photos|videos)\/|cdn\.pixabay\.com\/photo\/)/i.test(url);
+    /^https:\/\/(?:imagens\.ebc\.com\.br\/|(?:upload|thumb)\.wikimedia\.org\/|images\.pexels\.com\/(?:photos|videos)\/|cdn\.pixabay\.com\/photo\/)/i.test(url);
   if (!allowed) {
     throw new Error("Fonte de foto não permitida. Use Agência Brasil, Wikimedia Commons, Pexels ou arte neutra do Olá Carioca.");
   }

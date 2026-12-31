@@ -139,7 +139,8 @@ export function isNiteroiArticle(article: { title?: string; description?: string
 export async function verifyMediaWithVision(
   mediaUrls: string | string[],
   article: { title: string; description: string; category: string },
-  kind: "photo" | "video" = "photo"
+  kind: "photo" | "video" = "photo",
+  options?: { metadataDescription?: string }
 ): Promise<VisionCheckResult> {
   const urlList = (Array.isArray(mediaUrls) ? mediaUrls : [mediaUrls])
     .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
@@ -184,12 +185,16 @@ export async function verifyMediaWithVision(
       ? `${images.length} quadro(s) deste VÍDEO (início, meio e fim, quando houver 3)`
       : "esta FOTO de capa";
 
+  const metaLine = options?.metadataDescription?.trim()
+    ? `\nDescrição/origem do vídeo nos metadados: ${options.metadataDescription.trim().slice(0, 220)}\n(Se essa descrição citar cidade/país que NÃO está na matéria, marque placeOk=false e score<=4!)`
+    : "";
+
   const prompt = `Você é um editor-chefe de fotojornalismo RIGOROSO avaliando ${frameDesc} para a matéria abaixo.
 
 Matéria:
 Título: ${article.title}
 Lead: ${(article.description || "").slice(0, 260)}
-Categoria: ${article.category}
+Categoria: ${article.category}${metaLine}
 
 Responda objetivamente:
 1. O que aparece visualmente ("description").
