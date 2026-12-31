@@ -2,7 +2,7 @@ import { type User, type InsertUser, type NewsArticle, type Event, type NewsCate
 import { randomUUID } from "crypto";
 import { db } from "../db/index.js";
 import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers, articleTranslations, editorialVideos as editorialVideosTable } from "../shared/schema.js";
-import { eq, or, desc, sql, and, gte } from "drizzle-orm";
+import { eq, ne, or, desc, sql, and, gte } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
 import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
@@ -122,13 +122,15 @@ function currentMotion(article: { isManual: boolean; imageUrl?: string | null; g
   return { x, y, shot, provider };
 }
 
-// Public listings cover published articles from the last 7 days (20 days for Região Metropolitana)
+// Public listings cover published articles from the last 7 days (20 days for Grande Rio)
+// O Fluminense is paused and hidden until ofluminense.com.br images stop returning Cloudflare 403 (rows preserved in DB).
 function recentNewsFilter(category?: NewsCategory) {
   const days = category === "regiao-metropolitana" ? 20 : 7;
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - days);
   return and(
     eq(newsArticlesTable.isDraft, false),
+    ne(newsArticlesTable.source, "O Fluminense"),
     gte(newsArticlesTable.publishedAt, cutoff),
     category ? eq(newsArticlesTable.category, category) : undefined
   );

@@ -32,12 +32,13 @@ const METRO_SOURCES: MetroSource[] = [
     sourceName: "Prefeitura de Tanguá",
     baseUrl: "https://tangua.rj.gov.br",
   },
-  {
-    city: "Niterói",
-    sourceName: "O Fluminense",
-    baseUrl: "https://ofluminense.com.br",
-    categoriesParam: "28,323", // Niterói (28) e São Gonçalo (323)
-  },
+  // Pausado até ofluminense.com.br voltar a entregar fotos sem bloqueio Cloudflare 403.
+  // {
+  //   city: "Niterói",
+  //   sourceName: "O Fluminense",
+  //   baseUrl: "https://ofluminense.com.br",
+  //   categoriesParam: "28,323", // Niterói (28) e São Gonçalo (323)
+  // },
   {
     city: "Grande Rio",
     sourceName: "Folha do Leste",
