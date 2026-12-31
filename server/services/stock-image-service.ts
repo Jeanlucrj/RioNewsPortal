@@ -376,27 +376,18 @@ export async function searchStockCandidates(
 
   for (const q of cleanQueries) {
     if (collected.length >= maxTotal) break;
-    const [pexelsList, pixabayList] = await Promise.all([
-      fetchPexelsCandidates(q, localSeen, 6),
-      fetchPixabayCandidates(q, localSeen, 6),
-    ]);
+    // Pexels only: pixabay.com/get/* links expire and break in production
+    const pexelsList = await fetchPexelsCandidates(q, localSeen, 10);
 
     if (rank) {
-      for (const list of [pexelsList, pixabayList]) {
-        const eligible = list.filter(c => rank(c.description) > 0)
-          .sort((a, b) => rank(b.description) - rank(a.description));
-        list.splice(0, list.length, ...eligible.slice(0, 3));
-      }
+      const eligible = pexelsList.filter(c => rank(c.description) > 0)
+        .sort((a, b) => rank(b.description) - rank(a.description));
+      pexelsList.splice(0, pexelsList.length, ...eligible.slice(0, 6));
     }
-    const maxLen = Math.max(pexelsList.length, pixabayList.length);
-    for (let i = 0; i < maxLen && collected.length < maxTotal; i++) {
-      if (i < pexelsList.length && !isUrlUsed(localKeys, pexelsList[i].url)) {
+    for (let i = 0; i < pexelsList.length && collected.length < maxTotal; i++) {
+      if (!isUrlUsed(localKeys, pexelsList[i].url)) {
         markUrlUsed(localSeen, localKeys, pexelsList[i].url);
         collected.push(pexelsList[i]);
-      }
-      if (i < pixabayList.length && collected.length < maxTotal && !isUrlUsed(localKeys, pixabayList[i].url)) {
-        markUrlUsed(localSeen, localKeys, pixabayList[i].url);
-        collected.push(pixabayList[i]);
       }
     }
   }
@@ -494,10 +485,11 @@ export async function fetchStockImage(
   const broadQuery = CATEGORY_BASE[category] ?? "Rio de Janeiro city";
   console.log(`🖼️  [stock] query: "${query}" (feed: ${feedName ?? "—"})`);
 
-  let image = (await fromPexels(query, usedUrls)) ?? (await fromPixabay(query, usedUrls));
+  // Pexels only: pixabay.com/get/* links expire and stop loading in production
+  let image = await fromPexels(query, usedUrls);
 
   if (!image && broadQuery !== query) {
-    image = (await fromPexels(broadQuery, usedUrls)) ?? (await fromPixabay(broadQuery, usedUrls));
+    image = await fromPexels(broadQuery, usedUrls);
   }
 
   if (!image && allowFreeSearch) {

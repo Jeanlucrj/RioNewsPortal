@@ -3,6 +3,7 @@ import { geminiJson } from "./gemini.js";
 import axios from "axios";
 import type { NewsArticle } from "../../shared/schema.js";
 import { compatibleClip, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { verifyMediaWithVision } from "./media-vision-guard.js";
 import { searchStockCandidates } from "./stock-image-service.js";
 
 export type AIProvider = "auto" | "anthropic" | "gemini" | "groq";
@@ -510,6 +511,8 @@ export async function extractArticleDetails(
   }
 }
 
+export const NEUTRAL_BRAND_IMAGE_URL = "https://olacarioca.com.br/og-default.png";
+
 export async function selectContextualImageWithAI(input: {
   title: string;
   description: string;
@@ -643,104 +646,122 @@ ${listText}
 
     rankedIndices.sort((a, b) => plan.rank(pool[b].description) - plan.rank(pool[a].description));
 
-    for (const idx of rankedIndices.slice(0, 5)) {
+    // Add remaining compatible pool indices after AI picks so vision can find the best match
+    const orderedIndices = [
+      ...rankedIndices,
+      ...pool.map((_, i) => i).filter((i) => !rankedIndices.includes(i)),
+    ];
+
+    for (const idx of orderedIndices.slice(0, 6)) {
       const candidate = pool[idx];
+      if (/pixabay\.com\/get\//i.test(candidate.url)) continue;
       try {
         const head = await axios.head(candidate.url, {
           timeout: 5000,
           headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
         });
         const ct = String(head.headers?.["content-type"] || "").toLowerCase();
-        if (head.status === 200 && ct.startsWith("image/") && !ct.includes("svg")) {
-          return {
-            imageUrl: candidate.url,
-            provider: candidate.provider,
-            matchedDescription: candidate.description,
-            queriesUsed: queries,
-          };
+        if (head.status !== 200 || !ct.startsWith("image/") || ct.includes("svg")) continue;
+        const vision = await verifyMediaWithVision(candidate.url, input, "photo");
+        if (!vision.approved) {
+          console.log(`🚫 [PhotoVision] Reprovada "${input.title.slice(0, 40)}": ${vision.reason}`);
+          continue;
         }
+        return {
+          imageUrl: candidate.url,
+          provider: candidate.provider,
+          matchedDescription: candidate.description,
+          queriesUsed: queries,
+        };
       } catch {
         // Try next candidate
       }
     }
   }
 
-  // Safe scenic (NO-HUMAN) fallback so Redação cards NEVER show /og-default.png
-  const SAFE_NO_HUMAN_QUERIES: Record<string, string[]> = {
-    cultura: ["art gallery interior empty", "museum exhibition room"],
-    esportes: ["empty soccer stadium pitch", "soccer ball grass"],
-    shows: ["concert stage lights empty", "music venue stage"],
-    gastronomia: ["restaurant table food", "brazilian food dish"],
-    internacional: ["city skyline dusk", "architecture building exterior"],
-    "vida-noturna": ["neon lights bar interior", "city nightlife street lights"],
-    cidade: ["Rio de Janeiro skyline", "Copacabana beach aerial"],
-    geral: ["Rio de Janeiro aerial", "Copacabana beach sunset"],
-  };
-  const SAFE_NO_HUMAN_FALLBACKS: Record<string, string[]> = {
-    cultura: [
-      "https://images.pexels.com/photos/1674049/pexels-photo-1674049.jpeg?auto=compress&cs=tinysrgb&w=1200",
-      "https://images.pexels.com/photos/20967/pexels-photo.jpg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    "vida-noturna": [
-      "https://images.pexels.com/photos/1267697/pexels-photo-1267697.jpeg?auto=compress&cs=tinysrgb&w=1200",
-      "https://images.pexels.com/photos/274192/pexels-photo-274192.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    esportes: [
-      "https://images.pexels.com/photos/46798/the-ball-stadion-football-the-pitch-46798.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    shows: [
-      "https://images.pexels.com/photos/1763075/pexels-photo-1763075.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    gastronomia: [
-      "https://images.pexels.com/photos/1640777/pexels-photo-1640777.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    internacional: [
-      "https://images.pexels.com/photos/3183150/pexels-photo-3183150.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    cidade: [
-      "https://images.pexels.com/photos/2868242/pexels-photo-2868242.jpeg?auto=compress&cs=tinysrgb&w=1200",
-      "https://images.pexels.com/photos/351283/pexels-photo-351283.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-    geral: [
-      "https://images.pexels.com/photos/1804177/pexels-photo-1804177.jpeg?auto=compress&cs=tinysrgb&w=1200",
-      "https://images.pexels.com/photos/2868242/pexels-photo-2868242.jpeg?auto=compress&cs=tinysrgb&w=1200",
-    ],
-  };
+  // Subject-based (NOT generic category skyline / Rio postcard) safe fallback queries
+  function resolveSubjectFallbackQueries(topicText: string): string[] {
+    const t = topicText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (/\b(transito|cet[- ]rio|interdic|faixas? reversive|br[- ]?101|rodovia|avenida|estrada|corrida)\b/.test(t)) {
+      return ["highway traffic asphalt", "urban road cars"];
+    }
+    if (/\b(energia|luz|apagao|eletric|blackout)\b/.test(t)) {
+      return ["power lines electricity", "electrical substation"];
+    }
+    if (/\b(lixo|limpeza|entulho|coleta|gari|residuo)\b/.test(t)) {
+      return ["garbage truck street", "waste recycling bins"];
+    }
+    if (/\b(policia|apreend|fuzil|granada|cocaina|droga|preso|detido|prisao|prf|seop|homicidio|crime|balead)\b/.test(t)) {
+      return ["police siren lights night", "handcuffs dark metal"];
+    }
+    if (/\b(hemodialise|hospital|clinica|saude|vacina|medico)\b/.test(t)) {
+      return ["medical equipment hospital", "empty hospital corridor"];
+    }
+    if (/\b(hidratacao|calor|agua|suco|melancia|gengibre)\b/.test(t)) {
+      return ["glass cold water ice", "watermelon juice glass"];
+    }
+    if (/\b(filme|cinema|serie|hbo|streaming|trailer|thriller)\b/.test(t)) {
+      return ["movie theater seats dark", "cinema film projector"];
+    }
+    if (/\b(basquete|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(t)) {
+      return ["basketball hoop indoor", "basketball court"];
+    }
+    if (/\b(futebol|brasileirao|libertadores|maracana|copa feminina|estadio)\b/.test(t)) {
+      return ["empty soccer stadium pitch", "soccer ball grass"];
+    }
+    if (/\b(universidade|mestrado|vestibular|doutorado|escola)\b/.test(t)) {
+      return ["university library books", "university classroom"];
+    }
+    if (/\b(demolicao|casarao|obra|licitacao|auditorio|arquitetura)\b/.test(t)) {
+      return ["building demolition excavator", "modern concrete architecture"];
+    }
+    if (/\b(elefante[- ]marinho|foca|leao[- ]marinho)\b/.test(t)) {
+      return ["elephant seal beach", "seal ocean shore"];
+    }
+    if (/\b(carnaval|sapucai|desfile|samba)\b/.test(t)) {
+      return ["brazil carnival parade colorful", "carnival feathers drums"];
+    }
+    if (/\b(reveillon|ano[- ]novo|fogos)\b/.test(t)) {
+      return ["fireworks night sky", "new year fireworks celebration"];
+    }
+    if (/\b(trump|cuba|havana|israel|hezbollah|guerra|ataque|ucrania|russia|congresso|diplomacia)\b/.test(t)) {
+      return ["world globe dark map", "diplomatic flags building"];
+    }
+    return ["newspaper journalism desk", "notebook pen desk"];
+  }
+
   const humanTokenRe = /\b(man|men|woman|women|person|people|boy|girl|child|children|kid|kids|portrait|face|faces|crowd|player|athlete|fan|singer|artist|speaker|politician|president|actor|model|homem|mulher|pessoa|retrato)\b/i;
 
-  const academic = /\b(universidade|mestrado|vestibular|doutorado)\b/i.test(topic);
-  const basketball = /\b(basquete|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/i.test(topic);
-  const fallbackQueries = academic ? ["university library books", "university classroom"]
-    : basketball ? ["basketball hoop indoor", "basketball court"]
-    : SAFE_NO_HUMAN_QUERIES[input.category] || SAFE_NO_HUMAN_QUERIES.geral;
+  const fallbackQueries = resolveSubjectFallbackQueries(topic);
   const safePool = await searchStockCandidates(fallbackQueries, usedSet, 12);
-  const safeNoHuman = safePool.filter((c) => compatibleClip(topic, c.description) && !humanTokenRe.test(c.description || ""));
-  for (const candidate of safeNoHuman.slice(0, 5)) {
+  const safeNoHuman = safePool.filter(
+    (c) =>
+      !/pixabay\.com\/get\//i.test(c.url) &&
+      compatibleClip(topic, c.description) &&
+      !humanTokenRe.test(c.description || "")
+  );
+  for (const candidate of safeNoHuman.slice(0, 6)) {
     try {
       const head = await axios.head(candidate.url, {
         timeout: 5000,
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
       });
       const ct = String(head.headers?.["content-type"] || "").toLowerCase();
-      if (head.status === 200 && ct.startsWith("image/") && !ct.includes("svg")) {
-        return {
-          imageUrl: candidate.url,
-          provider: candidate.provider,
-          matchedDescription: candidate.description,
-          queriesUsed: [...queries, ...fallbackQueries],
-        };
-      }
+      if (head.status !== 200 || !ct.startsWith("image/") || ct.includes("svg")) continue;
+      const vision = await verifyMediaWithVision(candidate.url, input, "photo");
+      if (!vision.approved) continue;
+      return {
+        imageUrl: candidate.url,
+        provider: candidate.provider,
+        matchedDescription: candidate.description,
+        queriesUsed: [...queries, ...fallbackQueries],
+      };
     } catch {
       // Try next safe scenic candidate
     }
   }
 
-  const curatedPool = academic ? ["https://images.pexels.com/photos/28463480/pexels-photo-28463480.jpeg?auto=compress&cs=tinysrgb&w=1200"]
-    : basketball ? ["https://images.pexels.com/photos/16941866/pexels-photo-16941866.jpeg?auto=compress&cs=tinysrgb&w=1200"]
-    : input.category === "esportes" && !compatibleClip(topic, "soccer") ? []
-    : SAFE_NO_HUMAN_FALLBACKS[input.category] || SAFE_NO_HUMAN_FALLBACKS.geral;
-  const curatedPick = curatedPool.find((u) => !usedSet.has(u)) || null;
-  return { imageUrl: curatedPick, provider: "fallback", queriesUsed: queries };
+  return { imageUrl: null, provider: "fallback", queriesUsed: [...queries, ...fallbackQueries] };
 }
 
 function countWords(html: string): number {
@@ -1085,7 +1106,7 @@ ${mediaBrief}
     usedImageUrls: Array.from(usedSet),
     provider,
   });
-  const imageUrl = photoPick.imageUrl;
+  const imageUrl = photoPick.imageUrl || NEUTRAL_BRAND_IMAGE_URL;
 
   return {
     title: finalData.title,
@@ -1096,7 +1117,7 @@ ${mediaBrief}
     tags: finalData.tags,
     sources: focusedSources.map((a) => a.source).filter((v, i, arr) => arr.indexOf(v) === i),
     sourceUrls: focusedSources.map((a) => a.url).filter((u): u is string => Boolean(u)),
-    imageUrl: imageUrl || undefined,
+    imageUrl,
     qualityScore: finalData.qualityScore,
     reviewNotes: finalData.reviewNotes,
     wordCount: countWords(finalData.content),

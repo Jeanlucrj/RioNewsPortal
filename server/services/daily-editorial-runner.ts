@@ -1,19 +1,24 @@
 import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { schedulePhotoMotion } from "./photo-motion.js";
 import { storage } from "../storage.js";
-import { generateArticle, getAvailableAIProviders, OutdatedSourceError } from "./ai-editorial-service.js";
+import {
+  NEUTRAL_BRAND_IMAGE_URL,
+  OutdatedSourceError,
+  generateArticle,
+  getAvailableAIProviders,
+  selectContextualImageWithAI,
+} from "./ai-editorial-service.js";
 import { getDailyEditorialStatus, getTodayStartBRT } from "./daily-editorial-planner.js";
 import { getEditorialSettings } from "./editorial-settings-service.js";
 import { translateSingleArticle } from "./translation-service.js";
 import {
   DAILY_EDITORIAL_VIDEO_QUOTA,
   cachePhotoOnlyDecision,
-  isEligibleForSafeThematicVideo,
   resolveAndCacheEditorialVideo,
 } from "./stock-video-service.js";
 import { db } from "../../db/index.js";
 import { editorialVideos, newsArticles } from "../../shared/schema.js";
-import { and, desc, eq, gte, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNotNull, isNull, or } from "drizzle-orm";
 
 const STOPWORDS = new Set([
   "para", "como", "mais", "pela", "pelo", "pelos", "pelas", "entre", "sobre", "apos",
@@ -166,40 +171,12 @@ export async function getTodayManualArticlesWithVideoCount() {
 }
 
 /**
- * Guarantees at least DAILY_EDITORIAL_VIDEO_QUOTA (default 2) daily Redação articles
- * have a verified video; remaining articles keep their HD cover photo + Ken Burns motion.
+ * Minimum video quota disabled: dailyVideoQuota is strictly a maximum cap.
+ * Articles without a faithful, vision-approved video stay on animated photo.
  */
-export async function ensureDailyEditorialVideoQuota(quota = DAILY_EDITORIAL_VIDEO_QUOTA): Promise<number> {
-  const { articles, videoCount, videoIds } = await getTodayManualArticlesWithVideoCount();
-  let current = videoCount;
-  if (current >= quota) return current;
-
-  const candidates = articles.filter(
-    (a) => !videoIds.has(a.id) && isEligibleForSafeThematicVideo(a)
-  );
-
-  for (const row of candidates) {
-    if (current >= quota) break;
-    try {
-      const res = await resolveAndCacheEditorialVideo(
-        {
-          id: row.id,
-          title: row.title,
-          description: row.description,
-          category: row.category as NewsCategory,
-          tags: Array.isArray(row.tags) ? row.tags : [],
-        },
-        { allowSafeThematicFallback: true }
-      );
-      if (res.videoUrl) {
-        current++;
-        console.log(`🎬 [AI:VideoQuota] ${current}/${quota} garantido hoje com "${row.title.slice(0, 50)}"`);
-      }
-    } catch (err: any) {
-      console.warn(`⚠️  [AI:VideoQuota] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
-    }
-  }
-  return current;
+export async function ensureDailyEditorialVideoQuota(_quota = DAILY_EDITORIAL_VIDEO_QUOTA): Promise<number> {
+  const { videoCount } = await getTodayManualArticlesWithVideoCount();
+  return videoCount;
 }
 
 /**
@@ -384,7 +361,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
         await cachePhotoOnlyDecision(article, "Configurado no admin como somente foto em movimento (Ken Burns).");
       } else if (settings.dailyMediaMode === "video") {
         await resolveAndCacheEditorialVideo(article, {
-          allowSafeThematicFallback: true,
+          allowSafeThematicFallback: false,
           dailyCapReached: false,
         });
       } else {
@@ -392,9 +369,8 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
         const { videoCount } = await getTodayManualArticlesWithVideoCount();
         if (quota > 0 && videoCount < quota) {
           await resolveAndCacheEditorialVideo(article, {
-            allowSafeThematicFallback: true,
+            allowSafeThematicFallback: false,
           });
-          await ensureDailyEditorialVideoQuota(quota);
         } else {
           await cachePhotoOnlyDecision(article);
         }
@@ -402,7 +378,9 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     } catch (vidErr: any) {
       console.warn(`⚠️  [AI] Curadoria de vídeo ignorada:`, vidErr?.message || vidErr);
     }
-    schedulePhotoMotion(article.id);
+    if (article.imageUrl && article.imageUrl !== NEUTRAL_BRAND_IMAGE_URL) {
+      schedulePhotoMotion(article.id);
+    }
 
     console.log(`✅ [AI] [${slot.slotNumber}/${plan.quota} · ${slot.roleLabel}] Publicado em "${chosenCategory}" (nota ${generated.qualityScore}): "${generated.title}"`);
     return {
@@ -417,4 +395,76 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
   } finally {
     aiGenerationRunning = false;
   }
+}
+
+/**
+ * Automatically retries finding a vision-approved Pexels photo for published Redação
+ * articles currently using the neutral Olá Carioca card, missing an image, or holding
+ * an expiring pixabay.com/get/* URL. Never modifies title, text, date, or slug.
+ */
+export async function repairPendingEditorialMedia(maxPerRun = 2): Promise<{ checked: number; replaced: number }> {
+  if (!process.env.PEXELS_API_KEY) {
+    return { checked: 0, replaced: 0 };
+  }
+
+  const pending = await db
+    .select()
+    .from(newsArticles)
+    .where(
+      and(
+        eq(newsArticles.isManual, true),
+        eq(newsArticles.isDraft, false),
+        or(
+          isNull(newsArticles.imageUrl),
+          eq(newsArticles.imageUrl, NEUTRAL_BRAND_IMAGE_URL),
+          ilike(newsArticles.imageUrl, "%pixabay.com/get/%")
+        )
+      )
+    )
+    .orderBy(desc(newsArticles.publishedAt))
+    .limit(maxPerRun);
+
+  if (pending.length === 0) {
+    return { checked: 0, replaced: 0 };
+  }
+
+  const allUrlsRows = await db
+    .select({ id: newsArticles.id, imageUrl: newsArticles.imageUrl })
+    .from(newsArticles)
+    .where(isNotNull(newsArticles.imageUrl));
+
+  let replaced = 0;
+  for (const row of pending) {
+    const usedImageUrls = allUrlsRows
+      .filter((u) => u.id !== row.id && u.imageUrl && u.imageUrl !== NEUTRAL_BRAND_IMAGE_URL)
+      .map((u) => u.imageUrl as string);
+
+    try {
+      const pick = await selectContextualImageWithAI({
+        title: row.title,
+        description: row.description || "",
+        category: row.category,
+        tags: Array.isArray(row.tags) ? row.tags : [],
+        usedImageUrls,
+      });
+      if (!pick.imageUrl || /pixabay\.com\/get\//i.test(pick.imageUrl)) {
+        continue;
+      }
+      await db
+        .update(newsArticles)
+        .set({ imageUrl: pick.imageUrl, photoMotion: null })
+        .where(eq(newsArticles.id, row.id));
+      allUrlsRows.push({ id: row.id, imageUrl: pick.imageUrl });
+      schedulePhotoMotion(row.id);
+      replaced++;
+      console.log(`🔄 [MediaRepair] Foto atualizada automaticamente: "${row.title.slice(0, 50)}"`);
+    } catch (err: any) {
+      console.warn(`⚠️  [MediaRepair] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
+    }
+  }
+
+  if (replaced > 0) {
+    await storage.clearCache();
+  }
+  return { checked: pending.length, replaced };
 }

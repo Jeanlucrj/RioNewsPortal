@@ -84,10 +84,36 @@ export function localVideoScene(article: { title: string; description: string })
 
 export function compatibleClip(text: string, description: string) {
   const topic = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const desc = description.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  // Niterói articles must NEVER show Rio de Janeiro postcards
+  if (/\bniteroi\b|\bicarai\b|\bcamboinhas\b|\bcharitas\b|\bcaminho niemeyer\b/.test(topic)) {
+    if (/\b(christ the redeemer|cristo redentor|corcovado|sugarloaf|pao de acucar|copacabana|ipanema|arcos da lapa)\b/.test(desc)) {
+      return false;
+    }
+  }
+
+  // Traffic / transit / road-closure / street-race articles must NOT show beach even with "Réveillon" or "Copacabana"
+  if (/\b(transito|cet[- ]rio|interdic|faixas? reversive|bloqueio|operacao de transito|operacao especial de transito|br[- ]?101|rodovia|avenida|estrada|corrida vera cruz)\b/.test(topic)) {
+    if (/\b(beach|praia|ocean|sea|waves?|coast|shore|sunbathe|bikini|sand|palm tree|copacabana beach|ipanema beach)\b/.test(desc)) {
+      return false;
+    }
+  }
+
+  // Basketball must NOT show soccer / football / soccer stadium
+  if (/\b(basquete|basketball|nba|nbb|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(topic)) {
+    if (/\b(soccer|football|futebol|goalpost|penalty|goalkeeper)\b/.test(desc)) return false;
+    return /\bbasketball\b/.test(desc);
+  }
+
+  // Films / TV series / streaming must NOT show art galleries or museums
+  if (/\b(filme|filmes|movie|cinema|serie|series|hbo|netflix|streaming|trailer|thriller|estreia nos cinemas)\b/.test(topic)) {
+    if (/\b(art gallery|gallery|museum|painting|sculpture|exhibition)\b/.test(desc)) return false;
+  }
+
   if (/\b(mestrado|doutorado|universidade|graduacao|vestibular)\b/.test(topic))
-    return /\b(university|college|library|bookshelves|books|campus|classroom|academic|education)\b/i.test(description);
-  if (/\b(basquete|basketball|nba|nbb|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(topic))
-    return /\bbasketball\b/i.test(description);
-  return !/\b(football|soccer|stadium|goalpost)\b/i.test(description)
-    || /\b(futebol|brasileirao|gols?|maracana|libertadores|chuteira|artilheiro|champions league)\b/.test(topic);
+    return /\b(university|college|library|bookshelves|books|campus|classroom|academic|education)\b/.test(desc);
+
+  return !/\b(football|soccer|stadium|goalpost)\b/.test(desc)
+    || /\b(futebol|brasileirao|gols?|maracana|libertadores|chuteira|artilheiro|champions league|copa feminina)\b/.test(topic);
 }

@@ -1,5 +1,6 @@
 import { geminiJson } from "./gemini.js";
 import { compatibleClip, localVideoScene, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
+import { verifyMediaWithVision } from "./media-vision-guard.js";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
@@ -492,22 +493,28 @@ ${mediaSelection}
   indices.sort((a, b) => plan.rank(candidates[b].description) - plan.rank(candidates[a].description));
   for (const idx of indices) {
     const chosen = candidates[idx];
+    if (!chosen.posterUrl) continue;
     const ok = await verifyVideoPlayable(chosen.videoUrl);
-    if (ok) {
-      console.log(`🎬 [VideoDirector] "${article.title.slice(0, 45)}" -> [${chosen.provider}] "${chosen.description}"`);
-      return {
-        videoUrl: chosen.videoUrl,
-        posterUrl: chosen.posterUrl,
-        provider: chosen.provider,
-        query: chosen.query,
-        description: chosen.description,
-        matchReason: reason,
-        transientFailure: false,
-      };
+    if (!ok) continue;
+    // Mandatory vision check on video poster before saving; if AI rejects or fails, do NOT use video.
+    const vision = await verifyMediaWithVision(chosen.posterUrl, article, "video");
+    if (!vision.approved) {
+      console.log(`🚫 [VideoVision] Reprovado "${article.title.slice(0, 40)}" (${vision.failed ? "falha IA" : vision.reason})`);
+      continue;
     }
+    console.log(`🎬 [VideoDirector] "${article.title.slice(0, 45)}" -> [${chosen.provider}] "${chosen.description}" (visão OK: ${vision.provider})`);
+    return {
+      videoUrl: chosen.videoUrl,
+      posterUrl: chosen.posterUrl,
+      provider: chosen.provider,
+      query: chosen.query,
+      description: chosen.description,
+      matchReason: `${reason} (visão ${vision.provider}: ${vision.reason})`,
+      transientFailure: false,
+    };
   }
 
-  return empty(`Vídeo selecionado indisponível: ${reason}`, queries[0], true);
+  return empty(`Nenhum vídeo aprovado pela revisão visual: ${reason}`, queries[0], false);
 }
 
 // Only replace temporary AI failures. A deliberate editorial rejection stands.
@@ -525,10 +532,12 @@ export async function selectEditorialVideo(
   ]);
   const matches = [...pexels.candidates, ...pixabay.candidates].filter(c => scene.accepts(c.description));
   for (const candidate of matches.slice(0, 2)) {
-    if (await verifyVideoPlayable(candidate.videoUrl)) {
-      const { videoUrl, posterUrl, provider, query, description } = candidate;
-      return { videoUrl, posterUrl, provider, query, description, matchReason: "Cena temática por descrição: " + description };
-    }
+    if (!candidate.posterUrl) continue;
+    if (!(await verifyVideoPlayable(candidate.videoUrl))) continue;
+    const vision = await verifyMediaWithVision(candidate.posterUrl, article, "video");
+    if (!vision.approved) continue;
+    const { videoUrl, posterUrl, provider, query, description } = candidate;
+    return { videoUrl, posterUrl, provider, query, description, matchReason: `Cena temática aprovada pela visão (${vision.provider}): ${description}` };
   }
   return decision;
 }
@@ -567,43 +576,9 @@ const HUMAN_VIDEO_TOKEN_RE =
 const FOREIGN_CITY_VIDEO_RE =
   /\b(kolkata|india|mumbai|delhi|tokyo|japan|seoul|korea|bangkok|thailand|moscow|russia|london|uk|paris|france|new york|nyc|chicago|los angeles|miami|dubai|shanghai|beijing|hong kong|singapore|istanbul|cairo|rome|madrid|barcelona|lisbon|berlin|amsterdam|sydney|toronto|mexico city|buenos aires|cartagena)\b/i;
 
-const SAFE_THEMATIC_RULES: Array<{ match: RegExp; queries: string[]; mustMatch: RegExp }> = [
-  {
-    match: /\b(calor|40\s*°?c|41\s*°?c|onda de calor|sol forte|verao|praia|copacabana|ipanema|leblon|reveillon|ano novo)\b/i,
-    queries: ["Rio de Janeiro beach aerial", "tropical beach sunny ocean aerial"],
-    mustMatch: /\b(beach|ocean|sea|coast|rio|sunset|sun|wave|tropical|shore|bay)\b/i,
-  },
-  {
-    match: /\b(mostra de arte|exposicao|arte contemporanea|galeria|museu|bienal|escultura|pintura)\b/i,
-    queries: ["art gallery interior", "museum exhibition room"],
-    mustMatch: /\b(gallery|museum|exhibition|art|painting|sculpture|modern)\b/i,
-  },
-  {
-    match: /\b(vida noturna|balada|bar |bares|boate|neon|festa|drinque|coquetel|lapa)\b/i,
-    queries: ["neon bar lights night", "city nightlife neon street"],
-    mustMatch: /\b(neon|bar|night|club|lights?|cocktail|street|city)\b/i,
-  },
-  {
-    match: /\b(restaurante|gastronomia|culinaria|macarronada|ceia|pizza|cafe|padaria|sobremesa|suco|bebida|prato|comida)\b/i,
-    queries: ["restaurant table food", "fresh food dish table"],
-    mustMatch: /\b(food|dish|pasta|restaurant|meal|drink|juice|coffee|table|kitchen|fruit)\b/i,
-  },
-  {
-    match: /\b(show|festival|palco|musica|concerto|teatro|cinema|espetaculo|orquestra)\b/i,
-    queries: ["concert stage lights empty", "theater stage spotlight"],
-    mustMatch: /\b(stage|concert|spotlight|theater|music|lights?|cinema|screen)\b/i,
-  },
-  {
-    match: /\b(futebol|brasileirao|maracana|libertadores)\b/i,
-    queries: ["empty soccer stadium aerial", "soccer ball grass field"],
-    mustMatch: /\b(soccer|football|stadium|pitch|grass|ball|field|goalpost)\b/i,
-  },
-  {
-    match: /\b(saude|hospital|clinica|hemodialise|vacina|sus|medico|unidade de saude)\b/i,
-    queries: ["modern hospital corridor empty", "medical equipment laboratory"],
-    mustMatch: /\b(hospital|clinic|medical|lab|laboratory|equipment|corridor|health)\b/i,
-  },
-];
+// Thematic fallback videos disabled: quota is only a maximum cap.
+// When no faithful video passes vision verification, use animated cover photo instead.
+const SAFE_THEMATIC_RULES: Array<{ match: RegExp; queries: string[]; mustMatch: RegExp }> = [];
 
 function normForSafeVideo(s: string): string {
   return (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -622,50 +597,10 @@ export function isEligibleForSafeThematicVideo(
  * putting a generic clip on crime/death/tragedy stories.
  */
 async function findSafeThematicVideo(
-  article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
-  usedUrls: Set<string>
+  _article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
+  _usedUrls: Set<string>
 ): Promise<EditorialVideoResult | null> {
-  if (!process.env.PEXELS_API_KEY && !process.env.PIXABAY_API_KEY) return null;
-  if (!isEligibleForSafeThematicVideo(article)) return null;
-
-  const headline = normForSafeVideo(article.title);
-  const fullText = normForSafeVideo(`${article.title} ${article.description}`);
-
-  const rule = /\b(universidade|mestrado|doutorado|vestibular)\b/.test(fullText)
-    ? { queries: ["university library books"], mustMatch: /\b(library|bookshelves|campus)\b/i }
-    : /\b(basquete|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(fullText)
-    ? { queries: ["basketball hoop"], mustMatch: /\bbasketball\b/i }
-    : SAFE_THEMATIC_RULES.find(r => r.match.test(headline)) ||
-      SAFE_THEMATIC_RULES.find(r => r.match.test(fullText));
-  if (!rule) return null;
-
-  for (const q of rule.queries) {
-    const [pexels, pixabay] = await Promise.all([
-      searchPexelsVideoCandidates(q, usedUrls, 8),
-      searchPixabayVideoCandidates(q, usedUrls, 6),
-    ]);
-    const pool = [...pexels.candidates, ...pixabay.candidates].filter((c) => {
-      const desc = normForSafeVideo(c.description);
-      if (!desc || desc.length < 4) return false;
-      if (HUMAN_VIDEO_TOKEN_RE.test(desc)) return false;
-      if (FOREIGN_CITY_VIDEO_RE.test(desc)) return false;
-      return rule.mustMatch.test(desc);
-    });
-    for (const chosen of pool.slice(0, 4)) {
-      if (await verifyVideoPlayable(chosen.videoUrl)) {
-        console.log(`🎬 [VideoDirector:SafeTheme] "${article.title.slice(0, 45)}" -> [${chosen.provider}] "${chosen.description}"`);
-        return {
-          videoUrl: chosen.videoUrl,
-          posterUrl: chosen.posterUrl,
-          provider: chosen.provider,
-          query: chosen.query,
-          description: chosen.description,
-          matchReason: `Cena temática segura (sem pessoas): ${chosen.description}`,
-          transientFailure: false,
-        };
-      }
-    }
-  }
+  // Disabled: never substitute a generic fallback video.
   return null;
 }
 
@@ -698,13 +633,9 @@ export async function resolveAndCacheEditorialVideo(
 
   const first = await selectEditorialVideo(article, used);
   let result: EditorialVideoResult | null = accepts(first) ? first : null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (!result && options?.allowSafeThematicFallback) result = await findSafeThematicVideo(article, used);
-    if (!result?.videoUrl || !accepts(result)) break;
+  if (result?.videoUrl) {
     const { videoUrl, posterUrl, provider, query, description, matchReason } = result;
     try {
-      // Article PK elects the first writer. The trigger claims the provider ID
-      // in this same transaction, even across parallel Vercel invocations.
       await db.insert(editorialVideos).values({
         articleId: article.id, videoUrl, posterUrl, provider, query, description, matchReason,
       }).onConflictDoNothing();
@@ -713,9 +644,8 @@ export async function resolveAndCacheEditorialVideo(
       const cause = error.cause ?? error;
       if (cause.code !== "23505" || (cause.constraint_name ?? cause.constraint) !== "editorial_clip_claims_pkey") throw error;
       used.add(clipKey(videoUrl));
-      result = null;
     }
   }
   if (first.transientFailure) return first;
-  return cachePhotoOnlyDecision(article, "Foto em movimento de banco. Sem vídeo exclusivo compatível.");
+  return cachePhotoOnlyDecision(article, "Foto em movimento de banco. Sem vídeo fiel aprovado pela visão.");
 }

@@ -1,36 +1,90 @@
-import { test } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { localVideoScene, mediaPlan } from "./editorial-media.js";
+import { compatibleClip } from "./editorial-media.js";
+import { isNiteroiArticle } from "./media-vision-guard.js";
 
-test("busca protagonistas antes do tema e rejeita sósias e retratos genéricos", () => {
-  const plan = mediaPlan({ title: "Lula diz que Neymar foi o último craque brasileiro",
-    description: "Vinícius Júnior é citado" }, ["Neymar", "Lula", "Vinícius Júnior", "Messi"], ["man speaking"]);
-  assert.deepEqual(plan.queries, ["Neymar", "Lula", "Vinícius Júnior", "soccer ball grass", "empty soccer stadium"]);
-  assert.equal(plan.rank("Vinicius Junior at training"), 2);
-  assert.equal(plan.rank("empty football stadium with colorful seats"), 1);
-  for (const d of ["Neymar look-alike", "Man speaking on stage", "soccer player on field",
-    "Neymar fan", "portrait of Neymarson", "American football stadium", ""]) assert.equal(plan.rank(d), 0);
+test("matéria de trânsito com Réveillon ou Copacabana não recebe praia", () => {
+  assert.equal(
+    compatibleClip(
+      "Operação de trânsito e transporte para Encontro de Natal em Copacabana",
+      "aerial view of copacabana beach ocean waves"
+    ),
+    false
+  );
+  assert.equal(
+    compatibleClip(
+      "CET-Rio define interdições de trânsito no Réveillon de Copacabana",
+      "sunny beach coast palm trees sand"
+    ),
+    false
+  );
+  assert.equal(
+    compatibleClip(
+      "CET-Rio suspende faixas reversíveis em toda a cidade",
+      "urban highway traffic cars asphalt road"
+    ),
+    true
+  );
 });
 
-test("exige ligação com o assunto e preserva nomes completos", () => {
-  const plan = mediaPlan({ title: "Maria Silva anuncia turnê", description: "" }, ["Maria Silva"], ["empty concert stage"]);
-  assert.equal(plan.rank("Maria performing"), 0);
-  assert.equal(plan.rank("Maria Silva performing"), 2);
-  assert.equal(plan.rank("empty concert stage at night"), 1);
-  assert.equal(plan.rank("woman singing on concert stage"), 0);
-  assert.equal(plan.rank("empty soccer field"), 0);
+test("basquete não recebe futebol", () => {
+  assert.equal(
+    compatibleClip(
+      "Flamengo bate Minas por 77 a 68 e amplia sequência de quatro vitórias",
+      "soccer stadium pitch grass football"
+    ),
+    false
+  );
+  assert.equal(
+    compatibleClip(
+      "Flamengo bate Minas por 77 a 68 e amplia sequência de quatro vitórias",
+      "indoor basketball hoop court"
+    ),
+    true
+  );
 });
 
-test("mantém cenas coletivas quando não há protagonista específico", () => {
-  const plan = mediaPlan({title: "Mutirão de doação", description: ""}, [], ["volunteers serving food"]);
-  assert.equal(plan.rank("people serving food"), 1);
+test("filme e série não recebem galeria de arte", () => {
+  assert.equal(
+    compatibleClip(
+      "Harry Potter na HBO Max: estreia, calendário e novidades",
+      "modern art gallery exhibition painting room"
+    ),
+    false
+  );
+  assert.equal(
+    compatibleClip(
+      "Tigre de Papel: thriller de James Gray estreia nos cinemas",
+      "contemporary art museum sculpture gallery"
+    ),
+    false
+  );
+  assert.equal(
+    compatibleClip(
+      "Harry Potter na HBO Max: estreia, calendário e novidades",
+      "movie theater dark cinema screen seats"
+    ),
+    true
+  );
 });
 
-test("sem IA aceita apenas cenas do tema e preserva casos sensíveis", () => {
-  const scene = localVideoScene({title: "A formação de craques no futebol", description: ""});
-  assert.ok(scene?.accepts("soccer ball on grass"));
-  assert.equal(scene.accepts("man holding soccer ball"), false);
-  assert.equal(scene.accepts("soccer ball animated banner"), false);
-  assert.equal(scene.accepts("soccer player with microphone"), false);
-  assert.equal(localVideoScene({title: "Acidente em estádio de futebol", description: ""}), undefined);
+test("matéria de Niterói não recebe cartão-postal do Rio", () => {
+  assert.equal(
+    isNiteroiArticle({ title: "Niterói inicia licitação do Caminho Niemeyer", description: "" }),
+    true
+  );
+  assert.equal(
+    compatibleClip(
+      "Niterói inicia licitação do Caminho Niemeyer",
+      "christ the redeemer statue rio de janeiro sunset"
+    ),
+    false
+  );
+  assert.equal(
+    compatibleClip(
+      "Celebra Niterói traz música gospel à Praia de Icaraí",
+      "copacabana beach sugarloaf mountain rio"
+    ),
+    false
+  );
 });
