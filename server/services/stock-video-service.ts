@@ -58,76 +58,90 @@ function pickThreeFrames(pictures?: Array<{ picture?: string; nr?: number }>): s
   return [urls[0], urls[Math.floor(urls.length / 2)], urls[urls.length - 1]];
 }
 
+const OTHER_SPORT_RE =
+  /\b(volei|volleyball|tenis|tennis|judo|natacao|swimming|basquete|basketball|nbb|nba|handebol|futsal|atletismo|ginastica|mma|boxe|surfe|surf|skate|ciclismo|formula 1|f1|automobilismo|kart|rugby|beisebol|golfe|golf)\b/;
+
+// General club list (never headline/person names) — counts as football ONLY when category === "esportes"
+const FOOTBALL_CLUB_RE =
+  /\b(flamengo|fluminense|vasco|botafogo|corinthians|palmeiras|sao paulo|santos|gremio|internacional|cruzeiro|atletico|bahia|fortaleza|ceara|bangu|madureira|volta redonda|nova iguacu|portuguesa|bragantino|vitoria|sport|mirassol)\b/;
+
 /**
  * Pure THEMATIC EN + PT fallback queries (specific -> broader) by editorial theme ONLY.
- * NO article titles, NO club names, NO people names — works permanently for any future article.
- * Returns [] when no generic theme matches, so the AI generates 6 specific EN + PT queries.
+ * NO article titles, NO people names, NO ambiguous standalone triggers (emprestimo,
+ * transferencia, tecnico, campeonato, jogador, estadio, diretor, serie, avenida, agua, bar).
+ * Returns [] when no clear theme matches, so the AI generates 6 specific EN + PT queries.
  */
 export function buildSubjectVideoQueries(article: { title: string; description?: string; category?: string }): string[] {
   const t = `${article.title || ""} ${article.description || ""}`
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+  const cat = (article.category || "").toLowerCase();
 
   // 1. Basquete (antes de futebol; placares típicos >= 10 pontos por lado como "77 a 68")
   if (/\b(basquete|basketball|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(t)) {
     return ["basketball ball hoop", "indoor basketball court", "basketball game net", "basquete cesta bola", "quadra de basquete", "basketball dribble"];
   }
-  // 2. Futebol (antes de cinema — evita confundir "Série A/B/C/D" com série de TV)
-  if (/\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|estadio|gols?|atacante|goleiro|zagueiro|volante|tecnico|jogador|transferencia|emprestimo|campeonato)\b/.test(t)) {
+  // 2. Outros esportes explicitamente citados NUNCA caem em futebol
+  const hasOtherSport = OTHER_SPORT_RE.test(t);
+  // 3. Futebol exige contexto claro (ou clube em matéria de esportes), sem outro esporte
+  const hasClearFootball =
+    /\b(futebol|brasileirao|copinha|libertadores|champions league|copa do brasil|cariocao|serie\s+[abcd]\b|gols?|zagueiro|atacante|goleiro|artilheiro|chuteira|penalti)\b/.test(t) ||
+    (cat === "esportes" && FOOTBALL_CLUB_RE.test(t));
+  if (!hasOtherSport && hasClearFootball) {
     return ["soccer ball green grass", "soccer goal net close up", "empty soccer pitch grass", "bola futebol gramado", "rede gol futebol", "campo futebol vazio"];
   }
-  // 3. Limpeza urbana / lixo
-  if (/\b(lixo|coleta|gari|entulho|residuos?|saneamento)\b/.test(t)) {
+  // 4. Limpeza urbana / lixo
+  if (/\b(lixo|coleta de lixo|gari|entulho|residuos?|saneamento)\b/.test(t)) {
     return ["garbage bags street", "garbage truck collection", "urban waste bins", "sacos de lixo rua", "caminhao de lixo", "coleta de lixo"];
   }
-  // 4. Trânsito / transporte
-  if (/\b(transito|rodovia|avenida|bloqueio|interdic|faixas? reversive|onibus|metro|brt|trem|transporte|corrida de rua)\b/.test(t)) {
+  // 5. Trânsito / transporte ("avenida" sozinha não vale)
+  if (/\b(transito|rodovia|bloqueio|interdic|faixas? reversive|onibus|metro|brt|trem|transporte|corrida de rua|engarrafamento|congestionamento)\b/.test(t)) {
     return ["city avenue traffic cars", "urban bus street", "highway traffic moving", "transito avenida carros", "onibus urbano rua", "trafego urbano"];
   }
-  // 5. Polícia / segurança
+  // 6. Polícia / segurança
   if (/\b(policia|preso|prisao|detido|apreend|apreensao|droga|cocaina|fuzil|crime|homicidio|assalto|roubo|seguranca publica)\b/.test(t)) {
     return ["emergency flashing lights night", "police beacon light dark", "handcuffs metal close up", "luz emergencia noite", "giroflex policia noite", "algemas metal"];
   }
-  // 6. Saúde / hospital
+  // 7. Saúde / hospital
   if (/\b(saude|hospital|clinica|hemodialise|vacina|vacinacao|medico|atendimento medico|sus|upa)\b/.test(t)) {
     return ["modern hospital corridor", "medical equipment clinic", "hospital room clean", "corredor hospital", "equipamento medico", "clinica saude"];
   }
-  // 7. Clima / calor / chuva / energia
+  // 8. Energia / clima ("agua" sozinha não vale)
   if (/\b(sem luz|apagao|energia eletrica|rede eletrica|subestacao)\b/.test(t)) {
     return ["electrical power lines poles", "power grid substation", "power cables sky", "rede eletrica postes", "fios eletricos poste", "energia eletrica"];
   }
-  if (/\b(calor|hidratacao|agua|temperatura|chuva|temporal|alagamento|clima)\b/.test(t)) {
+  if (/\b(calor|hidratacao|agua gratis|copo de agua|bebedouro|temperatura|chuva|temporal|alagamento|clima|falta de agua|abastecimento de agua)\b/.test(t)) {
     return ["pouring cold water glass", "heavy rain city street", "drinking water fountain", "copo de agua gelada", "chuva forte cidade", "bebedouro agua"];
   }
-  // 8. Solidariedade / ação social
+  // 9. Solidariedade / ação social
   if (/\b(solidariedade|doacao|doacoes|acao social|ceias?|marmitas?|voluntari|alimentos)\b/.test(t)) {
     return ["large pot cooking soup", "meal containers food", "serving soup ladle", "panela grande comida", "marmitas comida", "doacao alimentos"];
   }
-  // 9. Gastronomia / culinária / bebida
-  if (/\b(gastronomia|culinaria|restaurante|buffet|banquete|receita|suco|bebida|bar|cafe|chef|pratos?)\b/.test(t)) {
+  // 10. Gastronomia / culinária / bebida ("bar" no singular sozinho não vale)
+  if (/\b(gastronomia|culinaria|restaurante|buffet|banquete|receita|suco|bebida|bares|cafe|chef|pratos?|boteco|bistro)\b/.test(t)) {
     return ["buffet table catering", "fresh fruit juice glass", "chef plating dish", "mesa de buffet", "preparo de suco", "prato gastronomia"];
   }
-  // 10. Arte / museu / exposição
+  // 11. Arte / museu / exposição
   if (/\b(exposicao|mostra de arte|arte contemporanea|museu|galeria|escultura|pintura)\b/.test(t)) {
     return ["contemporary art gallery", "art exhibition room", "museum paintings hall", "galeria de arte", "exposicao arte", "mostra arte"];
   }
-  // 11. Cinema / filme / série (excluindo Série A/B/C/D)
-  if (/\b(filme|filmes|cinema|cineasta|diretor|estreia nos cinemas|thriller|western|faroeste|serie(?!\s+[abcd]\b)|streaming|oscar)\b/.test(t)) {
+  // 12. Cinema / filme ("diretor" e "serie" sozinhos NÃO valem!)
+  if (/\b(filme|filmes|cinema|cineasta|estreia nos cinemas|thriller|western|faroeste|streaming|netflix|hbo|oscar)\b/.test(t)) {
     return ["vintage film projector dark", "movie theater red seats", "film reel cinema", "sala de cinema", "projetor cinema", "dark cinema screen"];
   }
-  // 12. Shows / música / palco
+  // 13. Shows / música / palco
   if (/\b(show|shows|musica|concerto|festival|palco|espetaculo|teatro)\b/.test(t)) {
     return ["outdoor concert stage lights", "live music stage night", "concert crowd lights", "palco show luzes", "show ao ar livre", "festival musica"];
   }
-  // 13. Carnaval / Réveillon
+  // 14. Carnaval / Réveillon
   if (/\b(carnaval|samba|desfile|bloco de rua)\b/.test(t)) {
     return ["brazil carnival parade", "samba drums carnival", "colorful carnival dancers", "carnaval samba", "desfile carnaval", "bateria samba"];
   }
   if (/\b(reveillon|ano[- ]novo|fogos de artificio)\b/.test(t)) {
     return ["fireworks night sky", "new year fireworks celebration", "colorful fireworks dark", "fogos de artificio", "ano novo fogos", "fireworks burst"];
   }
-  // No match -> return [] so the AI creates 6 specific EN + PT queries
+  // No clear theme -> return [] so the AI creates 6 specific EN + PT queries
   return [];
 }
 
@@ -396,8 +410,10 @@ export async function verifyVideoPlayable(url: string): Promise<boolean> {
 
 async function runAIVideoDirector(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
-  usedUrls: Set<string>
+  usedUrls: Set<string>,
+  deadlineMs?: number
 ): Promise<EditorialVideoResult> {
+  const pastDeadline = () => Boolean(deadlineMs && Date.now() >= deadlineMs);
   const empty = (
     reason: string,
     query: string | null = null,
@@ -475,8 +491,9 @@ ${mediaBrief}
 
   // Paginate pages 1, 2, 3 so foreign/rejected videos never exhaust the candidate pool
   for (const page of [1, 2, 3]) {
-    if (candidates.length >= 12) break;
+    if (candidates.length >= 12 || pastDeadline()) break;
     for (const q of queries) {
+      if (pastDeadline()) break;
       const [pexelsRes, pixabayRes] = await Promise.all([
         searchPexelsVideoCandidates(q, usedUrls, 8, page),
         searchPixabayVideoCandidates(q, usedUrls, 6, page),
@@ -610,14 +627,16 @@ ${mediaSelection}
   }
 
   for (const idx of checkedIndices.slice(0, 6)) {
+    if (pastDeadline()) break;
     const chosen = poolToCheck[idx];
     const frames = chosen.frameUrls.length > 0 ? chosen.frameUrls : (chosen.posterUrl ? [chosen.posterUrl] : []);
     if (frames.length === 0) continue;
     const ok = await verifyVideoPlayable(chosen.videoUrl);
-    if (!ok) continue;
+    if (!ok || pastDeadline()) continue;
     // Mandatory 3-frame vision check (start, middle, end) with metadataDescription & score >= 8; fail-closed.
     const vision = await verifyMediaWithVision(frames, article, "video", {
       metadataDescription: `${chosen.description} ${chosen.sourceUrl || ""}`.trim(),
+      deadlineMs,
     });
     if (!vision.approved) {
       console.log(`🚫 [VideoVision] Reprovado "${article.title.slice(0, 40)}" (nota ${vision.score}/10, ${vision.framesChecked}q: ${vision.reason})`);
@@ -642,9 +661,12 @@ ${mediaSelection}
 // Only replace temporary AI failures. A deliberate editorial rejection stands.
 export async function selectEditorialVideo(
   article: Pick<NewsArticle, "id" | "title" | "description" | "category" | "tags">,
-  usedUrls: Set<string>
+  usedUrls: Set<string>,
+  options?: { deadlineMs?: number }
 ): Promise<EditorialVideoResult> {
-  const decision = await runAIVideoDirector(article, usedUrls);
+  const deadlineMs = options?.deadlineMs;
+  const decision = await runAIVideoDirector(article, usedUrls, deadlineMs);
+  if (deadlineMs && Date.now() >= deadlineMs) return decision;
   if (!decision.transientFailure || (!process.env.PEXELS_API_KEY && !process.env.PIXABAY_API_KEY)) return decision;
   const scene = localVideoScene(article);
   if (!scene) return decision;

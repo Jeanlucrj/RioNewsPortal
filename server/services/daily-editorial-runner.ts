@@ -415,6 +415,38 @@ export function stampVideoAttempt(matchReason: string | null | undefined, iso = 
 const OLD_VIDEO_REJECTION_RE =
   /(\[foto-temporaria\]|Sem vídeo exclusivo compatível|Sem vídeo fiel aprovado|Foto em movimento de banco)/i;
 
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await fn(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Stamps [tentativa=ISO] (or creates a [foto-temporaria] row when missing)
+ * BEFORE starting an article's media search, so if the run is cut off mid-item
+ * the next round automatically moves on to a different article.
+ */
+export function buildPreAttemptMatchReason(
+  previousMatchReason: string | null | undefined,
+  iso = new Date().toISOString()
+): string {
+  const base = previousMatchReason && previousMatchReason.trim()
+    ? previousMatchReason.trim()
+    : "[foto-temporaria] Na fila automática de vídeo.";
+  return stampVideoAttempt(base, iso);
+}
+
 export function isVideoQueueEligible(
   article: { guideUpdate?: { videoUrl?: string | null } | null },
   videoRow?: { videoUrl?: string | null; matchReason?: string | null } | null,
@@ -621,7 +653,8 @@ export async function repairPendingEditorialMedia(
 
   const startedAt = Date.now();
   const maxDurationMs = options?.maxDurationMs ?? 45_000;
-  const hasTimeBudget = () => Date.now() - startedAt < maxDurationMs;
+  const deadlineMs = startedAt + maxDurationMs;
+  const hasTimeBudget = () => Date.now() < deadlineMs;
   const fetchImpl = options?.fetchImpl || fetch;
   const maxVideoRetries = options?.maxVideoRetries ?? 3;
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
@@ -654,30 +687,45 @@ export async function repairPendingEditorialMedia(
     offset += pageSize;
   }
 
-  // Real reachability check for every photo in the last 7 days, then rotate oldest-attempt-first
-  const pendingPhotoPool: Array<typeof newsArticles.$inferSelect> = [];
-  for (const r of recent) {
+  // Check ALL photo links in parallel (max 8 concurrent), then rotate oldest-attempt-first
+  const photoHealth = await mapWithConcurrency(recent, 8, async (r) => {
     const needsSwap =
       !r.imageUrl ||
       r.imageUrl === NEUTRAL_BRAND_IMAGE_URL ||
       /pixabay\.com\/get\//i.test(r.imageUrl) ||
       !(await isMediaUrlHealthy(r.imageUrl, "image", fetchImpl));
-    if (needsSwap) {
-      pendingPhotoPool.push(r);
-    }
-  }
+    return { r, needsSwap };
+  });
+  const pendingPhotoPool = photoHealth.filter((x) => x.needsSwap).map((x) => x.r);
   const brokenPhotoRows = orderPhotoRetryQueue(
     pendingPhotoPool.map((r) => ({ ...r, photoCredit: (r.photoCredit as any) || null }))
   ).slice(0, maxPerRun);
 
   let replaced = 0;
-  if (brokenPhotoRows.length > 0) {
+  if (brokenPhotoRows.length > 0 && hasTimeBudget()) {
     const allUrlsRows = await db
       .select({ id: newsArticles.id, imageUrl: newsArticles.imageUrl })
       .from(newsArticles)
       .where(isNotNull(newsArticles.imageUrl));
 
     for (const row of brokenPhotoRows) {
+      if (!hasTimeBudget()) {
+        stoppedEarly = true;
+        break;
+      }
+      // Pre-stamp lastAttemptAt BEFORE searching so a cut-off run advances to another photo next time
+      const preAttemptCredit = {
+        author: row.photoCredit?.author || "Olá Carioca",
+        source: row.photoCredit?.source || "Olá Carioca",
+        isArchive: row.photoCredit?.isArchive ?? false,
+        creditLine: row.photoCredit?.creditLine || "Arte: Olá Carioca",
+        lastAttemptAt: new Date().toISOString(),
+      };
+      await db
+        .update(newsArticles)
+        .set({ photoCredit: preAttemptCredit as any })
+        .where(eq(newsArticles.id, row.id));
+
       const usedImageUrls = allUrlsRows
         .filter((u) => u.id !== row.id && u.imageUrl && u.imageUrl !== NEUTRAL_BRAND_IMAGE_URL)
         .map((u) => u.imageUrl as string);
@@ -688,20 +736,9 @@ export async function repairPendingEditorialMedia(
           description: row.description || "",
           category: row.category,
           usedImageUrls,
+          deadlineMs,
         });
         if (!pick.imageUrl || pick.imageUrl === NEUTRAL_BRAND_IMAGE_URL || /pixabay\.com\/get\//i.test(pick.imageUrl)) {
-          // Stamp attempt timestamp inside photo_credit so this article rotates to the back
-          const updatedCredit = {
-            author: row.photoCredit?.author || "Olá Carioca",
-            source: row.photoCredit?.source || "Olá Carioca",
-            isArchive: row.photoCredit?.isArchive ?? false,
-            creditLine: row.photoCredit?.creditLine || "Arte: Olá Carioca",
-            lastAttemptAt: new Date().toISOString(),
-          };
-          await db
-            .update(newsArticles)
-            .set({ photoCredit: updatedCredit as any })
-            .where(eq(newsArticles.id, row.id));
           continue;
         }
         await db
@@ -751,9 +788,14 @@ export async function repairPendingEditorialMedia(
       matchReason: string | null;
     }> = [];
 
-    for (const r of recent) {
+    // Check ALL video links in parallel (max 8 concurrent)
+    const videoChecks = await mapWithConcurrency(recent, 8, async (r) => {
       const v = videoByArticle.get(r.id);
       const isBroken = Boolean(v?.videoUrl && !(await isMediaUrlHealthy(v.videoUrl, "video", fetchImpl)));
+      return { r, v, isBroken };
+    });
+
+    for (const { r, v, isBroken } of videoChecks) {
       if (isBroken) brokenVideos++;
       if (!isVideoQueueEligible(r, v, isBroken)) continue;
       pendingQueue.push({
@@ -785,6 +827,21 @@ export async function repairPendingEditorialMedia(
       }
 
       videosRetried++;
+      // Pre-stamp [tentativa=ISO] (and create [foto-temporaria] row if missing) BEFORE starting search,
+      // so if this run is cut off mid-item the next round moves straight to another article!
+      const preMatchReason = buildPreAttemptMatchReason(v?.matchReason, new Date().toISOString());
+      if (!v) {
+        await db
+          .insert(editorialVideos)
+          .values({ articleId: row.id, matchReason: preMatchReason })
+          .onConflictDoNothing();
+      } else if (!v.videoUrl) {
+        await db
+          .update(editorialVideos)
+          .set({ matchReason: preMatchReason })
+          .where(eq(editorialVideos.articleId, row.id));
+      }
+
       try {
         const pick = await selectEditorialVideo(
           {
@@ -794,7 +851,8 @@ export async function repairPendingEditorialMedia(
             category: row.category as NewsCategory,
             tags: Array.isArray(row.tags) ? row.tags : [],
           },
-          usedVideos
+          usedVideos,
+          { deadlineMs }
         );
         const approved = pick.videoUrl && (await verifyVideoPlayable(pick.videoUrl)) ? pick : null;
         const outcome = await applyVideoRepairDecision({

@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { resolveDisplayedMedia } from "../../shared/schema.js";
 import {
   applyVideoRepairDecision,
+  buildPreAttemptMatchReason,
   canAssignVideoUnderQuota,
   isMediaUrlHealthy,
   isVideoQueueEligible,
+  mapWithConcurrency,
   orderPhotoRetryQueue,
   orderVideoRetryQueue,
   prioritizeVideoQueue,
@@ -182,4 +184,36 @@ test("matérias inventadas: falha temporária entra na fila, prioridade correta 
   assert.equal(canAssignVideoUnderQuota(2, 2, false), false);
   assert.equal(canAssignVideoUnderQuota(1, 2, false), true);
   assert.equal(canAssignVideoUnderQuota(2, 2, true), true);
+});
+
+test("rotina cortada no meio não repete a mesma matéria na rodada seguinte e respeita concorrência máxima", async () => {
+  // Simula matéria A (sem registro) sendo pré-marcada antes da busca e a rotina sendo cortada
+  const preReasonA = buildPreAttemptMatchReason(null, "2026-12-31T20:00:00.000Z");
+  assert.ok(preReasonA.includes("[foto-temporaria]"));
+  assert.ok(preReasonA.includes("[tentativa=2026-12-31T20:00:00.000Z]"));
+
+  // Na rodada seguinte, matéria B (sem tentativa) e matéria C (tentativa mais antiga) vêm ANTES de A!
+  const nextRound = prioritizeVideoQueue([
+    { articleId: "art-a", isBroken: false, hasRow: true, matchReason: preReasonA },
+    { articleId: "art-c", isBroken: false, hasRow: true, matchReason: "[foto-temporaria] [tentativa=2026-12-30T08:00:00.000Z]" },
+    { articleId: "art-b", isBroken: false, hasRow: false, publishedAt: "2026-12-31T19:00:00.000Z" },
+  ]);
+  assert.deepEqual(
+    nextRound.map((x) => x.articleId),
+    ["art-b", "art-c", "art-a"]
+  );
+
+  // Checagem paralela nunca ultrapassa 8 simultâneos
+  let active = 0;
+  let peak = 0;
+  const out = await mapWithConcurrency(Array.from({ length: 20 }, (_, i) => i), 8, async (n) => {
+    active++;
+    peak = Math.max(peak, active);
+    await new Promise((r) => setTimeout(r, 5));
+    active--;
+    return n * 2;
+  });
+  assert.ok(peak <= 8);
+  assert.equal(out.length, 20);
+  assert.equal(out[19], 38);
 });

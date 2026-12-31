@@ -127,8 +127,8 @@ export function compatibleClip(text: string, description: string, sourceUrl = ""
     return /\bbasketball\b/.test(desc);
   }
 
-  // Films / TV series / streaming (excluding football "Série A/B/C/D"!) must NOT show art galleries or museums
-  if (/\b(filme|filmes|movie|cinema|serie(?!\s+[abcd]\b)|series|hbo|netflix|streaming|trailer|thriller|estreia nos cinemas)\b/.test(topic)) {
+  // Films / TV series / streaming (excluding football "Série A/B/C/D" and standalone "diretor"/"serie")
+  if (/\b(filme|filmes|cinema|cineasta|hbo|netflix|streaming|trailer|thriller|estreia nos cinemas)\b/.test(topic)) {
     if (/\b(art gallery|gallery|museum|painting|sculpture|exhibition)\b/.test(desc)) return false;
   }
 

@@ -580,6 +580,7 @@ export async function selectLicensedPhotoWithAI(input: {
   usedImageUrls?: string[];
   enQueries?: string[];
   ptQueries?: string[];
+  deadlineMs?: number;
 }): Promise<{
   imageUrl: string;
   credit: PhotoCredit | null;
@@ -595,14 +596,17 @@ export async function selectLicensedPhotoWithAI(input: {
   const enQueries = Array.from(new Set([...(input.enQueries || []), ...autoQ.en])).slice(0, 3);
   const topic = `${input.title} ${input.description}`;
 
+  const pastDeadline = () => Boolean(input.deadlineMs && Date.now() >= input.deadlineMs);
   const tryCandidates = async (candidates: LicensedPhotoCandidate[]) => {
     for (const c of candidates) {
+      if (pastDeadline()) return null;
       if (!canPublishPhotoWithCredit(c.url, c.credit)) continue;
       if (!compatibleClip(topic, c.alt)) continue;
       const vision = await verifyMediaWithVision(
         c.url,
         { title: input.title, description: input.description, category: input.category },
-        "photo"
+        "photo",
+        { deadlineMs: input.deadlineMs }
       );
       if (vision.approved) {
         return {
@@ -620,6 +624,7 @@ export async function selectLicensedPhotoWithAI(input: {
 
   // 1) Agência Brasil
   for (const q of ptQueries) {
+    if (pastDeadline()) break;
     const cands = await searchAgenciaBrasilPhotos(q, usedKeys, 4);
     const hit = await tryCandidates(cands);
     if (hit) return hit;
@@ -627,6 +632,7 @@ export async function selectLicensedPhotoWithAI(input: {
 
   // 2) Wikimedia Commons
   for (const q of ptQueries) {
+    if (pastDeadline()) break;
     const cands = await searchWikimediaCommonsPhotos(q, usedKeys, 5);
     const hit = await tryCandidates(cands);
     if (hit) return hit;
@@ -634,6 +640,7 @@ export async function selectLicensedPhotoWithAI(input: {
 
   // 3) Pexels fallback
   for (const q of enQueries) {
+    if (pastDeadline()) break;
     const cands = await searchPexelsLicensedPhotos(q, usedKeys, 5);
     const hit = await tryCandidates(cands);
     if (hit) return hit;

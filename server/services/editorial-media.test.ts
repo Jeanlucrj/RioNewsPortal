@@ -223,3 +223,36 @@ test("bola no gramado é aprovável em transferência de jogador inventado e reg
     false
   );
 });
+
+test("palavras ambíguas não trocam o tema (empréstimo, transferência, técnico, campeonato, diretor, outro esporte)", () => {
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Caixa libera empréstimo para aposentados" }).some((q) => /soccer|futebol/i.test(q)),
+    false
+  );
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Pix: nova regra de transferência entre bancos" }).some((q) => /soccer|futebol/i.test(q)),
+    false
+  );
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Faetec abre vagas em curso técnico" }).some((q) => /soccer|futebol/i.test(q)),
+    false
+  );
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Seleção de vôlei vence campeonato mundial", category: "esportes" }).some((q) => /soccer|futebol/i.test(q)),
+    false
+  );
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Diretor da Cedae explica obra" }).some((q) => /cinema|movie|projector|theater/i.test(q)),
+    false
+  );
+  // Clube em matéria da categoria esportes -> futebol!
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Vasco anuncia novo reforço", category: "esportes" }).some((q) => /soccer|futebol/i.test(q)),
+    true
+  );
+  // Mesmo clube fora da categoria esportes sem contexto de futebol -> não força futebol
+  assert.equal(
+    buildSubjectVideoQueries({ title: "Avenida no Vasco da Gama recebe recapeamento", category: "cidade" }).some((q) => /soccer|futebol/i.test(q)),
+    false
+  );
+});
