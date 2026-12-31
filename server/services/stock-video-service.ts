@@ -1,6 +1,18 @@
 import { geminiJson } from "./gemini.js";
 import { compatibleClip, hasForeignPlace, localVideoScene, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
 import { verifyMediaWithVision } from "./media-vision-guard.js";
+import {
+  callCloudflareText,
+  extractJsonString,
+  getCloudflareConfig,
+  isCloudflareBudgetAvailable,
+  isGroqModelCoolingDown,
+  isVideoRejectedForArticle,
+  recordAICall,
+  recordGroqModelCooldown,
+  recordVideoRejectionForArticle,
+  selectProviderOrder,
+} from "./ai-provider-guard.js";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { editorialVideos, type NewsArticle } from "../../shared/schema.js";
@@ -174,65 +186,112 @@ function parseJsonObject<T>(raw: string): T | null {
 }
 
 async function callVideoDirectorLLM(prompt: string, system: string): Promise<string> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    return geminiJson(prompt, system);
-  }
-
-  const models = Array.from(
-    new Set([
-      process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b",
-      "qwen/qwen3.8-27b",
-      "openai/gpt-oss-120b",
-    ])
-  );
+  const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("video-text"));
+  const order = selectProviderOrder({
+    hasGroq: Boolean(process.env.GROQ_API_KEY),
+    hasCloudflare: Boolean(getCloudflareConfig()),
+    hasGemini: Boolean(process.env.GEMINI_API_KEY),
+    cloudflareNeuronsToday: cfBudgetOk ? 0 : 9500,
+    purpose: "video-text",
+  });
 
   let lastErr: any;
-  for (const model of models) {
-    try {
-      const body: Record<string, any> = {
-        model,
+  for (const provider of order) {
+    if (provider === "groq") {
+      // qwen/qwen3.8-27b is reserved exclusively for vision checks; video text uses gpt-oss-20b & gpt-oss-120b
+      const models = Array.from(
+        new Set([
+          process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b",
+          "openai/gpt-oss-120b",
+        ])
+      );
+
+      for (const model of models) {
+        if (await isGroqModelCoolingDown(model)) continue;
+        try {
+          const body: Record<string, any> = {
+            model,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: prompt },
+            ],
+            temperature: 0.15,
+            max_tokens: 1500,
+            response_format: { type: "json_object" },
+          };
+          if (model.startsWith("openai/gpt-oss")) {
+            body.reasoning_effort = "low";
+          }
+
+          const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(9000),
+          });
+
+          if (!resp.ok) {
+            const errBody = await resp.text().catch(() => "");
+            await recordAICall("groq", model, "video-text", false);
+            if (resp.status === 429) {
+              await recordGroqModelCooldown(model, resp.headers.get("retry-after"), 429, errBody);
+            } else {
+              console.warn(`[VideoDirector] Groq model=${model} status=${resp.status} — tentando próximo modelo`);
+            }
+            throw new Error(`HTTP ${resp.status} from ${model}`);
+          }
+
+          const data = (await resp.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const content = data?.choices?.[0]?.message?.content || "";
+          if (content.trim() && parseJsonObject(content)) {
+            await recordAICall("groq", model, "video-text", true);
+            return content;
+          }
+          await recordAICall("groq", model, "video-text", false);
+          lastErr = new Error(`Empty response from ${model}`);
+        } catch (err: any) {
+          lastErr = err;
+          // Try ALL Groq gpt-oss models before moving to Cloudflare -> Gemini!
+          console.warn(`[VideoDirector] Groq model=${model} falhou (${err?.message || err}), tentando próximo...`);
+        }
+      }
+      continue;
+    }
+
+    if (provider === "cloudflare") {
+      const cfOut = await callCloudflareText({
+        purpose: "video-text",
+        temperature: 0.15,
+        maxTokens: 1200,
+        timeoutMs: 12_000,
         messages: [
           { role: "system", content: system },
           { role: "user", content: prompt },
         ],
-        temperature: 0.15,
-        max_tokens: 1500,
-        response_format: { type: "json_object" },
-      };
-      if (model.startsWith("openai/gpt-oss")) {
-        body.reasoning_effort = "low";
-      }
-
-      const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(process.env.GEMINI_API_KEY ? 9000 : 15000),
       });
-
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status} from ${model}`);
+      const jsonStr = cfOut ? extractJsonString(cfOut.content) : null;
+      if (jsonStr && parseJsonObject(jsonStr)) {
+        return jsonStr;
       }
+      if (cfOut) {
+        console.warn(`[VideoDirector] Cloudflare model=${cfOut.model} retornou JSON inválido — caindo para Gemini`);
+      }
+      continue;
+    }
 
-      const data = (await resp.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const content = data?.choices?.[0]?.message?.content || "";
-      if (content.trim() && parseJsonObject(content)) return content;
-      lastErr = new Error(`Empty response from ${model}`);
-    } catch (err: any) {
-      lastErr = err;
-      if (process.env.GEMINI_API_KEY) break;
-      console.warn(`[VideoDirector] Groq model ${model} failed (${err?.message || err}), trying next...`);
+    if (provider === "gemini") {
+      console.warn(`[VideoDirector] Caindo para Gemini (3ª opção)`);
+      const out = await geminiJson(prompt, system);
+      await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "video-text", Boolean(out));
+      return out;
     }
   }
-
-  if (process.env.GEMINI_API_KEY) return geminiJson(prompt, system);
-  throw lastErr || new Error("All Groq video director models failed");
+  throw lastErr || new Error("Groq, Cloudflare e Gemini indisponíveis para busca de vídeo.");
 }
 
 function pexelsSlugToDescription(pageUrl?: string): string {
@@ -629,16 +688,22 @@ ${mediaSelection}
   for (const idx of checkedIndices.slice(0, 6)) {
     if (pastDeadline()) break;
     const chosen = poolToCheck[idx];
+    const key = clipKey(chosen.videoUrl);
+    // Never spend vision tokens re-checking a video already rejected for this article!
+    if (await isVideoRejectedForArticle(article.id, key)) continue;
     const frames = chosen.frameUrls.length > 0 ? chosen.frameUrls : (chosen.posterUrl ? [chosen.posterUrl] : []);
     if (frames.length === 0) continue;
     const ok = await verifyVideoPlayable(chosen.videoUrl);
     if (!ok || pastDeadline()) continue;
-    // Mandatory 3-frame vision check (start, middle, end) with metadataDescription & score >= 8; fail-closed.
+    // Mandatory 3-frame vision check (stitched into 1 compact image) with metadataDescription & score >= 8; fail-closed.
     const vision = await verifyMediaWithVision(frames, article, "video", {
       metadataDescription: `${chosen.description} ${chosen.sourceUrl || ""}`.trim(),
       deadlineMs,
     });
     if (!vision.approved) {
+      if (!vision.failed) {
+        await recordVideoRejectionForArticle(article.id, key, vision.score, vision.reason);
+      }
       console.log(`🚫 [VideoVision] Reprovado "${article.title.slice(0, 40)}" (nota ${vision.score}/10, ${vision.framesChecked}q: ${vision.reason})`);
       continue;
     }

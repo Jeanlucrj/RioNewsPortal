@@ -23,6 +23,7 @@ import { runDailyEditorialSlot } from "./services/daily-editorial-runner.js";
 import { parseLang, translateArticlesList, translateSingleArticle, translateEventsList } from "./services/translation-service.js";
 import { detectLangFromCountry } from "../shared/article-languages.js";
 import { getCachedEditorialVideo, DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
+import { getDailyAICallStats } from "./services/ai-provider-guard.js";
 import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
@@ -992,6 +993,15 @@ ${editions.map(({ article, lang, url }) => `  <url>
   });
 
   // Admin AI editorial settings (enabled sections & photo/video preference)
+  app.get("/api/admin/ai-stats", requireAuth, async (_req, res) => {
+    setNoStoreCache(res);
+    try {
+      res.json(await getDailyAICallStats());
+    } catch (error: any) {
+      res.status(500).json({ error: error.message || "Falha ao carregar métricas de IA" });
+    }
+  });
+
   app.get("/api/admin/editorial-settings", requireAuth, async (_req, res) => {
     setNoStoreCache(res);
     try {

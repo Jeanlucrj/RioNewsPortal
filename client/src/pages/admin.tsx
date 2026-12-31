@@ -302,6 +302,32 @@ export default function Admin() {
     staleTime: 30_000,
   });
 
+  const { data: aiStats } = useQuery<{
+    day: string;
+    providerOrder: string[];
+    groqCalls: number;
+    cloudflareCalls: number;
+    geminiCalls: number;
+    groqErrors: number;
+    cloudflareErrors: number;
+    geminiErrors: number;
+    cloudflareNeuronsToday: number;
+    cloudflareNeuronsCap: number;
+    cloudflareMediaReserved: number;
+    cloudflareTextCap: number;
+    cloudflareConfigured: boolean;
+    cooldowns: Array<{ model: string; unavailableUntil: string; lastStatus: number | null }>;
+  }>({
+    queryKey: ["/api/admin/ai-stats"],
+    queryFn: async () => {
+      const r = await fetch("/api/admin/ai-stats", { credentials: "include" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    },
+    enabled: activeTab === "estudio",
+    staleTime: 30_000,
+  });
+
   useEffect(() => {
     if (editorialSettings && !settingsDirty) {
       setDraftEnabledCategories(editorialSettings.enabledCategories);
@@ -1346,6 +1372,52 @@ export default function Admin() {
                     </Button>
                   </div>
                 </div>
+
+                {aiStats && (
+                  <div className="pt-3 border-t border-border/60">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        Chamadas de IA hoje ({aiStats.day}) · Ordem: Groq → Cloudflare → Gemini
+                      </p>
+                      <span className="text-[11px] text-muted-foreground">
+                        Cloudflare neurons (UTC): <strong>{aiStats.cloudflareNeuronsToday.toLocaleString("pt-BR")}</strong> / {aiStats.cloudflareNeuronsCap.toLocaleString("pt-BR")} ({aiStats.cloudflareMediaReserved.toLocaleString("pt-BR")} reservados p/ foto/vídeo)
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="rounded-md border bg-background/60 px-3 py-2 text-xs flex items-center justify-between">
+                        <span className="font-semibold">1ª Groq</span>
+                        <span className="tabular-nums">
+                          {aiStats.groqCalls} chamadas
+                          {aiStats.groqErrors > 0 ? <span className="text-red-500 ml-1">({aiStats.groqErrors} erros)</span> : null}
+                        </span>
+                      </div>
+                      <div className="rounded-md border bg-background/60 px-3 py-2 text-xs flex items-center justify-between">
+                        <span className="font-semibold">2ª Cloudflare</span>
+                        <span className="tabular-nums">
+                          {aiStats.cloudflareConfigured
+                            ? `${aiStats.cloudflareCalls} chamadas${aiStats.cloudflareErrors > 0 ? ` (${aiStats.cloudflareErrors} erros)` : ""}`
+                            : "sem chave"}
+                        </span>
+                      </div>
+                      <div className="rounded-md border bg-background/60 px-3 py-2 text-xs flex items-center justify-between">
+                        <span className="font-semibold">3ª Gemini</span>
+                        <span className="tabular-nums">
+                          {aiStats.geminiCalls} chamadas
+                          {aiStats.geminiErrors > 0 ? <span className="text-red-500 ml-1">({aiStats.geminiErrors} erros)</span> : null}
+                        </span>
+                      </div>
+                    </div>
+                    {aiStats.cooldowns.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {aiStats.cooldowns.map((c) => (
+                          <span key={c.model} className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                            Pausa: {c.model} até {new Date(c.unavailableUntil).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </Card>
             )}
 

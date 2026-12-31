@@ -2,6 +2,16 @@ import { createHash } from "node:crypto";
 import axios from "axios";
 import Anthropic from "@anthropic-ai/sdk";
 import { geminiJson } from "./gemini.js";
+import {
+  callCloudflareText,
+  extractJsonString,
+  getCloudflareConfig,
+  isCloudflareBudgetAvailable,
+  isGroqModelCoolingDown,
+  recordAICall,
+  recordGroqModelCooldown,
+  selectProviderOrder,
+} from "./ai-provider-guard.js";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 import { articleTranslations, type NewsArticle, type Event } from "../../shared/schema.js";
@@ -177,59 +187,108 @@ async function callTranslateLLM(
   maxTokens = 2400,
   preferStrongerModel = false
 ): Promise<string> {
-  if (process.env.GROQ_API_KEY) {
-    const fast = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
-    const ordered = preferStrongerModel
-      ? ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", fast]
-      : [fast, "openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
-    const models = Array.from(new Set(ordered));
+  const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("translation"));
+  const order = selectProviderOrder({
+    hasGroq: Boolean(process.env.GROQ_API_KEY),
+    hasCloudflare: Boolean(getCloudflareConfig()),
+    hasGemini: Boolean(process.env.GEMINI_API_KEY),
+    cloudflareNeuronsToday: cfBudgetOk ? 0 : 9500,
+    purpose: "translation",
+  });
 
-    let lastErr: any;
-    for (const model of models) {
-      try {
-        const body: Record<string, any> = {
-          model,
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are a precise Brazilian news translator. Translate EVERYTHING into the requested target language and script. Never leave Portuguese words untranslated or mix languages. Preserve official proper nouns, numbers, and HTML tags. Always reply with valid JSON only.",
-            },
-            { role: "user", content: prompt },
-          ],
-          temperature: 0.15,
-          max_tokens: maxTokens,
-          response_format: { type: "json_object" },
-        };
-        if (model.startsWith("openai/gpt-oss")) {
-          body.reasoning_effort = "low";
-        }
+  let lastErr: any;
+  for (const provider of order) {
+    if (provider === "groq") {
+      // qwen/qwen3.8-27b is reserved exclusively for vision checks; translations use gpt-oss only
+      const fast = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
+      const ordered = preferStrongerModel
+        ? ["openai/gpt-oss-120b", fast]
+        : [fast, "openai/gpt-oss-120b"];
+      const models = Array.from(new Set(ordered));
 
-        const resp = await axios.post(
-          "https://api.groq.com/openai/v1/chat/completions",
-          body,
-          {
-            timeout: 18000,
-            headers: {
-              Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-              "Content-Type": "application/json",
-            },
+      for (const model of models) {
+        if (await isGroqModelCoolingDown(model)) continue;
+        try {
+          const body: Record<string, any> = {
+            model,
+            messages: [
+              {
+                role: "system",
+                content:
+                  "You are a precise Brazilian news translator. Translate EVERYTHING into the requested target language and script. Never leave Portuguese words untranslated or mix languages. Preserve official proper nouns, numbers, and HTML tags. Always reply with valid JSON only.",
+              },
+              { role: "user", content: prompt },
+            ],
+            temperature: 0.15,
+            max_tokens: maxTokens,
+            response_format: { type: "json_object" },
+          };
+          if (model.startsWith("openai/gpt-oss")) {
+            body.reasoning_effort = "low";
           }
-        );
-        const content = resp.data?.choices?.[0]?.message?.content || "";
-        if (content.trim() && parseJsonObject(content)) return content;
-        lastErr = new Error(`Empty response from ${model}`);
-      } catch (err: any) {
-        lastErr = err;
-        const status = err?.response?.status;
-        console.warn(`[i18n] Groq model ${model} failed (${status || err?.message}), trying next...`);
-      }
-    }
-    if (!process.env.GEMINI_API_KEY) throw lastErr || new Error("All Groq translation models failed");
-  }
 
-  if (process.env.GEMINI_API_KEY) {
-    return geminiJson(prompt, "Translate faithfully. Preserve names, numbers and HTML tags. Return only the requested JSON.");
+          const resp = await axios.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            body,
+            {
+              timeout: 18000,
+              headers: {
+                Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+                "Content-Type": "application/json",
+              },
+            }
+          );
+          const content = resp.data?.choices?.[0]?.message?.content || "";
+          if (content.trim() && parseJsonObject(content)) {
+            await recordAICall("groq", model, "translation", true);
+            return content;
+          }
+          await recordAICall("groq", model, "translation", false);
+          lastErr = new Error(`Empty response from ${model}`);
+        } catch (err: any) {
+          lastErr = err;
+          const status = err?.response?.status;
+          await recordAICall("groq", model, "translation", false);
+          if (status === 429) {
+            await recordGroqModelCooldown(model, err?.response?.headers?.["retry-after"], 429, err?.message || "rate limit");
+          } else {
+            console.warn(`[i18n] Groq model=${model} status=${status || err?.message} — tentando próximo modelo`);
+          }
+        }
+      }
+      continue;
+    }
+
+    if (provider === "cloudflare") {
+      const cfOut = await callCloudflareText({
+        purpose: "translation",
+        temperature: 0.15,
+        maxTokens,
+        timeoutMs: 18000,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a precise Brazilian news translator. Translate EVERYTHING into the requested target language and script. Never leave Portuguese words untranslated or mix languages. Preserve official proper nouns, numbers, and HTML tags. Always reply with valid JSON only.",
+          },
+          { role: "user", content: prompt },
+        ],
+      });
+      const jsonStr = cfOut ? extractJsonString(cfOut.content) : null;
+      if (jsonStr && parseJsonObject(jsonStr)) {
+        return jsonStr;
+      }
+      if (cfOut) {
+        console.warn(`[i18n] Cloudflare model=${cfOut.model} retornou JSON inválido — caindo para Gemini`);
+      }
+      continue;
+    }
+
+    if (provider === "gemini") {
+      const out = await geminiJson(prompt, "Translate faithfully. Preserve names, numbers and HTML tags. Return only the requested JSON.");
+      await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "translation", Boolean(out));
+      return out;
+    }
   }
 
   if (process.env.ANTHROPIC_API_KEY) {

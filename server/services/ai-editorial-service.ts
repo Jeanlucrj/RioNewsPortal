@@ -5,6 +5,16 @@ import type { NewsArticle } from "../../shared/schema.js";
 import { compatibleClip, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
 import { verifyMediaWithVision } from "./media-vision-guard.js";
 import { selectLicensedPhotoWithAI } from "./licensed-photo-sources.js";
+import {
+  callCloudflareText,
+  extractJsonString,
+  getCloudflareConfig,
+  isCloudflareBudgetAvailable,
+  isGroqModelCoolingDown,
+  recordAICall,
+  recordGroqModelCooldown,
+  selectProviderOrder,
+} from "./ai-provider-guard.js";
 import type { PhotoCredit } from "../../shared/schema.js";
 import { searchStockCandidates } from "./stock-image-service.js";
 
@@ -112,36 +122,81 @@ async function callLLM(
   }
 
   if (provider === "groq") {
-    const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
-    const messages: Array<{ role: "system" | "user"; content: string }> = [];
-    if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
-    messages.push({ role: "user", content: prompt });
+    const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("other"));
+    const order = selectProviderOrder({
+      hasGroq: Boolean(process.env.GROQ_API_KEY),
+      hasCloudflare: Boolean(getCloudflareConfig()),
+      hasGemini: Boolean(process.env.GEMINI_API_KEY),
+      cloudflareNeuronsToday: cfBudgetOk ? 0 : 9500,
+      purpose: "other",
+    });
 
-    try {
-      const resp = await axios.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          model,
-          messages,
-          temperature: 0.4,
-          max_tokens: 4096,
-        },
-        {
-          timeout: process.env.GEMINI_API_KEY ? 18000 : 45000,
-          headers: {
-            Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-            "Content-Type": "application/json",
-          },
+    for (const activeProvider of order) {
+      if (activeProvider === "groq") {
+        const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+        if (await isGroqModelCoolingDown(model)) continue;
+        const messages: Array<{ role: "system" | "user"; content: string }> = [];
+        if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
+        messages.push({ role: "user", content: prompt });
+        try {
+          const resp = await axios.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            { model, messages, temperature: 0.4, max_tokens: 4096 },
+            {
+              timeout: 18000,
+              headers: {
+                Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+                "Content-Type": "application/json",
+              },
+            }
+          );
+          const content = resp.data?.choices?.[0]?.message?.content?.trim();
+          if (!content) throw new Error("Groq sem resposta válida");
+          parseJsonFromLLM(content);
+          await recordAICall("groq", model, "other", true);
+          return content;
+        } catch (err: any) {
+          await recordAICall("groq", model, "other", false);
+          if (err?.response?.status === 429) {
+            await recordGroqModelCooldown(model, err?.response?.headers?.["retry-after"], 429, err?.message || "rate limit");
+          } else {
+            console.warn(`[EditorialAI] Groq model=${model} falhou (${err?.response?.status || err?.message}) — seguindo ordem Groq -> Cloudflare -> Gemini`);
+          }
+          onFallback?.();
         }
-      );
-      const content = resp.data?.choices?.[0]?.message?.content?.trim();
-      if (!content) throw new Error("Groq sem resposta válida");
-      parseJsonFromLLM(content);
-      return content;
-    } catch (err: any) {
-      if (!process.env.GEMINI_API_KEY) throw new Error("Groq indisponível (" + (err?.response?.status || "sem resposta") + ")");
-      onFallback?.();
+        continue;
+      }
+
+      if (activeProvider === "cloudflare") {
+        const messages: Array<{ role: "system" | "user"; content: string }> = [];
+        if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
+        messages.push({ role: "user", content: prompt });
+        const cfOut = await callCloudflareText({
+          messages,
+          purpose: "other",
+          temperature: 0.4,
+          maxTokens: 3200,
+          timeoutMs: 25000,
+        });
+        const jsonStr = cfOut ? extractJsonString(cfOut.content) : null;
+        if (jsonStr) {
+          try {
+            parseJsonFromLLM(jsonStr);
+            return jsonStr;
+          } catch {
+            console.warn(`[EditorialAI] Cloudflare model=${cfOut?.model} retornou JSON inválido — caindo para Gemini`);
+          }
+        }
+        continue;
+      }
+
+      if (activeProvider === "gemini") {
+        const out = await geminiJson(prompt, systemPrompt);
+        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "other", Boolean(out));
+        return out;
+      }
     }
+    throw new Error("Groq, Cloudflare e Gemini indisponíveis para redação.");
   }
   return geminiJson(prompt, systemPrompt);
 }
@@ -152,42 +207,85 @@ export async function callFastLLM(
   systemPrompt?: string
 ): Promise<string> {
   if (provider === "groq") {
-    const model = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
-    const messages: Array<{ role: "system" | "user"; content: string }> = [];
-    if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
-    messages.push({ role: "user", content: prompt });
+    const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("other"));
+    const order = selectProviderOrder({
+      hasGroq: Boolean(process.env.GROQ_API_KEY),
+      hasCloudflare: Boolean(getCloudflareConfig()),
+      hasGemini: Boolean(process.env.GEMINI_API_KEY),
+      cloudflareNeuronsToday: cfBudgetOk ? 0 : 9500,
+      purpose: "other",
+    });
 
-    try {
-      const resp = await axios.post(
-        "https://api.groq.com/openai/v1/chat/completions",
-        {
-          model,
-          messages,
-          temperature: 0.2,
-          max_tokens: 1500,
-          reasoning_effort: "low",
-          response_format: { type: "json_object" },
-        },
-        {
-          timeout: process.env.GEMINI_API_KEY ? 9000 : 30000,
-          headers: {
-            Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-            "Content-Type": "application/json",
-          },
+    for (const activeProvider of order) {
+      if (activeProvider === "groq") {
+        const model = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
+        if (await isGroqModelCoolingDown(model)) continue;
+        const messages: Array<{ role: "system" | "user"; content: string }> = [];
+        if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
+        messages.push({ role: "user", content: prompt });
+        try {
+          const resp = await axios.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            {
+              model,
+              messages,
+              temperature: 0.2,
+              max_tokens: 1500,
+              reasoning_effort: "low",
+              response_format: { type: "json_object" },
+            },
+            {
+              timeout: 9000,
+              headers: {
+                Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+                "Content-Type": "application/json",
+              },
+            }
+          );
+          const content = resp.data?.choices?.[0]?.message?.content?.trim();
+          if (!content) throw new Error("Groq sem resposta válida");
+          parseJsonFromLLM(content);
+          await recordAICall("groq", model, "other", true);
+          return content;
+        } catch (err: any) {
+          await recordAICall("groq", model, "other", false);
+          if (err?.response?.status === 429) {
+            await recordGroqModelCooldown(model, err?.response?.headers?.["retry-after"], 429, err?.message || "rate limit");
+          }
         }
-      );
-      const content = resp.data?.choices?.[0]?.message?.content?.trim();
-      if (!content) throw new Error("Groq sem resposta válida");
-      parseJsonFromLLM(content);
-      return content;
-    } catch (err: any) {
-      if (process.env.GEMINI_API_KEY) return geminiJson(prompt, systemPrompt);
-      const apiMsg = err?.response?.data?.error?.message;
-      if (err?.response?.status === 429 && model !== (process.env.GROQ_MODEL || "openai/gpt-oss-120b")) {
-        return callLLM(prompt, provider, systemPrompt);
+        continue;
       }
-      throw new Error(apiMsg ? `Groq Fast (${model}): ${apiMsg}` : err.message);
+
+      if (activeProvider === "cloudflare") {
+        const messages: Array<{ role: "system" | "user"; content: string }> = [];
+        if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
+        messages.push({ role: "user", content: prompt });
+        const cfOut = await callCloudflareText({
+          messages,
+          purpose: "other",
+          temperature: 0.2,
+          maxTokens: 1500,
+          timeoutMs: 12000,
+        });
+        const jsonStr = cfOut ? extractJsonString(cfOut.content) : null;
+        if (jsonStr) {
+          try {
+            parseJsonFromLLM(jsonStr);
+            return jsonStr;
+          } catch {
+            // Fall through to Gemini
+          }
+        }
+        continue;
+      }
+
+      if (activeProvider === "gemini") {
+        const out = await geminiJson(prompt, systemPrompt);
+        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "other", Boolean(out));
+        return out;
+      }
     }
+    throw new Error("Groq, Cloudflare e Gemini indisponíveis.");
   }
   return callLLM(prompt, provider, systemPrompt);
 }

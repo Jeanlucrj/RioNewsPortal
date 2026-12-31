@@ -44,3 +44,31 @@
 7. **Preservação editorial**:
    - Correções de mídia nunca alteram título, texto, data de publicação ou slug/URL das matérias.
    - Sempre salve backup da foto e do vídeo antigos antes de substituições em lote.
+
+## Ordem Permanente de IA em Todo o Site
+
+1. **Prioridade única centralizada (`server/services/ai-provider-guard.ts`)**:
+   - **1ª Groq** (grátis) → **2ª Cloudflare Workers AI** (grátis) → **3ª Gemini** (última reserva).
+   - Vale para todo o site: conferência de foto/vídeo, movimento de foto, textos de vídeo, redação e traduções.
+   - Só passe para a próxima IA quando a anterior estiver no limite (HTTP `429`/cooldown), fora do ar ou devolver resposta inválida.
+   - **Reprovação válida é resultado final**: nunca consulte outra IA para tentar aprovar uma mídia já reprovada.
+   - Se as três falharem, **não aprove** (fail-closed) e deixe na fila para a próxima rodada.
+
+2. **Reserva do modelo de visão no Groq**:
+   - `qwen/qwen3.8-27b` é reservado **exclusivamente** para conferência visual (`media-vision-guard.ts` e `photo-motion.ts`).
+   - Traduções (`translation-service.ts`) e textos de vídeo (`stock-video-service.ts`) usam `openai/gpt-oss-20b` e `openai/gpt-oss-120b` (tente ambos antes de cair para Cloudflare/Gemini).
+   - Em vídeo, junte os 3 quadros em uma única imagem compacta (`960×180` JPEG) via `sharp` para reduzir tokens.
+   - Não reconfira vídeo já reprovado para a mesma matéria (`editorial_video_rejections`).
+   - No erro HTTP `429`, leia `retry-after`, grave o cooldown em `ai_model_cooldowns`, pule o modelo até o prazo vencer e volte sozinho ao Groq quando renovar.
+
+3. **Cloudflare Workers AI (2ª opção grátis)**:
+   - Variáveis: `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_AI_TOKEN` (somente no `.env` e na Vercel Production; nunca exiba ou grave valores). Sem elas, passe direto ao Gemini.
+   - Endpoint compatível com OpenAI: `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`.
+   - Modelos de foto e vídeo: `@cf/mistralai/mistral-small-3.1-24b-instruct` (reserva: `@cf/qwen/qwen3.8-27b`).
+   - Extraia JSON mesmo quando vier entre ` ```json ... ``` `.
+   - Cota grátis: `10.000 neurons/dia`; some `usage.neurons` no banco (`cloudflare_daily_neurons`) e pare em **`9.500`** até **`00:00 UTC`**.
+   - **Reserve `6.000 neurons/dia` para foto e vídeo** (textos e traduções param em `3.500`).
+   - **Segurança de ativação da visão**: só ative a visão do Cloudflare após teste com 10 mídias aprovadas e 10 reprovadas com **0 falsas aprovações**.
+
+4. **Observabilidade no painel**:
+   - Registre erros de IA (modelo, status e fallback — sem chaves) e exiba no Admin as chamadas diárias de **Groq**, **Cloudflare** e **Gemini**, neurons usados e cooldowns ativos (`/api/admin/ai-stats`).
