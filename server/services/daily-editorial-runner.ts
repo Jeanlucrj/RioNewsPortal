@@ -15,6 +15,8 @@ import {
   DAILY_EDITORIAL_VIDEO_QUOTA,
   cachePhotoOnlyDecision,
   resolveAndCacheEditorialVideo,
+  selectEditorialVideo,
+  verifyVideoPlayable,
 } from "./stock-video-service.js";
 import { db } from "../../db/index.js";
 import { editorialVideos, newsArticles } from "../../shared/schema.js";
@@ -398,73 +400,133 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
 }
 
 /**
- * Automatically retries finding a vision-approved Pexels photo for published Redação
- * articles currently using the neutral Olá Carioca card, missing an image, or holding
- * an expiring pixabay.com/get/* URL. Never modifies title, text, date, or slug.
+ * Daily 7-day automatic media check & repair for published Redação articles:
+ * - Photos: replaces missing, neutral Olá Carioca card, expiring pixabay.com/get/*, or broken URLs
+ *   with a vision-approved (score >= 8) unique Pexels photo.
+ * - Videos: retries articles marked [foto-temporaria] within the last 7 days using >= 6 EN+PT
+ *   searches (Pexels + Pixabay) and 3-frame vision check (score >= 8). Never re-checks already
+ *   approved working media. Never modifies title, text, date, or slug.
  */
-export async function repairPendingEditorialMedia(maxPerRun = 2): Promise<{ checked: number; replaced: number }> {
+export async function repairPendingEditorialMedia(
+  maxPerRun = 2
+): Promise<{ checked: number; replaced: number; videosRetried: number; videosReplaced: number }> {
   if (!process.env.PEXELS_API_KEY) {
-    return { checked: 0, replaced: 0 };
+    return { checked: 0, replaced: 0, videosRetried: 0, videosReplaced: 0 };
   }
 
-  const pending = await db
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const recent = await db
     .select()
     .from(newsArticles)
     .where(
       and(
         eq(newsArticles.isManual, true),
         eq(newsArticles.isDraft, false),
-        or(
-          isNull(newsArticles.imageUrl),
-          eq(newsArticles.imageUrl, NEUTRAL_BRAND_IMAGE_URL),
-          ilike(newsArticles.imageUrl, "%pixabay.com/get/%")
-        )
+        gte(newsArticles.publishedAt, sevenDaysAgo)
       )
     )
     .orderBy(desc(newsArticles.publishedAt))
-    .limit(maxPerRun);
+    .limit(40);
 
-  if (pending.length === 0) {
-    return { checked: 0, replaced: 0 };
-  }
-
-  const allUrlsRows = await db
-    .select({ id: newsArticles.id, imageUrl: newsArticles.imageUrl })
-    .from(newsArticles)
-    .where(isNotNull(newsArticles.imageUrl));
+  const pendingPhotos = recent.filter(
+    (r) =>
+      !r.imageUrl ||
+      r.imageUrl === NEUTRAL_BRAND_IMAGE_URL ||
+      /pixabay\.com\/get\//i.test(r.imageUrl)
+  ).slice(0, maxPerRun);
 
   let replaced = 0;
-  for (const row of pending) {
-    const usedImageUrls = allUrlsRows
-      .filter((u) => u.id !== row.id && u.imageUrl && u.imageUrl !== NEUTRAL_BRAND_IMAGE_URL)
-      .map((u) => u.imageUrl as string);
+  if (pendingPhotos.length > 0) {
+    const allUrlsRows = await db
+      .select({ id: newsArticles.id, imageUrl: newsArticles.imageUrl })
+      .from(newsArticles)
+      .where(isNotNull(newsArticles.imageUrl));
 
-    try {
-      const pick = await selectContextualImageWithAI({
-        title: row.title,
-        description: row.description || "",
-        category: row.category,
-        tags: Array.isArray(row.tags) ? row.tags : [],
-        usedImageUrls,
-      });
-      if (!pick.imageUrl || /pixabay\.com\/get\//i.test(pick.imageUrl)) {
-        continue;
+    for (const row of pendingPhotos) {
+      const usedImageUrls = allUrlsRows
+        .filter((u) => u.id !== row.id && u.imageUrl && u.imageUrl !== NEUTRAL_BRAND_IMAGE_URL)
+        .map((u) => u.imageUrl as string);
+
+      try {
+        const pick = await selectContextualImageWithAI({
+          title: row.title,
+          description: row.description || "",
+          category: row.category,
+          tags: Array.isArray(row.tags) ? row.tags : [],
+          usedImageUrls,
+        });
+        if (!pick.imageUrl || /pixabay\.com\/get\//i.test(pick.imageUrl)) {
+          continue;
+        }
+        await db
+          .update(newsArticles)
+          .set({ imageUrl: pick.imageUrl, photoMotion: null })
+          .where(eq(newsArticles.id, row.id));
+        allUrlsRows.push({ id: row.id, imageUrl: pick.imageUrl });
+        schedulePhotoMotion(row.id);
+        replaced++;
+        console.log(`🔄 [MediaRepair] Foto atualizada automaticamente: "${row.title.slice(0, 50)}"`);
+      } catch (err: any) {
+        console.warn(`⚠️  [MediaRepair] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
       }
-      await db
-        .update(newsArticles)
-        .set({ imageUrl: pick.imageUrl, photoMotion: null })
-        .where(eq(newsArticles.id, row.id));
-      allUrlsRows.push({ id: row.id, imageUrl: pick.imageUrl });
-      schedulePhotoMotion(row.id);
-      replaced++;
-      console.log(`🔄 [MediaRepair] Foto atualizada automaticamente: "${row.title.slice(0, 50)}"`);
-    } catch (err: any) {
-      console.warn(`⚠️  [MediaRepair] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
+    }
+  }
+
+  // Video 7-day retry ONLY for [foto-temporaria] rows (skip already-approved working videos)
+  let videosRetried = 0;
+  let videosReplaced = 0;
+  if (recent.length > 0) {
+    const videoRows = await db
+      .select()
+      .from(editorialVideos);
+    const videoByArticle = new Map(videoRows.map((v) => [v.articleId, v]));
+    const usedVideos = new Set<string>(
+      videoRows.map((v) => v.videoUrl).filter((u): u is string => Boolean(u))
+    );
+
+    const retryCandidates = recent.filter((r) => {
+      const v = videoByArticle.get(r.id);
+      if (!v) return false;
+      return !v.videoUrl && /\[foto-temporaria\]/i.test(v.matchReason || "");
+    }).slice(0, 1);
+
+    for (const row of retryCandidates) {
+      videosRetried++;
+      try {
+        const pick = await selectEditorialVideo(
+          {
+            id: row.id,
+            title: row.title,
+            description: row.description || "",
+            category: row.category as NewsCategory,
+            tags: Array.isArray(row.tags) ? row.tags : [],
+          },
+          usedVideos
+        );
+        if (pick.videoUrl && (await verifyVideoPlayable(pick.videoUrl))) {
+          await db
+            .update(editorialVideos)
+            .set({
+              videoUrl: pick.videoUrl,
+              posterUrl: pick.posterUrl,
+              provider: pick.provider,
+              query: pick.query,
+              description: pick.description,
+              matchReason: pick.matchReason,
+            })
+            .where(eq(editorialVideos.articleId, row.id));
+          usedVideos.add(pick.videoUrl);
+          console.log(`🎬 [MediaRepair] Vídeo substituto aprovado e salvo para "${row.title.slice(0, 45)}"`);
+          videosReplaced++;
+        }
+      } catch (err: any) {
+        console.warn(`⚠️  [MediaRepair] Retry de vídeo falhou em "${row.title.slice(0, 40)}":`, err?.message || err);
+      }
     }
   }
 
   if (replaced > 0) {
     await storage.clearCache();
   }
-  return { checked: pending.length, replaced };
+  return { checked: pendingPhotos.length, replaced, videosRetried, videosReplaced };
 }

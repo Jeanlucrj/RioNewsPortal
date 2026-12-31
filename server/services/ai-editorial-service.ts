@@ -664,9 +664,10 @@ ${listText}
         if (head.status !== 200 || !ct.startsWith("image/") || ct.includes("svg")) continue;
         const vision = await verifyMediaWithVision(candidate.url, input, "photo");
         if (!vision.approved) {
-          console.log(`🚫 [PhotoVision] Reprovada "${input.title.slice(0, 40)}": ${vision.reason}`);
+          console.log(`🚫 [PhotoVision] Reprovada "${input.title.slice(0, 40)}" (nota ${vision.score}/10: ${vision.reason})`);
           continue;
         }
+        console.log(`✅ [PhotoVision] Aprovada "${input.title.slice(0, 40)}" (nota ${vision.score}/10, ${vision.provider})`);
         return {
           imageUrl: candidate.url,
           provider: candidate.provider,

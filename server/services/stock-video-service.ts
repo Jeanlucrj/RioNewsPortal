@@ -39,12 +39,92 @@ export function clipKey(url: string): string {
 interface VideoCandidate {
   videoUrl: string;
   posterUrl: string | null;
+  frameUrls: string[];
   provider: "pexels" | "pixabay";
   query: string;
   description: string;
   width: number;
   height: number;
   duration: number;
+}
+
+function pickThreeFrames(pictures?: Array<{ picture?: string; nr?: number }>): string[] {
+  const urls = (pictures || [])
+    .map((p) => (p?.picture || "").trim())
+    .filter((u) => /^https:\/\//i.test(u));
+  if (urls.length <= 3) return urls;
+  return [urls[0], urls[Math.floor(urls.length / 2)], urls[urls.length - 1]];
+}
+
+/**
+ * Deterministic EN + PT subject-based fallback queries (specific -> broader),
+ * guaranteeing at least 6 on-topic queries per article without ever using
+ * generic Rio/beach/skyline fallbacks.
+ */
+export function buildSubjectVideoQueries(article: { title: string; description?: string; category?: string }): string[] {
+  const t = `${article.title || ""} ${article.description || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  if (/\b(faixas? reversive|cet[- ]rio)\b/.test(t) && /\b(corrida|vera cruz)\b/.test(t)) {
+    return ["street marathon runners", "road race runners", "traffic cones road", "corrida de rua", "cones transito", "city road barricades"];
+  }
+  if (/\b(encontro de natal)\b/.test(t) && /\b(transito|cet[- ]rio)\b/.test(t)) {
+    return ["night city traffic buses", "urban bus night street", "city avenue traffic night", "transito noite onibus", "avenida carros noite", "evening traffic cars"];
+  }
+  if (/\b(transito|cet[- ]rio|interdic|faixas? reversive|bloqueio|rodovia|br[- ]?101)\b/.test(t)) {
+    return ["city avenue traffic cars", "urban traffic aerial road", "highway cars moving", "transito avenida carros", "trafego urbano", "cars driving street"];
+  }
+  if (/\b(celebra niteroi|musica gospel|show ao ar livre|palco)\b/.test(t)) {
+    return ["outdoor concert stage lights", "live music stage night", "concert crowd lights", "palco show luzes", "show ao ar livre", "music festival stage"];
+  }
+  if (/\b(seop|bebidas?|garrafas?|itens cortantes)\b/.test(t)) {
+    return ["glass bottles crates", "beverage bottles storage", "stacked drink bottles", "garrafas bebidas caixa", "caixas de bebida", "bottles warehouse"];
+  }
+  if (/\b(614 agentes|reforca seguranca|amplia onibus|seguranca)\b/.test(t)) {
+    return ["city bus urban street", "urban night street lights", "public transport bus", "onibus urbano rua", "seguranca urbana noite", "city street evening"];
+  }
+  if (/\b(sem luz|apagao|energia eletrica|light)\b/.test(t)) {
+    return ["electrical power lines poles", "power grid substation", "dark street night outage", "rede eletrica postes", "fios eletricos poste", "power cables sky"];
+  }
+  if (/\b(hidratacao|agua gratis|bebedouro|calor)\b/.test(t)) {
+    return ["pouring cold water glass", "water fountain drinking", "fresh water glass ice", "copo de agua", "bebedouro agua", "ice water pouring"];
+  }
+  if (/\b(basquete|basketball|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(t)) {
+    return ["basketball ball hoop", "indoor basketball court", "basketball game net", "basquete cesta bola", "quadra de basquete", "basketball dribble"];
+  }
+  if (/\b(hezbollah|libano|beirute|israel)\b/.test(t)) {
+    return ["beirut lebanon city", "lebanon skyline architecture", "middle east city dusk", "beirute libano", "cidade libano", "middle east street"];
+  }
+  if (/\b(harry potter|hbo max)\b/.test(t)) {
+    return ["historic castle fog dusk", "television screen living room", "dark movie theater screen", "castelo antigo neblina", "sala de cinema", "tv ligada sala"];
+  }
+  if (/\b(tigre de papel|filme|cinema|estreia nos cinemas|thriller|serie)\b/.test(t)) {
+    return ["cinema projector beam dark", "movie theater red seats", "film reel cinema", "sala de cinema", "projetor cinema", "dark cinema screen"];
+  }
+  if (/\b(lixo|acumulo de lixo|coleta|gari|entulho)\b/.test(t)) {
+    return ["garbage bags street", "garbage truck collection", "urban waste recycling", "sacos de lixo rua", "caminhao de lixo", "coleta de lixo"];
+  }
+  if (/\b(melancia|gengibre|suco)\b/.test(t)) {
+    return ["watermelon juice glass", "fresh watermelon slices", "making fruit juice blender", "suco de melancia", "preparo de suco", "watermelon drink"];
+  }
+  if (/\b(futebol|maracana|flamengo|fluminense|vasco|botafogo)\b/.test(t)) {
+    return ["soccer ball grass field", "empty soccer stadium", "football pitch aerial", "estadio de futebol", "bola futebol gramado", "soccer net"];
+  }
+  if (/\b(hospital|hemodialise|saude|clinica)\b/.test(t)) {
+    return ["modern hospital corridor", "medical equipment clinic", "hospital room clean", "corredor hospital", "equipamento medico", "clinica saude"];
+  }
+  if (/\b(policia|preso|prisao|cocaina|droga|apreend|fuzil)\b/.test(t)) {
+    return ["police siren lights night", "handcuffs metal close up", "night street emergency lights", "sirene policia noite", "algemas metal", "giroflex policia"];
+  }
+  if (/\b(carnaval|sapucai|desfile|samba)\b/.test(t)) {
+    return ["brazil carnival parade", "samba drums carnival", "colorful carnival dancers", "carnaval rio samba", "desfile carnaval", "bateria samba"];
+  }
+  if (/\b(reveillon|ano[- ]novo|fogos)\b/.test(t)) {
+    return ["fireworks night sky", "new year fireworks celebration", "colorful fireworks dark", "fogos de artificio", "ano novo fogos", "fireworks burst"];
+  }
+  return ["newspaper desk", "journalism notebook pen", "city street daytime", "mesa jornal", "caderno redacao", "rua urbana dia"];
 }
 
 interface AIBrief {
@@ -172,6 +252,7 @@ export async function searchPexelsVideoCandidates(
         url?: string;
         duration?: number;
         image?: string;
+        video_pictures?: Array<{ picture?: string; nr?: number }>;
         video_files?: Array<{
           link?: string;
           file_type?: string;
@@ -206,9 +287,11 @@ export async function searchPexelsVideoCandidates(
       const best = ranked[0];
       if (!best.link || usedUrls.has(best.link) || usedUrls.has(clipKey(best.link))) continue;
 
+      const frames = pickThreeFrames(v.video_pictures);
       results.push({
         videoUrl: best.link,
-        posterUrl: v.image || null,
+        posterUrl: v.image || frames[0] || null,
+        frameUrls: frames.length > 0 ? frames : (v.image ? [v.image] : []),
         provider: "pexels",
         query,
         description,
@@ -267,6 +350,7 @@ export async function searchPixabayVideoCandidates(
       results.push({
         videoUrl: best.url,
         posterUrl: best.thumbnail || null,
+        frameUrls: best.thumbnail ? [best.thumbnail] : [],
         provider: "pixabay",
         query,
         description,
@@ -321,7 +405,7 @@ async function runAIVideoDirector(
 
   // Step A: AI Visual Brief & Literal Search Queries
   const tagsList = Array.isArray(article.tags) ? article.tags.join(", ") : "";
-  const briefPrompt = `Você é um diretor de vídeo de telejornal rigoroso. Analise a reportagem abaixo e decida se um vídeo genérico de banco gratuito (Pexels/Pixabay) pode ilustrá-la com FIDELIDADE real.
+  const briefPrompt = `Você é um diretor de vídeo de telejornal rigoroso. Crie 6 buscas concretas (4 em INGLÊS e 2 em PORTUGUÊS), da mais específica para a mais ampla, SEMPRE dentro do assunto principal do título.
 
 ## Reportagem:
 Título: ${article.title}
@@ -330,28 +414,17 @@ Categoria: ${article.category}
 Tags: ${tagsList || "(nenhuma)"}
 
 ${mediaBrief}
-Quando houver protagonistas, tente identificá-los inclusive se canUseStockVideo for false. Permita cenas temáticas sem pessoas quando o assunto for ilustrável por si só.
 ## Regras OBRIGATÓRIAS:
-1. Defina "canUseStockVideo": false para:
-   - Franquias ficcionais, filmes, séries, jogos, personagens protegidos ou trailers específicos (ex.: Harry Potter, Zelda, Marvel, anime, novela específica).
-   - Casos policiais/judiciais hiper-específicos ou histórias pessoais onde vídeo de banco pareceria falso ou desconexo (ex.: "homem é preso em Samambaia por ciúmes").
-   - Assuntos em que só imagens reais daquele evento/pessoa fariam sentido.
-2. Quando "canUseStockVideo": true, escreva 2 a 3 buscas em INGLÊS extremamente concretas e literais (2 a 5 palavras cada) para o OBJETO/CENA PRINCIPAL do título:
-   - Suco de melancia com gengibre -> "watermelon juice glass", "cutting fresh watermelon"
-   - Ação social de ceias/sopão -> "volunteers serving food charity", "soup kitchen community meal"
-   - Inauguração de centro de hemodiálise/hospital -> "hospital medical clinic corridor", "doctor nurse medical equipment"
-   - Kart / corrida -> "go kart racing track", "karting race circuit"
-   - Ônibus urbanos / cobradores -> "city bus public transport", "passengers boarding city bus"
-   - Cometas / Estrela de Belém / astronomia -> "night sky stars timelapse", "comet shooting star night sky"
-   - Espetáculo infantil musical -> "kids theater stage performance", "children music concert stage"
-3. NUNCA escreva "Rio de Janeiro" a menos que a matéria seja literalmente sobre praias, paisagem, Cristo Redentor, trânsito ou pontos turísticos do Rio.
+1. Defina "canUseStockVideo": true sempre que existir cena temática real filmável (inclusive cinema/projetor/TV para filmes/séries, castelo/TV para Harry Potter, Beirute/Líbano para Hezbollah, garrafas/caixas para apreensão de bebidas, ônibus urbano/rua para segurança, rede elétrica/rua escura para apagão).
+2. NUNCA busque "Rio de Janeiro", "Copacabana beach" ou "praia" quando o fato principal do título for trânsito, ônibus, segurança, apreensão ou corrida.
+3. Forneça EXATAMENTE 6 buscas em "videoSearchQueries": 4 em inglês + 2 em português, da mais específica para a mais ampla dentro do mesmo assunto.
 
 ## Responda APENAS com JSON válido:
 {
   "people": [],
   "canUseStockVideo": true,
   "visualSubject": "Descrição curta em PT-BR da cena real exata que ilustra a reportagem",
-  "videoSearchQueries": ["query 1", "query 2", "query 3"],
+  "videoSearchQueries": ["en specific 1", "en specific 2", "en medium 3", "en broad 4", "pt especifica 1", "pt ampla 2"],
   "rejectReason": ""
 }`;
 
@@ -359,28 +432,21 @@ Quando houver protagonistas, tente identificá-los inclusive se canUseStockVideo
   try {
     const rawBrief = await callVideoDirectorLLM(
       briefPrompt,
-      "Você é um diretor de fotografia e vídeo de jornalismo. Nunca sugira imagens genéricas ou desconexas. Responda apenas JSON válido."
+      "Você é um diretor de fotografia e vídeo de jornalismo. Sempre gera 6 buscas concretas (4 EN + 2 PT) dentro do assunto da reportagem. Responda apenas JSON válido."
     );
     brief = parseJsonObject<AIBrief>(rawBrief);
-  } catch (err: any) {
-    return empty(`Falha ao consultar diretor de vídeo IA: ${err?.message || "erro"}`, null, true);
+  } catch {
+    brief = null;
   }
 
-  if (!brief) {
-    return empty("Resposta inválida do diretor de vídeo IA.", null, true);
-  }
-
-  const exactOnly = brief.canUseStockVideo !== true;
-  if (exactOnly && !brief.people?.length) {
-    return empty(brief.rejectReason?.trim() || "Tema específico/ficcional — vídeo genérico evitado.", null, false);
-  }
-
-  const topics = Array.isArray(brief.videoSearchQueries)
-    ? brief.videoSearchQueries.map((q) => String(q || "").trim()).filter((q) => q.length >= 3).slice(0, 3)
+  const aiTopics = Array.isArray(brief?.videoSearchQueries)
+    ? brief!.videoSearchQueries.map((q) => String(q || "").trim()).filter((q) => q.length >= 3)
     : [];
-
-  const plan = mediaPlan(article, brief.people, topics);
-  const queries = exactOnly ? plan.names : plan.queries.slice(0, 5);
+  const fallbackTopics = buildSubjectVideoQueries(article);
+  const plan = mediaPlan(article, brief?.people, aiTopics);
+  // Guarantee at least 6 distinct EN + PT queries ordered specific -> broader
+  const queries = Array.from(new Set([...plan.queries, ...fallbackTopics])).slice(0, 8);
+  const exactOnly = false;
   if (queries.length === 0) {
     return empty("Sem consultas visuais específicas para esta reportagem.", null, false);
   }
@@ -429,7 +495,7 @@ Quando houver protagonistas, tente identificá-los inclusive se canUseStockVideo
 ## Reportagem:
 Título: ${article.title}
 Lead: ${article.description}
-Cena ideal: ${brief.visualSubject || "(baseada no título)"}
+Cena ideal: ${brief?.visualSubject || "(baseada no título)"}
 
 ## Candidatos de vídeo (descrição literal do que aparece no vídeo):
 ${listText}
@@ -486,35 +552,38 @@ ${mediaSelection}
     }
   }
 
-  if (indices.length === 0) {
-    return empty(reason, queries[0], false);
-  }
-
+  // Keep video-for-video priority: check ranked candidates even if text-only picker returned null
   indices.sort((a, b) => plan.rank(candidates[b].description) - plan.rank(candidates[a].description));
-  for (const idx of indices) {
+  const orderedIndices = [
+    ...indices,
+    ...candidates.map((_, i) => i).filter((i) => !indices.includes(i)),
+  ];
+
+  for (const idx of orderedIndices.slice(0, 6)) {
     const chosen = candidates[idx];
-    if (!chosen.posterUrl) continue;
+    const frames = chosen.frameUrls.length > 0 ? chosen.frameUrls : (chosen.posterUrl ? [chosen.posterUrl] : []);
+    if (frames.length === 0) continue;
     const ok = await verifyVideoPlayable(chosen.videoUrl);
     if (!ok) continue;
-    // Mandatory vision check on video poster before saving; if AI rejects or fails, do NOT use video.
-    const vision = await verifyMediaWithVision(chosen.posterUrl, article, "video");
+    // Mandatory 3-frame vision check (start, middle, end) with score >= 8 before saving; fail-closed.
+    const vision = await verifyMediaWithVision(frames, article, "video");
     if (!vision.approved) {
-      console.log(`🚫 [VideoVision] Reprovado "${article.title.slice(0, 40)}" (${vision.failed ? "falha IA" : vision.reason})`);
+      console.log(`🚫 [VideoVision] Reprovado "${article.title.slice(0, 40)}" (nota ${vision.score}/10, ${vision.framesChecked}q: ${vision.reason})`);
       continue;
     }
-    console.log(`🎬 [VideoDirector] "${article.title.slice(0, 45)}" -> [${chosen.provider}] "${chosen.description}" (visão OK: ${vision.provider})`);
+    console.log(`🎬 [VideoDirector] "${article.title.slice(0, 45)}" -> [${chosen.provider}] "${chosen.description}" (nota ${vision.score}/10, ${vision.framesChecked} quadros)`);
     return {
       videoUrl: chosen.videoUrl,
-      posterUrl: chosen.posterUrl,
+      posterUrl: chosen.posterUrl || frames[0],
       provider: chosen.provider,
       query: chosen.query,
       description: chosen.description,
-      matchReason: `${reason} (visão ${vision.provider}: ${vision.reason})`,
+      matchReason: `${reason} [visão ${vision.provider} nota ${vision.score}/10, ${vision.framesChecked}q: ${vision.reason}]`,
       transientFailure: false,
     };
   }
 
-  return empty(`Nenhum vídeo aprovado pela revisão visual: ${reason}`, queries[0], false);
+  return empty(`Nenhum vídeo aprovado pela revisão visual (nota mínima 8/10 após ${queries.length} buscas): ${reason}`, queries[0], false);
 }
 
 // Only replace temporary AI failures. A deliberate editorial rejection stands.
@@ -532,12 +601,13 @@ export async function selectEditorialVideo(
   ]);
   const matches = [...pexels.candidates, ...pixabay.candidates].filter(c => scene.accepts(c.description));
   for (const candidate of matches.slice(0, 2)) {
-    if (!candidate.posterUrl) continue;
+    const frames = candidate.frameUrls.length > 0 ? candidate.frameUrls : (candidate.posterUrl ? [candidate.posterUrl] : []);
+    if (frames.length === 0) continue;
     if (!(await verifyVideoPlayable(candidate.videoUrl))) continue;
-    const vision = await verifyMediaWithVision(candidate.posterUrl, article, "video");
+    const vision = await verifyMediaWithVision(frames, article, "video");
     if (!vision.approved) continue;
     const { videoUrl, posterUrl, provider, query, description } = candidate;
-    return { videoUrl, posterUrl, provider, query, description, matchReason: `Cena temática aprovada pela visão (${vision.provider}): ${description}` };
+    return { videoUrl, posterUrl: posterUrl || frames[0], provider, query, description, matchReason: `Cena temática [visão ${vision.provider} nota ${vision.score}/10, ${vision.framesChecked}q: ${vision.reason}]` };
   }
   return decision;
 }
@@ -647,5 +717,5 @@ export async function resolveAndCacheEditorialVideo(
     }
   }
   if (first.transientFailure) return first;
-  return cachePhotoOnlyDecision(article, "Foto em movimento de banco. Sem vídeo fiel aprovado pela visão.");
+  return cachePhotoOnlyDecision(article, `[foto-temporaria] Sem vídeo aprovado (nota >=8) após buscas EN/PT.`);
 }

@@ -111,6 +111,29 @@ export function compatibleClip(text: string, description: string) {
     if (/\b(art gallery|gallery|museum|painting|sculpture|exhibition)\b/.test(desc)) return false;
   }
 
+  // Reject recognizable foreign cities/countries in metadata when not mentioned in the article
+  const foreignPlaces = [
+    "madrid", "barcelona", "spain", "espanha", "lisbon", "lisboa", "portugal",
+    "london", "londres", "paris", "france", "franca", "berlin", "germany", "alemanha",
+    "rome", "roma", "italy", "italia", "amsterdam", "tokyo", "japan", "japao",
+    "seoul", "korea", "bangkok", "thailand", "hong kong", "shanghai", "beijing", "china",
+    "kolkata", "mumbai", "delhi", "india", "dubai", "moscow", "russia", "istanbul",
+    "new york", "nyc", "chicago", "los angeles", "miami", "san francisco",
+    "colombia", "cartagena", "bogota", "mexico", "buenos aires", "santiago", "lima",
+    "toronto", "sydney", "singapore", "cairo", "prague", "vienna",
+  ];
+  for (const place of foreignPlaces) {
+    const re = new RegExp(`\\b${place}\\b`);
+    if (re.test(desc) && !re.test(topic)) {
+      return false;
+    }
+  }
+
+  // Reject airport videos when article is about urban street traffic
+  if (/\b(transito|cet[- ]rio|avenida|faixas? reversive|onibus)\b/.test(topic) && !/\b(aeroporto|galeao|santos dumont|voo)\b/.test(topic)) {
+    if (/\b(airport|runway|airplane|aeroporto)\b/.test(desc)) return false;
+  }
+
   if (/\b(mestrado|doutorado|universidade|graduacao|vestibular)\b/.test(topic))
     return /\b(university|college|library|bookshelves|books|campus|classroom|academic|education)\b/.test(desc);
 
