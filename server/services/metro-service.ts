@@ -38,6 +38,18 @@ const METRO_SOURCES: MetroSource[] = [
     baseUrl: "https://ofluminense.com.br",
     categoriesParam: "28,323", // Niterói (28) e São Gonçalo (323)
   },
+  {
+    city: "Grande Rio",
+    sourceName: "Folha do Leste",
+    baseUrl: "https://folhadoleste.com.br",
+    categoriesParam: "5,52,87,966,58,2264", // Niterói, São Gonçalo, Maricá, Itaboraí, Rio Bonito e Tanguá
+  },
+  {
+    city: "Grande Rio",
+    sourceName: "Enfoco",
+    baseUrl: "https://enfoco.com.br",
+    categoriesParam: "4963,4967,4962,4961", // Niterói, São Gonçalo, Maricá e Itaboraí
+  },
 ];
 
 // Categorias permitidas do RSS de O São Gonçalo (Leste Metropolitano — sem Baixada)
