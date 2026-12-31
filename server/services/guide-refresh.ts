@@ -1,9 +1,12 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
-import { newsArticles as news, articleTranslations, type GuideEntry, type GuideUpdate } from "../../shared/schema.js";
+import { newsArticles as news, articleTranslations, type GuideEntry, type GuideUpdate, type PhotoCredit } from "../../shared/schema.js";
 import { storage } from "../storage.js";
 import { callFastLLM, getAvailableAIProviders } from "./ai-editorial-service.js";
 import { searchPexelsVideoCandidates, searchPixabayVideoCandidates, verifyVideoPlayable } from "./stock-video-service.js";
+import { verifyMediaWithVision } from "./media-vision-guard.js";
+import { compatibleClip } from "./editorial-media.js";
+import { formatPhotoCredit } from "./licensed-photo-sources.js";
 import { calendar, candidates, due, rioDay, topicOf, topics, type Topic } from "./guide-calendar.js";
 
 const media: Record<Topic, [string, RegExp]> = {
@@ -15,7 +18,11 @@ const media: Record<Topic, [string, RegExp]> = {
   reveillon: ["Copacabana fireworks", /fireworks.*(beach|ocean|coast|sea|copacabana)/i],
 };
 
-async function refreshMedia(topic: Topic, used: Set<string>) {
+async function refreshMedia(
+  topic: Topic,
+  guide: { title: string; description: string; category: string },
+  used: Set<string>
+) {
   const [query, pattern] = media[topic];
   const [pexels, pixabay] = await Promise.all([
     searchPexelsVideoCandidates(query, used), searchPixabayVideoCandidates(query, used),
@@ -23,11 +30,25 @@ async function refreshMedia(topic: Topic, used: Set<string>) {
   for (const clip of [...pexels.candidates, ...pixabay.candidates]) {
     if (!clip.posterUrl || !pattern.test(clip.description) || clip.width < 960 ||
         /portrait|close up|selfie|american|paris|london|dubai|miami|tokyo|sydney|new york|animation/i.test(clip.description)) continue;
+    if (!compatibleClip(`${guide.title} ${guide.description}`, clip.description)) continue;
+    if (!clip.author) continue;
     if (!await verifyVideoPlayable(clip.videoUrl)) continue;
     const poster = await fetch(clip.posterUrl, {method: "HEAD", signal: AbortSignal.timeout(3500)}).catch(() => null);
-    if (poster?.ok && poster.headers.get("content-type")?.startsWith("image/")) {
-      return { videoUrl: clip.videoUrl, poster: clip.posterUrl };
-    }
+    if (!poster?.ok || !poster.headers.get("content-type")?.startsWith("image/")) continue;
+    const frames = clip.frameUrls?.length ? clip.frameUrls : [clip.posterUrl];
+    const vision = await verifyMediaWithVision(frames, guide, "video");
+    if (!vision.approved) continue;
+    const baseCredit = {
+      author: clip.author,
+      source: (clip.provider === "pexels" ? "Pexels" : "Pixabay") as PhotoCredit["source"],
+      sourceUrl: clip.sourceUrl,
+      isArchive: true,
+    };
+    const posterCredit: PhotoCredit = {
+      ...baseCredit,
+      creditLine: formatPhotoCredit(baseCredit),
+    };
+    return { videoUrl: clip.videoUrl, poster: clip.posterUrl, posterCredit };
   }
 }
 
@@ -69,7 +90,7 @@ export async function refreshGuide(index: number, options: {bootstrap?: boolean;
   const month = today.slice(0,7);
   if (old?.mediaMonth !== month) {
     const used = new Set(guides.map(g => g.guideUpdate?.videoUrl || ""));
-    const replacement = await refreshMedia(topic, used);
+    const replacement = await refreshMedia(topic, guide, used);
     if (replacement) Object.assign(next, replacement, { mediaMonth: month });
   }
 

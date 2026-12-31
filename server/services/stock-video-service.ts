@@ -41,6 +41,8 @@ interface VideoCandidate {
   posterUrl: string | null;
   frameUrls: string[];
   provider: "pexels" | "pixabay";
+  author?: string;
+  sourceUrl?: string;
   query: string;
   description: string;
   width: number;
@@ -252,6 +254,7 @@ export async function searchPexelsVideoCandidates(
         url?: string;
         duration?: number;
         image?: string;
+        user?: { name?: string };
         video_pictures?: Array<{ picture?: string; nr?: number }>;
         video_files?: Array<{
           link?: string;
@@ -293,6 +296,8 @@ export async function searchPexelsVideoCandidates(
         posterUrl: v.image || frames[0] || null,
         frameUrls: frames.length > 0 ? frames : (v.image ? [v.image] : []),
         provider: "pexels",
+        author: v.user?.name?.trim() || undefined,
+        sourceUrl: v.url,
         query,
         description,
         width: best.width ?? 1280,
@@ -330,6 +335,8 @@ export async function searchPixabayVideoCandidates(
       hits?: Array<{
         tags?: string;
         duration?: number;
+        user?: string;
+        pageURL?: string;
         videos?: Record<string, { url?: string; width?: number; height?: number; thumbnail?: string } | undefined>;
       }>;
     };
@@ -352,6 +359,8 @@ export async function searchPixabayVideoCandidates(
         posterUrl: best.thumbnail || null,
         frameUrls: best.thumbnail ? [best.thumbnail] : [],
         provider: "pixabay",
+        author: hit.user?.trim() || undefined,
+        sourceUrl: hit.pageURL,
         query,
         description,
         width: best.width ?? 1280,

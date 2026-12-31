@@ -48,7 +48,29 @@ export type LoginUser = z.infer<typeof loginUserSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export interface GuideEntry { title: string; slug: string; start: string; end: string; venue: string }
-export interface GuideUpdate { checked: string; updatedAt?: string; entries: GuideEntry[]; mediaMonth?: string; videoUrl?: string; poster?: string; edition?: number }
+export interface GuideUpdate { checked: string; updatedAt?: string; entries: GuideEntry[]; mediaMonth?: string; videoUrl?: string; poster?: string; posterCredit?: PhotoCredit; edition?: number }
+
+/**
+ * Guarantees that the displayed photoCredit ALWAYS belongs to the displayed image.
+ * If a guide has a poster with matching posterCredit, return both.
+ * If a guide has a poster WITHOUT posterCredit, fall back to imageUrl + its photoCredit
+ * so a wrong credit is never shown under another photographer's image.
+ */
+export function resolveDisplayedMedia(article: {
+  imageUrl?: string | null;
+  photoCredit?: PhotoCredit | null;
+  guideUpdate?: GuideUpdate | null;
+}): { imageUrl?: string; photoCredit?: PhotoCredit } {
+  const poster = article.guideUpdate?.poster?.trim() || "";
+  const posterCredit = article.guideUpdate?.posterCredit;
+  if (poster && posterCredit?.author && posterCredit?.source) {
+    return { imageUrl: poster, photoCredit: posterCredit };
+  }
+  return {
+    imageUrl: article.imageUrl || undefined,
+    photoCredit: article.photoCredit ?? undefined,
+  };
+}
 
 export type PhotoMotion = {
   x: number;
@@ -59,7 +81,7 @@ export type PhotoMotion = {
 
 export interface PhotoCredit {
   author: string;
-  source: "Agência Brasil" | "Wikimedia Commons" | "Pexels" | "Olá Carioca";
+  source: "Agência Brasil" | "Wikimedia Commons" | "Pexels" | "Pixabay" | "Olá Carioca";
   license?: string;
   licenseUrl?: string;
   sourceUrl?: string;

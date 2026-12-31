@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type NewsArticle, type Event, type NewsCategory, type EventDB, type InsertEvent, slugifyTitle } from "../shared/schema.js";
+import { type User, type InsertUser, type NewsArticle, type Event, type NewsCategory, type EventDB, type InsertEvent, resolveDisplayedMedia, slugifyTitle } from "../shared/schema.js";
 import { randomUUID } from "crypto";
 import { db } from "../db/index.js";
 import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers, articleTranslations, editorialVideos as editorialVideosTable } from "../shared/schema.js";
@@ -104,6 +104,7 @@ function requireStockCover(url: unknown, photoCredit?: any) {
 }
 
 function mapArticle(article: any): NewsArticle {
+  const displayed = resolveDisplayedMedia(article);
   return {
     id: article.id,
     title: article.isManual ? (normalizeBrandText(article.title) || article.title) : article.title,
@@ -113,9 +114,9 @@ function mapArticle(article: any): NewsArticle {
       : article.description,
     content: article.isManual ? normalizeBrandText(article.content) : undefined,
     guideUpdate: article.guideUpdate ?? undefined,
-    imageUrl: article.guideUpdate?.poster || article.imageUrl || undefined,
-    photoMotion: currentMotion(article),
-    photoCredit: article.photoCredit ?? undefined,
+    imageUrl: displayed.imageUrl,
+    photoMotion: currentMotion(article, displayed.imageUrl),
+    photoCredit: displayed.photoCredit,
     category: article.category as NewsCategory,
     source: normalizeBrandText(article.source) || article.source,
     publishedAt: article.publishedAt.toISOString(),
@@ -128,9 +129,13 @@ function mapArticle(article: any): NewsArticle {
   };
 }
 
-function currentMotion(article: { isManual: boolean; imageUrl?: string | null; guideUpdate?: { poster?: string } | null; photoMotion?: typeof newsArticlesTable.$inferSelect.photoMotion }) {
+function currentMotion(
+  article: { isManual: boolean; imageUrl?: string | null; guideUpdate?: { poster?: string; posterCredit?: any } | null; photoMotion?: typeof newsArticlesTable.$inferSelect.photoMotion },
+  displayedImageUrl?: string
+) {
   const plan = article.photoMotion;
-  if (!article.isManual || !plan || plan.image !== (article.guideUpdate?.poster || article.imageUrl)) return undefined;
+  const img = displayedImageUrl ?? (article.guideUpdate?.poster || article.imageUrl);
+  if (!article.isManual || !plan || plan.image !== img) return undefined;
   const { x, y, shot, provider } = plan;
   return { x, y, shot, provider };
 }

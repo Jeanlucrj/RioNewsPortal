@@ -400,50 +400,120 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
   }
 }
 
+export function parseLastVideoAttemptMs(matchReason?: string | null): number {
+  const m = String(matchReason || "").match(/\[tentativa=([^\]]+)\]/i);
+  if (!m?.[1]) return 0;
+  const ms = Date.parse(m[1]);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function stampVideoAttempt(matchReason: string | null | undefined, iso = new Date().toISOString()): string {
+  const clean = String(matchReason || "").replace(/\s*\[tentativa=[^\]]+\]/gi, "").trim();
+  return `${clean} [tentativa=${iso}]`.trim();
+}
+
 /**
- * Daily 7-day automatic media check & repair for published Redação articles:
- * - Photos: replaces missing, neutral Olá Carioca card, expiring pixabay.com/get/*, or broken URLs
- *   with a vision-approved (score >= 8) unique Pexels photo.
- * - Videos: retries articles marked [foto-temporaria] within the last 7 days using >= 6 EN+PT
- *   searches (Pexels + Pixabay) and 3-frame vision check (score >= 8). Never re-checks already
- *   approved working media. Never modifies title, text, date, or slug.
+ * Orders pending [foto-temporaria] video retries oldest-attempt-first
+ * (never-attempted rows first), guaranteeing every pending article gets its turn.
+ */
+export function orderVideoRetryQueue<T extends { articleId: string; matchReason?: string | null }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => parseLastVideoAttemptMs(a.matchReason) - parseLastVideoAttemptMs(b.matchReason));
+}
+
+export async function isMediaUrlHealthy(
+  url: string | null | undefined,
+  expectedType: "image" | "video",
+  fetchImpl: typeof fetch = fetch
+): Promise<boolean> {
+  if (!url || !/^https:\/\//i.test(url)) return false;
+  if (expectedType === "image" && /pixabay\.com\/get\//i.test(url)) return false;
+  try {
+    let resp = await fetchImpl(url, { method: "HEAD", signal: AbortSignal.timeout(5000) });
+    if (resp.status === 405 || resp.status === 403) {
+      resp = await fetchImpl(url, {
+        method: "GET",
+        headers: { Range: "bytes=0-1024" },
+        signal: AbortSignal.timeout(5000),
+      });
+    }
+    const ct = (resp.headers.get("content-type") || "").toLowerCase();
+    const okStatus = resp.status === 200 || resp.status === 206;
+    if (!okStatus) return false;
+    return expectedType === "image" ? ct.startsWith("image/") && !ct.includes("svg") : ct.startsWith("video/");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Daily 7-day automatic media check & repair for ALL published Redação articles:
+ * - Scans ALL articles from the last 7 days in batches (no 40-item truncation).
+ * - Photos: detects missing, neutral Olá Carioca card, expiring pixabay.com/get/*, or
+ *   truly broken URLs (HEAD/GET check) and replaces with vision-approved (score >= 8)
+ *   Agência Brasil -> Wikimedia Commons -> Pexels photo with verified credit.
+ * - Videos: detects broken video URLs AND retries [foto-temporaria] rows oldest-attempt-first
+ *   (rotating with [tentativa=ISO] so every pending article gets its turn!).
+ * - Clears cache whenever either a photo OR a video is replaced.
+ * - Never modifies title, text, date, or slug.
  */
 export async function repairPendingEditorialMedia(
-  maxPerRun = 2
-): Promise<{ checked: number; replaced: number; videosRetried: number; videosReplaced: number }> {
+  maxPerRun = 2,
+  options?: { maxVideoRetries?: number; fetchImpl?: typeof fetch }
+): Promise<{ checked: number; replaced: number; brokenPhotos: number; brokenVideos: number; videosRetried: number; videosReplaced: number }> {
   if (!process.env.PEXELS_API_KEY) {
-    return { checked: 0, replaced: 0, videosRetried: 0, videosReplaced: 0 };
+    return { checked: 0, replaced: 0, brokenPhotos: 0, brokenVideos: 0, videosRetried: 0, videosReplaced: 0 };
   }
 
+  const fetchImpl = options?.fetchImpl || fetch;
+  const maxVideoRetries = options?.maxVideoRetries ?? 3;
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const recent = await db
-    .select()
-    .from(newsArticles)
-    .where(
-      and(
-        eq(newsArticles.isManual, true),
-        eq(newsArticles.isDraft, false),
-        gte(newsArticles.publishedAt, sevenDaysAgo)
-      )
-    )
-    .orderBy(desc(newsArticles.publishedAt))
-    .limit(40);
 
-  const pendingPhotos = recent.filter(
-    (r) =>
+  // Scan ALL Redação articles from the last 7 days in batches (no 40-item cap)
+  const pageSize = 50;
+  let offset = 0;
+  const recent: Array<typeof newsArticles.$inferSelect> = [];
+  while (true) {
+    const batch = await db
+      .select()
+      .from(newsArticles)
+      .where(
+        and(
+          eq(newsArticles.isManual, true),
+          eq(newsArticles.isDraft, false),
+          gte(newsArticles.publishedAt, sevenDaysAgo)
+        )
+      )
+      .orderBy(desc(newsArticles.publishedAt))
+      .limit(pageSize)
+      .offset(offset);
+    if (batch.length === 0) break;
+    recent.push(...batch);
+    if (batch.length < pageSize) break;
+    offset += pageSize;
+  }
+
+  // Real reachability check for every photo in the last 7 days
+  const brokenPhotoRows: Array<typeof newsArticles.$inferSelect> = [];
+  for (const r of recent) {
+    const needsSwap =
       !r.imageUrl ||
       r.imageUrl === NEUTRAL_BRAND_IMAGE_URL ||
-      /pixabay\.com\/get\//i.test(r.imageUrl)
-  ).slice(0, maxPerRun);
+      /pixabay\.com\/get\//i.test(r.imageUrl) ||
+      !(await isMediaUrlHealthy(r.imageUrl, "image", fetchImpl));
+    if (needsSwap) {
+      brokenPhotoRows.push(r);
+      if (brokenPhotoRows.length >= maxPerRun) break;
+    }
+  }
 
   let replaced = 0;
-  if (pendingPhotos.length > 0) {
+  if (brokenPhotoRows.length > 0) {
     const allUrlsRows = await db
       .select({ id: newsArticles.id, imageUrl: newsArticles.imageUrl })
       .from(newsArticles)
       .where(isNotNull(newsArticles.imageUrl));
 
-    for (const row of pendingPhotos) {
+    for (const row of brokenPhotoRows) {
       const usedImageUrls = allUrlsRows
         .filter((u) => u.id !== row.id && u.imageUrl && u.imageUrl !== NEUTRAL_BRAND_IMAGE_URL)
         .map((u) => u.imageUrl as string);
@@ -472,26 +542,40 @@ export async function repairPendingEditorialMedia(
     }
   }
 
-  // Video 7-day retry ONLY for [foto-temporaria] rows (skip already-approved working videos)
+  // Real video health check + rotating oldest-attempt-first retry queue
+  let brokenVideos = 0;
   let videosRetried = 0;
   let videosReplaced = 0;
   if (recent.length > 0) {
-    const videoRows = await db
-      .select()
-      .from(editorialVideos);
+    const videoRows = await db.select().from(editorialVideos);
     const videoByArticle = new Map(videoRows.map((v) => [v.articleId, v]));
     const usedVideos = new Set<string>(
       videoRows.map((v) => v.videoUrl).filter((u): u is string => Boolean(u))
     );
 
-    const retryCandidates = recent.filter((r) => {
+    const pendingQueue: Array<{ row: typeof newsArticles.$inferSelect; v: typeof editorialVideos.$inferSelect }> = [];
+    for (const r of recent) {
       const v = videoByArticle.get(r.id);
-      if (!v) return false;
-      return !v.videoUrl && /\[foto-temporaria\]/i.test(v.matchReason || "");
-    }).slice(0, 1);
+      if (!v) continue;
+      if (v.videoUrl) {
+        const ok = await isMediaUrlHealthy(v.videoUrl, "video", fetchImpl);
+        if (!ok) {
+          brokenVideos++;
+          pendingQueue.push({ row: r, v });
+        }
+      } else if (/\[foto-temporaria\]/i.test(v.matchReason || "")) {
+        pendingQueue.push({ row: r, v });
+      }
+    }
 
-    for (const row of retryCandidates) {
+    const ordered = orderVideoRetryQueue(
+      pendingQueue.map((item) => ({ ...item, articleId: item.row.id, matchReason: item.v.matchReason }))
+    ).slice(0, maxVideoRetries);
+
+    for (const item of ordered) {
       videosRetried++;
+      const { row, v } = item;
+      const attemptIso = new Date().toISOString();
       try {
         const pick = await selectEditorialVideo(
           {
@@ -504,20 +588,27 @@ export async function repairPendingEditorialMedia(
           usedVideos
         );
         if (pick.videoUrl && (await verifyVideoPlayable(pick.videoUrl))) {
+          if (!v.videoUrl) {
+            await db
+              .update(editorialVideos)
+              .set({
+                videoUrl: pick.videoUrl,
+                posterUrl: pick.posterUrl,
+                provider: pick.provider,
+                query: pick.query,
+                description: pick.description,
+                matchReason: pick.matchReason,
+              })
+              .where(eq(editorialVideos.articleId, row.id));
+            usedVideos.add(pick.videoUrl);
+            videosReplaced++;
+            console.log(`🎬 [MediaRepair] Vídeo substituto aprovado e salvo para "${row.title.slice(0, 45)}"`);
+          }
+        } else if (!v.videoUrl) {
           await db
             .update(editorialVideos)
-            .set({
-              videoUrl: pick.videoUrl,
-              posterUrl: pick.posterUrl,
-              provider: pick.provider,
-              query: pick.query,
-              description: pick.description,
-              matchReason: pick.matchReason,
-            })
+            .set({ matchReason: stampVideoAttempt(v.matchReason, attemptIso) })
             .where(eq(editorialVideos.articleId, row.id));
-          usedVideos.add(pick.videoUrl);
-          console.log(`🎬 [MediaRepair] Vídeo substituto aprovado e salvo para "${row.title.slice(0, 45)}"`);
-          videosReplaced++;
         }
       } catch (err: any) {
         console.warn(`⚠️  [MediaRepair] Retry de vídeo falhou em "${row.title.slice(0, 40)}":`, err?.message || err);
@@ -525,8 +616,16 @@ export async function repairPendingEditorialMedia(
     }
   }
 
-  if (replaced > 0) {
+  // Clear cache whenever either a photo OR a video was replaced
+  if (replaced > 0 || videosReplaced > 0) {
     await storage.clearCache();
   }
-  return { checked: pendingPhotos.length, replaced, videosRetried, videosReplaced };
+  return {
+    checked: recent.length,
+    replaced,
+    brokenPhotos: brokenPhotoRows.length,
+    brokenVideos,
+    videosRetried,
+    videosReplaced,
+  };
 }
