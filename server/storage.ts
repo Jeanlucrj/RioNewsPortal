@@ -85,9 +85,21 @@ function normalizeBrandText(text?: string | null): string | undefined {
     .replace(/\b(?:O\s+)?Di[áa]rio\s+do\s+Carioca\b/gi, "Olá Carioca");
 }
 
-function requireStockCover(url: unknown) {
-  if (typeof url !== "string" || !/^https:\/\/(?:images\.pexels\.com\/(?:photos|videos)\/|(?:cdn\.)?pixabay\.com\/(?:get|photo|images)\/)/i.test(url)) {
-    throw new Error("Selecione uma foto do Pexels ou Pixabay antes de publicar.");
+function requireStockCover(url: unknown, photoCredit?: any) {
+  if (typeof url !== "string" || !url.trim()) {
+    throw new Error("Selecione uma foto licenciada (Agência Brasil, Wikimedia Commons ou Pexels) ou arte neutra do Olá Carioca.");
+  }
+  if (/pixabay\.com\/get\//i.test(url)) {
+    throw new Error("Links expirantes pixabay.com/get/* não são permitidos.");
+  }
+  const allowed =
+    url === "https://olacarioca.com.br/og-default.png" ||
+    /^https:\/\/(?:imagens\.ebc\.com\.br\/|upload\.wikimedia\.org\/|images\.pexels\.com\/(?:photos|videos)\/|cdn\.pixabay\.com\/photo\/)/i.test(url);
+  if (!allowed) {
+    throw new Error("Fonte de foto não permitida. Use Agência Brasil, Wikimedia Commons, Pexels ou arte neutra do Olá Carioca.");
+  }
+  if (url !== "https://olacarioca.com.br/og-default.png" && photoCredit && (!photoCredit.author || !photoCredit.source)) {
+    throw new Error("Foto sem autor ou fonte confirmados não pode ser publicada.");
   }
 }
 
@@ -103,6 +115,7 @@ function mapArticle(article: any): NewsArticle {
     guideUpdate: article.guideUpdate ?? undefined,
     imageUrl: article.guideUpdate?.poster || article.imageUrl || undefined,
     photoMotion: currentMotion(article),
+    photoCredit: article.photoCredit ?? undefined,
     category: article.category as NewsCategory,
     source: normalizeBrandText(article.source) || article.source,
     publishedAt: article.publishedAt.toISOString(),
@@ -590,7 +603,9 @@ export class MemStorage implements IStorage {
 
   async createNewsArticle(articleData: any): Promise<NewsArticle> {
     const id = randomUUID();
-    if (!articleData.isDraft && !articleData.tags?.includes("guia-rio")) requireStockCover(articleData.imageUrl);
+    if (!articleData.isDraft && !articleData.tags?.includes("guia-rio")) {
+      requireStockCover(articleData.imageUrl, articleData.photoCredit);
+    }
     const baseSlug = slugifyTitle(articleData.slug || articleData.title);
     const existingSlug = await db.select({ id: newsArticlesTable.id })
       .from(newsArticlesTable)
@@ -605,6 +620,7 @@ export class MemStorage implements IStorage {
       description: articleData.description,
       content: articleData.content || null,
       imageUrl: articleData.imageUrl || null,
+      photoCredit: articleData.photoCredit || null,
       category: articleData.category,
       source: articleData.source || 'Olá Carioca',
       publishedAt: articleData.publishedAt ? new Date(articleData.publishedAt) : new Date(),
@@ -629,6 +645,7 @@ export class MemStorage implements IStorage {
       description: newsData.description,
       content: newsData.content || undefined,
       imageUrl: newsData.imageUrl || undefined,
+      photoCredit: newsData.photoCredit || undefined,
       category: newsData.category as NewsCategory,
       source: newsData.source,
       publishedAt: newsData.publishedAt.toISOString(),
@@ -670,6 +687,7 @@ export class MemStorage implements IStorage {
         content: article.content || undefined,
         imageUrl: article.imageUrl || undefined,
         photoMotion: currentMotion(article),
+        photoCredit: article.photoCredit ?? undefined,
         category: article.category as NewsCategory,
         source: article.source,
         publishedAt: article.publishedAt.toISOString(),
@@ -700,7 +718,10 @@ export class MemStorage implements IStorage {
 
     const current = existing[0];
     if (current.isManual && !current.tags?.includes("guia-rio") && !(articleData.isDraft ?? current.isDraft)) {
-      requireStockCover(articleData.imageUrl === undefined ? current.imageUrl : articleData.imageUrl);
+      requireStockCover(
+        articleData.imageUrl === undefined ? current.imageUrl : articleData.imageUrl,
+        articleData.photoCredit === undefined ? current.photoCredit : articleData.photoCredit
+      );
     }
     const updateData: any = {};
 
@@ -708,6 +729,7 @@ export class MemStorage implements IStorage {
     if (articleData.description !== undefined) updateData.description = articleData.description;
     if (articleData.content !== undefined) updateData.content = articleData.content || null;
     if (articleData.imageUrl !== undefined) updateData.imageUrl = articleData.imageUrl || null;
+    if (articleData.photoCredit !== undefined) updateData.photoCredit = articleData.photoCredit || null;
     if (articleData.category !== undefined) updateData.category = articleData.category;
     if (articleData.source !== undefined) updateData.source = articleData.source;
     if (articleData.url !== undefined) updateData.url = articleData.url;

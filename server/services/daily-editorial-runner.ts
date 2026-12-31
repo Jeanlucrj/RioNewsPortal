@@ -6,8 +6,8 @@ import {
   OutdatedSourceError,
   generateArticle,
   getAvailableAIProviders,
-  selectContextualImageWithAI,
 } from "./ai-editorial-service.js";
+import { selectLicensedPhotoWithAI } from "./licensed-photo-sources.js";
 import { getDailyEditorialStatus, getTodayStartBRT } from "./daily-editorial-planner.js";
 import { getEditorialSettings } from "./editorial-settings-service.js";
 import { translateSingleArticle } from "./translation-service.js";
@@ -342,6 +342,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
       source: "Olá Carioca",
       author: "Redação",
       imageUrl: generated.imageUrl,
+      photoCredit: generated.photoCredit,
       isManual: true,
       isDraft: false,
     });
@@ -448,24 +449,23 @@ export async function repairPendingEditorialMedia(
         .map((u) => u.imageUrl as string);
 
       try {
-        const pick = await selectContextualImageWithAI({
+        const pick = await selectLicensedPhotoWithAI({
           title: row.title,
           description: row.description || "",
           category: row.category,
-          tags: Array.isArray(row.tags) ? row.tags : [],
           usedImageUrls,
         });
-        if (!pick.imageUrl || /pixabay\.com\/get\//i.test(pick.imageUrl)) {
+        if (!pick.imageUrl || pick.imageUrl === NEUTRAL_BRAND_IMAGE_URL || /pixabay\.com\/get\//i.test(pick.imageUrl)) {
           continue;
         }
         await db
           .update(newsArticles)
-          .set({ imageUrl: pick.imageUrl, photoMotion: null })
+          .set({ imageUrl: pick.imageUrl, photoCredit: pick.credit, photoMotion: null })
           .where(eq(newsArticles.id, row.id));
         allUrlsRows.push({ id: row.id, imageUrl: pick.imageUrl });
         schedulePhotoMotion(row.id);
         replaced++;
-        console.log(`🔄 [MediaRepair] Foto atualizada automaticamente: "${row.title.slice(0, 50)}"`);
+        console.log(`🔄 [MediaRepair] Foto atualizada (${pick.source}): "${row.title.slice(0, 50)}"`);
       } catch (err: any) {
         console.warn(`⚠️  [MediaRepair] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
       }

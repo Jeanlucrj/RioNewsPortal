@@ -57,12 +57,23 @@ export type PhotoMotion = {
   provider: "Groq" | "Gemini";
 };
 
+export interface PhotoCredit {
+  author: string;
+  source: "Agência Brasil" | "Wikimedia Commons" | "Pexels" | "Olá Carioca";
+  license?: string;
+  licenseUrl?: string;
+  sourceUrl?: string;
+  isArchive?: boolean;
+  creditLine: string;
+}
+
 export const newsArticles = pgTable("news_articles", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   title: text("title").notNull(),
   slug: text("slug").unique(),
   guideUpdate: json("guide_update").$type<GuideUpdate>(),
   photoMotion: json("photo_motion").$type<PhotoMotion & { image: string }>(),
+  photoCredit: json("photo_credit").$type<PhotoCredit>(),
   description: text("description").notNull(),
   content: text("content"),
   imageUrl: text("image_url"),
@@ -229,6 +240,7 @@ export type NewsCategory = 'cultura' | 'esportes' | 'shows' | 'gastronomia' | 'i
 
 export interface NewsArticle {
   photoMotion?: PhotoMotion;
+  photoCredit?: PhotoCredit;
   id: string;
   title: string;
   slug?: string;

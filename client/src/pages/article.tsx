@@ -7,6 +7,7 @@ import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { AdSlot } from "@/components/ad-slot";
 import { ReadingProgressBar, RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/components/cinematic-ui";
+import { PhotoCreditCaption } from "@/components/photo-credit";
 import type { NewsArticle } from "@shared/schema";
 import { articleHref, articleLocales } from "@shared/article-languages";
 import { getDefaultImage } from "@/lib/image-service";
@@ -377,40 +378,46 @@ export default function Article() {
           </div>
 
           {isNewsroomArticle(article) ? (
-            <div className="relative mb-8 h-[240px] sm:h-[360px] md:h-[440px] rounded-xl overflow-hidden shadow-2xl ring-1 ring-primary/30">
-              <EditorialVideoLayer
-                article={article}
-                posterUrl={heroImage}
-                active={true}
-                eager={true}
-                showBadge={true}
-                className="w-full h-full"
-              />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/40 to-transparent" />
-            </div>
+            <figure className="mb-8">
+              <div className="relative h-[240px] sm:h-[360px] md:h-[440px] rounded-xl overflow-hidden shadow-2xl ring-1 ring-primary/30">
+                <EditorialVideoLayer
+                  article={article}
+                  posterUrl={heroImage}
+                  active={true}
+                  eager={true}
+                  showBadge={true}
+                  className="w-full h-full"
+                />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/40 to-transparent" />
+              </div>
+              <PhotoCreditCaption credit={article.photoCredit} />
+            </figure>
           ) : article.imageUrl && failedHeroSrc !== article.imageUrl ? (
-            <div className="relative mb-8 rounded-xl overflow-hidden shadow-lg ring-1 ring-border/50">
-              <img
-                src={article.imageUrl}
-                alt={article.title}
-                width={1200}
-                height={675}
-                loading="eager"
-                fetchPriority="high"
-                className="w-full h-auto max-h-96 object-cover article-cover-settle"
-                data-testid="img-article-hero"
-                onLoad={(e) => {
-                  const img = e.currentTarget;
-                  if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+            <figure className="mb-8">
+              <div className="relative rounded-xl overflow-hidden shadow-lg ring-1 ring-border/50">
+                <img
+                  src={article.imageUrl}
+                  alt={article.title}
+                  width={1200}
+                  height={675}
+                  loading="eager"
+                  fetchPriority="high"
+                  className="w-full h-auto max-h-96 object-cover article-cover-settle"
+                  data-testid="img-article-hero"
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                      setFailedHeroSrc(article.imageUrl || null);
+                    }
+                  }}
+                  onError={() => {
                     setFailedHeroSrc(article.imageUrl || null);
-                  }
-                }}
-                onError={() => {
-                  setFailedHeroSrc(article.imageUrl || null);
-                }}
-              />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
-            </div>
+                  }}
+                />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent" />
+              </div>
+              <PhotoCreditCaption credit={article.photoCredit} />
+            </figure>
           ) : null}
 
           {article.guideUpdate && (

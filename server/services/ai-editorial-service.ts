@@ -4,6 +4,8 @@ import axios from "axios";
 import type { NewsArticle } from "../../shared/schema.js";
 import { compatibleClip, mediaBrief, mediaSelection, mediaPlan } from "./editorial-media.js";
 import { verifyMediaWithVision } from "./media-vision-guard.js";
+import { selectLicensedPhotoWithAI } from "./licensed-photo-sources.js";
+import type { PhotoCredit } from "../../shared/schema.js";
 import { searchStockCandidates } from "./stock-image-service.js";
 
 export type AIProvider = "auto" | "anthropic" | "gemini" | "groq";
@@ -18,6 +20,7 @@ export interface GeneratedArticle {
   sources: string[];
   sourceUrls: string[];
   imageUrl?: string;
+  photoCredit?: PhotoCredit;
   qualityScore: number;
   reviewNotes: string[];
   wordCount: number;
@@ -1090,24 +1093,24 @@ ${mediaBrief}
     throw new OutdatedSourceError(finalExpiredReason);
   }
 
-  // Always fetch a DISTINCT, context-verified image >= 1200px — never reuse source article photos
+  // Always fetch a DISTINCT, licensed, vision-verified cover photo in priority order:
+  //   1. Agência Brasil ("Nome/Agência Brasil")
+  //   2. Wikimedia Commons (PD, CC0, CC BY, CC BY-SA)
+  //   3. Pexels (with photographer credit — never pixabay.com/get/*)
+  //   4. Neutral Olá Carioca brand card (never blocks publishing)
   const usedSet = new Set(usedImageUrls);
   for (const s of focusedSources) {
     if (s.imageUrl) usedSet.add(s.imageUrl);
   }
-  const photoPick = await selectContextualImageWithAI({
+  const photoPick = await selectLicensedPhotoWithAI({
     title: finalData.title,
     description: finalData.description,
     category,
-    tags: finalData.tags,
-    originalPhotoHint: primaryPhotoHint,
-    imageSearchQueries: finalData.imageSearchQueries,
-    people: finalData.people,
-    visualSubject: finalData.visualSubject,
+    enQueries: finalData.imageSearchQueries,
     usedImageUrls: Array.from(usedSet),
-    provider,
   });
   const imageUrl = photoPick.imageUrl || NEUTRAL_BRAND_IMAGE_URL;
+  const photoCredit = photoPick.credit || undefined;
 
   return {
     title: finalData.title,
@@ -1119,6 +1122,7 @@ ${mediaBrief}
     sources: focusedSources.map((a) => a.source).filter((v, i, arr) => arr.indexOf(v) === i),
     sourceUrls: focusedSources.map((a) => a.url).filter((u): u is string => Boolean(u)),
     imageUrl,
+    photoCredit,
     qualityScore: finalData.qualityScore,
     reviewNotes: finalData.reviewNotes,
     wordCount: countWords(finalData.content),
