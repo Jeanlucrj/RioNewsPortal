@@ -70,7 +70,13 @@ export function validateAgenciaBrasilCredit(
   if (!match?.[1]) {
     return { ok: false, reason: `Crédito fora do padrão "Nome/Agência Brasil": "${cleaned}"` };
   }
-  const author = match[1].trim().replace(/\s+/g, " ");
+  const rawAuthor = match[1]
+    .replace(/^.*?\bfoto\s*:\s*/i, "")
+    .replace(/^.*?\(/, "")
+    .replace(/^.*?[.;]\s*/, "")
+    .trim()
+    .replace(/\s+/g, " ");
+  const author = rawAuthor;
   if (!author || author.length < 3 || /^ag[êe]ncia brasil$/i.test(author) || /^arquivo$/i.test(author)) {
     return { ok: false, reason: "Nome do fotógrafo inválido." };
   }
@@ -90,7 +96,11 @@ export function validateWikimediaLicense(
   rawArtist?: string | null
 ): { ok: boolean; author?: string; license?: string; licenseUrl?: string; reason?: string } {
   const license = stripHtml(licenseShortName || "");
-  const artist = stripHtml(rawArtist || "").slice(0, 90);
+  const artist = stripHtml(rawArtist || "")
+    .replace(/^No machine-readable author provided\.\s*/i, "")
+    .replace(/\s*assumed\s*\(based on copyright claims\)\.?$/i, "")
+    .trim()
+    .slice(0, 90);
   const url = String(licenseUrl || "").trim();
 
   if (!artist || artist.length < 2) {
@@ -375,7 +385,8 @@ export async function searchAgenciaBrasilPhotos(
         if (usedKeys.has(normalizeImageKey(ogImg))) continue;
 
         // Extract photographer credit strictly from meta/caption/credit elements (NOT site footer!)
-        const creditMatch = pHtml.match(/(?:Foto\s*:\s*)?([A-ZÀ-Úa-zà-ú][^<>"/]{2,70}\/\s*Ag[êe]ncia Brasil)/i);
+        const creditMatch = pHtml.match(/(?:Foto\s*:\s*|\()([A-ZÀ-Ú][A-Za-zÀ-ÿ.'’ -]{2,50}\/\s*Ag[êe]ncia Brasil)/i)
+          || pHtml.match(/title="([A-ZÀ-Ú][A-Za-zÀ-ÿ.'’ -]{2,50}\/\s*Ag[êe]ncia Brasil)"/i);
         const rawCredit = creditMatch?.[1] || "";
         const validation = validateAgenciaBrasilCredit(rawCredit, ogTitle);
         if (!validation.ok || !validation.author) continue;
