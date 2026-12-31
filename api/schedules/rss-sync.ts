@@ -9,6 +9,7 @@ import { ensureDiningPicks } from "../../server/services/dining-picks.js";
 import { preparePhotoMotion } from "../../server/services/photo-motion.js";
 import { fillMissingTranslations } from "../../server/services/article-versions.js";
 import { recategorizeRecentArticles } from "../../server/services/recategorization-service.js";
+import { runDeduplicationPass } from "../../server/services/news-dedupe.js";
 
 export const POST = handleSchedule(async (metadata) => {
   console.log(`⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()}`);
@@ -38,6 +39,10 @@ export const POST = handleSchedule(async (metadata) => {
     translations,
   ]);
   const saved = await storage.saveNews([...articles, ...metroArticles]);
+  const dedupe = await runDeduplicationPass({ daysBack: 2, maxPairs: 12, maxHashBackfill: 24, deadlineMs: Date.now() + 20_000 }).catch((err) => {
+    console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação:", err?.message || err);
+    return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, hidden: [] };
+  });
   const recat = await recategorizeRecentArticles(20).catch((err) => {
     console.warn("⚠️  [Schedule:rss-sync] Falha recategorização:", err?.message || err);
     return { scanned: 0, changed: 0, moves: [] };
@@ -61,5 +66,5 @@ export const POST = handleSchedule(async (metadata) => {
     console.warn("⚠️  [Schedule:rss-sync] Pre-warm i18n falhou:", err?.message || err);
   }
 
-  console.log(`✅ [Schedule:rss-sync] fetched=${articles.length} metro=${metroArticles.length} saved=${saved} recategorized=${recat.changed}/${recat.scanned} deletedNews=${deletedNews} deletedEvents=${deletedEvents}`);
+  console.log(`✅ [Schedule:rss-sync] fetched=${articles.length} metro=${metroArticles.length} saved=${saved} deduped=${dedupe.hidden.length} hashed=${dedupe.hashed} recategorized=${recat.changed}/${recat.scanned} deletedNews=${deletedNews} deletedEvents=${deletedEvents}`);
 });

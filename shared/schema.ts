@@ -99,6 +99,8 @@ export const newsArticles = pgTable("news_articles", {
   description: text("description").notNull(),
   content: text("content"),
   imageUrl: text("image_url"),
+  imageHash: text("image_hash"),
+  duplicateOfId: varchar("duplicate_of_id"),
   category: text("category").notNull(),
   source: text("source").notNull(),
   publishedAt: timestamp("published_at").notNull().defaultNow(),
@@ -270,6 +272,8 @@ export interface NewsArticle {
   description: string;
   content?: string;
   imageUrl?: string;
+  imageHash?: string;
+  duplicateOfId?: string;
   category: NewsCategory;
   source: string;
   publishedAt: string;
@@ -305,6 +309,8 @@ export interface Event {
   title: string;
   description: string;
   imageUrl?: string;
+  imageHash?: string;
+  duplicateOfId?: string;
   category: NewsCategory;
   date: string;
   time?: string;

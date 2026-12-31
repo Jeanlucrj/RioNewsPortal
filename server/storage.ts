@@ -2,12 +2,13 @@ import { type User, type InsertUser, type NewsArticle, type Event, type NewsCate
 import { randomUUID } from "crypto";
 import { db } from "../db/index.js";
 import { events as eventsTable, newsArticles as newsArticlesTable, newsletterSubscribers, articleTranslations, editorialVideos as editorialVideosTable } from "../shared/schema.js";
-import { eq, ne, or, desc, sql, and, gte } from "drizzle-orm";
+import { eq, ne, or, desc, sql, and, gte, isNull } from "drizzle-orm";
 import { seoService } from "./services/seo-service.js";
 import { normalizeImageKey } from "./services/stock-image-service.js";
 import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
 import { newsKey } from "./services/news-key.js";
 import { isGenericShareImage } from "./services/ge-image.js";
+import { computeImageDHash, isStandardDefaultImage, separateSamePhotoCards } from "./services/news-dedupe.js";
 
 const SITE_URL = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
@@ -115,6 +116,8 @@ function mapArticle(article: any): NewsArticle {
     content: article.isManual ? normalizeBrandText(article.content) : undefined,
     guideUpdate: article.guideUpdate ?? undefined,
     imageUrl: displayed.imageUrl,
+    imageHash: article.imageHash ?? undefined,
+    duplicateOfId: article.duplicateOfId ?? undefined,
     photoMotion: currentMotion(article, displayed.imageUrl),
     photoCredit: displayed.photoCredit,
     category: article.category as NewsCategory,
@@ -148,6 +151,7 @@ function recentNewsFilter(category?: NewsCategory) {
   cutoff.setDate(cutoff.getDate() - days);
   return and(
     eq(newsArticlesTable.isDraft, false),
+    isNull(newsArticlesTable.duplicateOfId),
     ne(newsArticlesTable.source, "O Fluminense"),
     gte(newsArticlesTable.publishedAt, cutoff),
     category ? eq(newsArticlesTable.category, category) : undefined
@@ -376,12 +380,13 @@ export class MemStorage implements IStorage {
         publishedAt: newsArticlesTable.publishedAt,
         url: newsArticlesTable.url,
         imageUrl: newsArticlesTable.imageUrl,
+        imageHash: newsArticlesTable.imageHash,
         isManual: newsArticlesTable.isManual,
       })
       .from(newsArticlesTable)
       .where(or(eq(newsArticlesTable.isManual, true), gte(newsArticlesTable.publishedAt, thirtyDaysAgo)));
 
-    const existingById = new Map<string, { imageUrl: string | null; isManual: boolean }>();
+    const existingById = new Map<string, { imageUrl: string | null; imageHash: string | null; isManual: boolean }>();
     const byTitle = new Map<string, string>();
     const byUrl = new Map<string, string>();
     const usedImageOwner = new Map<string, string>();
@@ -390,7 +395,11 @@ export class MemStorage implements IStorage {
     // Register Redação (manual) image ownership FIRST so Redação ALWAYS wins any collision
     const sortedRows = [...existingRows].sort((a, b) => (a.isManual === b.isManual ? 0 : a.isManual ? -1 : 1));
     for (const row of sortedRows) {
-      existingById.set(row.id, { imageUrl: row.imageUrl || null, isManual: Boolean(row.isManual) });
+      existingById.set(row.id, {
+        imageUrl: row.imageUrl || null,
+        imageHash: row.imageHash || null,
+        isManual: Boolean(row.isManual),
+      });
       if (!row.isManual) {
         const tk = newsKey(row);
         if (tk && !byTitle.has(tk)) byTitle.set(tk, row.id);
@@ -440,12 +449,22 @@ export class MemStorage implements IStorage {
         }
       }
 
+      // Compute perceptual dHash (16x16 = 256 bits) for new/changed photos; never blocks import if unreadable
+      let finalImageHash: string | null =
+        existingRow && existingRow.imageUrl === finalImageUrl && existingRow.imageHash
+          ? existingRow.imageHash
+          : null;
+      if (!finalImageHash && finalImageUrl && !isStandardDefaultImage(finalImageUrl)) {
+        finalImageHash = await computeImageDHash(finalImageUrl, 4000).catch(() => null);
+      }
+
       const newsData = {
         id: targetId,
         title: article.title,
         description: article.description,
         content: article.content || null,
         imageUrl: finalImageUrl,
+        imageHash: finalImageHash,
         category: article.category,
         source: article.source,
         publishedAt: new Date(article.publishedAt),
@@ -466,6 +485,7 @@ export class MemStorage implements IStorage {
               description: newsData.description,
               content: newsData.content,
               imageUrl: newsData.imageUrl,
+              imageHash: sql`COALESCE(${newsData.imageHash}, ${newsArticlesTable.imageHash})`,
               category: newsData.category,
               source: newsData.source,
               publishedAt: newsData.publishedAt,
@@ -475,7 +495,7 @@ export class MemStorage implements IStorage {
               tags: newsData.tags,
             },
           });
-        existingById.set(targetId, { imageUrl: finalImageUrl || null, isManual: false });
+        existingById.set(targetId, { imageUrl: finalImageUrl || null, imageHash: finalImageHash, isManual: false });
         if (titleKey) byTitle.set(titleKey, targetId);
         if (cleanUrl) byUrl.set(cleanUrl, targetId);
         if (finalImageUrl) {
@@ -497,11 +517,17 @@ export class MemStorage implements IStorage {
       .where(recentNewsFilter(category))
       .orderBy(...recentNewsOrder(category));
 
-    const rows = limit !== undefined
-      ? await query.limit(limit).offset(offset ?? 0)
+    const allRows = limit !== undefined
+      ? await query.limit(Math.max((limit + (offset ?? 0)) + 24, 60))
       : await query;
 
-    return deduplicateByTitle(rows.map((article: any) => mapArticle(article)));
+    const deduped = separateSamePhotoCards(
+      deduplicateByTitle(allRows.map((article: any) => mapArticle(article))),
+      limit ?? 12
+    );
+    return limit !== undefined
+      ? deduped.slice(offset ?? 0, (offset ?? 0) + limit)
+      : deduped;
   }
 
   async getNewsPage({ category, limit, offset, sort = "recentes" }: {
@@ -512,23 +538,26 @@ export class MemStorage implements IStorage {
   }): Promise<{ news: NewsArticle[]; total: number }> {
     const where = recentNewsFilter(category);
     const order = recentNewsOrder(category);
+    const windowSize = Math.min(400, Math.max(offset + limit * 3, 60));
 
     const [rows, [{ total }]] = await Promise.all([
       db.select().from(newsArticlesTable)
         .where(where)
         .orderBy(...(sort === "popular" ? [desc(newsArticlesTable.views), ...order] : order))
-        .limit(limit)
-        .offset(offset),
+        .limit(windowSize),
       db.select({ total: sql<number>`count(*)::int` }).from(newsArticlesTable).where(where),
     ]);
 
-    return { news: deduplicateByTitle(rows.map((article: any) => mapArticle(article))), total };
+    const mapped = deduplicateByTitle(rows.map((article: any) => mapArticle(article)));
+    const separated = separateSamePhotoCards(mapped, limit);
+    return { news: separated.slice(offset, offset + limit), total };
   }
 
   // Published originals with a full body, without the 7-day window (sitemaps and RSS)
   async getGuides(): Promise<NewsArticle[]> {
     const guides = await db.select().from(newsArticlesTable).where(and(
       eq(newsArticlesTable.isManual, true), eq(newsArticlesTable.isDraft, false),
+      isNull(newsArticlesTable.duplicateOfId),
       sql`${newsArticlesTable.tags}::jsonb @> '["guia-rio"]'::jsonb`
     )).orderBy(desc(newsArticlesTable.publishedAt));
     return guides.map(mapArticle);
@@ -539,6 +568,7 @@ export class MemStorage implements IStorage {
       .where(
         and(
           eq(newsArticlesTable.isDraft, false),
+          isNull(newsArticlesTable.duplicateOfId),
           eq(newsArticlesTable.isManual, true),
           eq(newsArticlesTable.source, "Olá Carioca"),
           sql`${newsArticlesTable.publishedAt} <= now()`,
@@ -581,26 +611,36 @@ export class MemStorage implements IStorage {
       .where(
         and(
           eq(newsArticlesTable.isDraft, false),
+          isNull(newsArticlesTable.duplicateOfId),
           sql`${newsArticlesTable.views} > 0`,
           gte(newsArticlesTable.publishedAt, oneDayAgo)
         )
       )
       .orderBy(desc(newsArticlesTable.views), desc(newsArticlesTable.publishedAt))
-      .limit(limit);
+      .limit(limit * 2);
 
-    return rows.map((article: any) => mapArticle(article));
+    return separateSamePhotoCards(rows.map((article: any) => mapArticle(article)), limit).slice(0, limit);
   }
 
   async getNewsById(id: string, includeDrafts: boolean = false): Promise<NewsArticle | undefined> {
-    let query = db.select().from(newsArticlesTable).where(or(eq(newsArticlesTable.id, id), eq(newsArticlesTable.slug, id)));
+    const result = await db.select().from(newsArticlesTable).where(or(eq(newsArticlesTable.id, id), eq(newsArticlesTable.slug, id)));
 
-    const result = await query;
     if (result.length === 0) return undefined;
 
-    const article = result[0];
+    let article = result[0];
 
     if (!includeDrafts && article.isDraft) {
       return undefined;
+    }
+
+    // If this article was marked as duplicate of a canonical article, resolve to the canonical!
+    if (!includeDrafts && article.duplicateOfId) {
+      const canonicalRows = await db.select().from(newsArticlesTable)
+        .where(eq(newsArticlesTable.id, article.duplicateOfId))
+        .limit(1);
+      if (canonicalRows.length > 0 && !canonicalRows[0].isDraft) {
+        article = canonicalRows[0];
+      }
     }
 
     return mapArticle(article);

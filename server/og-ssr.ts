@@ -309,9 +309,10 @@ export async function injectHomeSSR(html: string, req: any): Promise<string> {
 }
 
 export interface PageSSRResult {
-  status: 200 | 404 | 503;
+  status: 200 | 301 | 404 | 503;
   html: string;
   cache: "public" | "nostore";
+  redirectUrl?: string;
 }
 
 export function isValidCategory(slug: string): boolean {
@@ -648,6 +649,18 @@ export async function renderArticleSSR(html: string, articleId: string, req: any
 
   if (!article) {
     return { status: 404, html: injectNotFoundSSR(html), cache: "nostore" };
+  }
+
+  // If the requested slug/id belonged to a duplicate, 301 redirect to the canonical article
+  const canonicalKey = article.slug || article.id;
+  if (cleanId !== article.id && cleanId !== article.slug && canonicalKey) {
+    const langQ = typeof req.query?.lang === "string" && req.query.lang.trim() ? `?lang=${encodeURIComponent(req.query.lang.trim())}` : "";
+    return {
+      status: 301,
+      html: "",
+      cache: "public",
+      redirectUrl: `/noticia/${encodeURIComponent(canonicalKey)}${langQ}`,
+    };
   }
 
   const baseUrl = getBaseUrl(req);

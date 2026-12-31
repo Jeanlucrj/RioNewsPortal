@@ -34,6 +34,7 @@ const categoryColors: Record<string, string> = {
 export function NewsCard({ article, guideHighlight, featured = false, cinematicVideo = false, onClick }: NewsCardProps) {
   const { lang, categoryLabel, dateLocale } = useLanguage();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [portraitSrc, setPortraitSrc] = useState<string | null>(null);
 
   const timeAgo = formatDistanceToNow(new Date(article.guideUpdate?.updatedAt || article.publishedAt), {
     addSuffix: true,
@@ -72,23 +73,39 @@ export function NewsCard({ article, guideHighlight, featured = false, cinematicV
                 imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.06]"
               />
             ) : (
-              <img
-                src={imageUrl}
-                alt={article.title}
-                loading="lazy"
-                decoding="async"
-                className="w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
-                data-testid={`img-article-${article.id}`}
-                onLoad={(e) => {
-                  const img = e.currentTarget;
-                  if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
-                    setFailedSrc(imageUrl);
+              <>
+                {portraitSrc === imageUrl && (
+                  <img
+                    src={imageUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-75 pointer-events-none"
+                  />
+                )}
+                <img
+                  src={imageUrl}
+                  alt={article.title}
+                  loading="lazy"
+                  decoding="async"
+                  className={
+                    portraitSrc === imageUrl
+                      ? "relative z-10 w-full h-full object-contain transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.03]"
+                      : "w-full h-full object-cover transition-transform duration-700 ease-out will-change-transform group-hover:scale-[1.06]"
                   }
-                }}
-                onError={() => {
-                  setFailedSrc(imageUrl);
-                }}
-              />
+                  data-testid={`img-article-${article.id}`}
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                      setFailedSrc(imageUrl);
+                    } else if (img.naturalHeight > img.naturalWidth * 1.1) {
+                      setPortraitSrc(imageUrl);
+                    }
+                  }}
+                  onError={() => {
+                    setFailedSrc(imageUrl);
+                  }}
+                />
+              </>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-90 group-hover:opacity-75 transition-opacity duration-500 pointer-events-none" />
           </div>

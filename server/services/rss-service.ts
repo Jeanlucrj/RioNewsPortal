@@ -7,6 +7,7 @@ import { randomUUID } from "crypto";
 import { newsKey } from "./news-key.js";
 import { geMatchImage, isGenericShareImage } from "./ge-image.js";
 import { normalizeImageKey } from "./stock-image-service.js";
+import { isDisallowedPhotoUrl, resolveBestHighResPhoto } from "./rss-image-quality.js";
 import { db } from "../../db/index.js";
 import { newsArticles as newsArticlesTable } from "../../shared/schema.js";
 
@@ -245,7 +246,7 @@ export class RSSService {
 
   private isPlaceholderOrLogoImage(url?: string): boolean {
     if (!url || !url.startsWith("http")) return true;
-    if (isGenericShareImage(url)) return true;
+    if (isDisallowedPhotoUrl(url)) return true;
     if (/\.svg(\?|$)/i.test(url)) return true;
     if (/ebc\.png|[?&]o=rss|pixel|1x1|spacer|tracker|beacon|analytics|feedburner|doubleclick|logo|favicon|avatar|RIOPREFEITURA|placeholder|assets-ebc|blank/i.test(url)) {
       return true;
@@ -410,49 +411,39 @@ export class RSSService {
               );
             }
 
-            // Extract ORIGINAL image URL from the source item only (never related/sidebar widgets or small thumbnails)
-            let imageUrl: string | undefined = undefined;
+            // Collect ORIGINAL image candidates in priority order (media:content BEFORE media:thumbnail)
+            const candidateUrls: string[] = [];
             if (item.enclosure?.url && (item.enclosure.type?.startsWith('image/') || item.enclosure.url.match(/\.(jpg|jpeg|png|gif|webp)(\?|$)/i))) {
               const encUrl = this.decodeHtmlEntities(item.enclosure.url);
-              if (!this.isPlaceholderOrLogoImage(encUrl)) {
-                imageUrl = encUrl;
-              }
+              if (!this.isPlaceholderOrLogoImage(encUrl)) candidateUrls.push(encUrl);
             }
-            if (!imageUrl) {
-              imageUrl = this.extractMediaUrl(item['media:content']) || this.extractMediaUrl(item['media:thumbnail']);
-            }
-            if (!imageUrl && htmlContent) {
+            const mediaContent = this.extractMediaUrl(item['media:content']);
+            if (mediaContent) candidateUrls.push(mediaContent);
+            const mediaThumb = this.extractMediaUrl(item['media:thumbnail']);
+            if (mediaThumb) candidateUrls.push(mediaThumb);
+            if (htmlContent) {
               const mainHtml = this.stripRelatedWidgets(htmlContent);
               const imgMatches = Array.from(mainHtml.matchAll(/<img[^>]+src=(?:'|")([^'">]+)(?:'|")/gi));
               for (const m of imgMatches) {
                 const candidate = m[1] ? this.decodeHtmlEntities(m[1]) : "";
                 if (candidate && !this.isPlaceholderOrLogoImage(candidate)) {
-                  imageUrl = candidate;
-                  break;
+                  candidateUrls.push(candidate);
+                  if (candidateUrls.length >= 5) break;
                 }
               }
-            }
-
-            // Discard generic SVG/logo/pixel/tiny-thumbnail placeholders
-            if (imageUrl && this.isPlaceholderOrLogoImage(imageUrl)) {
-              imageUrl = undefined;
             }
 
             const tags = extractTags(item.title, description);
             const isAgenciaBrasil = feedName.startsWith("Agência Brasil");
 
-            // If no real image in RSS tags/body, fetch the source article's official og:image / twitter:image
-            if (!imageUrl && item.link?.startsWith("http")) {
-              imageUrl = await this.fetchPageOgImage(item.link);
-            }
-
-            // Validate Agência Brasil photos strictly (blocks 1x1 pixels, SVGs, or broken links)
-            if (isAgenciaBrasil && imageUrl) {
-              const ok = await this.isValidPhotoUrl(imageUrl);
-              if (!ok) {
-                imageUrl = undefined;
-              }
-            }
+            // Upgrade Blogger (/s1600/) & BBC (/ace/ws/1024/), measure real dimensions with sharp,
+            // enforce >= 600px (500-599px only if no larger exists), reject emojis & < 500px.
+            const bestPhoto = await resolveBestHighResPhoto(candidateUrls, {
+              fetchOgFallback: item.link?.startsWith("http")
+                ? () => this.fetchPageOgImage(item.link)
+                : undefined,
+            });
+            let imageUrl: string | undefined = bestPhoto.url;
 
             // Register real photo so Redação avoids reusing RSS photos
             if (imageUrl) {

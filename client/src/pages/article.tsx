@@ -141,9 +141,30 @@ export default function Article() {
     enabled: !!article?.category,
   });
 
-  const relatedArticles = relatedPage?.news
-    ?.filter((a) => a.id !== articleId)
-    .slice(0, 4) ?? [];
+  const relatedArticles = (() => {
+    const picked: NewsArticle[] = [];
+    const sameImg = (a: NewsArticle, b: NewsArticle) => {
+      if (a.imageHash && b.imageHash && a.imageHash.length === 64 && b.imageHash.length === 64) {
+        let diff = 0;
+        for (let i = 0; i < 64 && diff <= 10; i++) {
+          const x = parseInt(a.imageHash[i], 16) ^ parseInt(b.imageHash[i], 16);
+          for (let bIdx = 0; bIdx < 4; bIdx++) diff += (x >> bIdx) & 1;
+        }
+        if (diff <= 10) return true;
+      }
+      const ua = (a.imageUrl || "").split("?")[0].trim();
+      const ub = (b.imageUrl || "").split("?")[0].trim();
+      return Boolean(ua && ub && ua === ub);
+    };
+    for (const candidate of relatedPage?.news ?? []) {
+      if (candidate.id === articleId) continue;
+      if (article && sameImg(article, candidate)) continue;
+      if (picked.some((p) => sameImg(p, candidate))) continue;
+      picked.push(candidate);
+      if (picked.length >= 4) break;
+    }
+    return picked;
+  })();
 
   useEffect(() => {
     if (articleId) window.scrollTo(0, 0);

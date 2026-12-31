@@ -24,6 +24,7 @@ import { parseLang, translateArticlesList, translateSingleArticle, translateEven
 import { detectLangFromCountry } from "../shared/article-languages.js";
 import { getCachedEditorialVideo, DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getDailyAICallStats } from "./services/ai-provider-guard.js";
+import { runDeduplicationPass } from "./services/news-dedupe.js";
 import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
@@ -520,6 +521,12 @@ ${editions.map(({ article, lang, url }) => `  <url>
     try {
       const articles = await rssService.fetchAllRSSFeeds();
       const savedCount = await storage.saveNews(articles);
+      const dedupe = await runDeduplicationPass({
+        daysBack: 2,
+        maxPairs: 15,
+        maxHashBackfill: 24,
+        deadlineMs: Date.now() + 20_000,
+      }).catch(() => ({ hidden: [] as any[] }));
 
       // Clear cache after sync
       await storage.clearCache();
@@ -527,6 +534,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
       res.json({
         total: articles.length,
         saved: savedCount,
+        deduped: dedupe.hidden.length,
         message: `Synchronized ${savedCount} articles from RSS feeds`,
       });
     } catch (error) {
@@ -1836,6 +1844,9 @@ ${urlEntries}
         const baseHtml = await readSpaTemplate(req);
         if (!baseHtml) return res.status(500).send("Template not found");
         const ssr = await resolvePageSSR(req.path, baseHtml, req);
+        if (ssr.status === 301 && ssr.redirectUrl) {
+          return res.redirect(301, ssr.redirectUrl);
+        }
         if (ssr.status === 503) {
           setNoStoreCache(res);
           res.set("Retry-After", "60");

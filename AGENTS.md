@@ -77,3 +77,37 @@
 
 4. **Observabilidade no painel**:
    - Registre erros de IA (modelo, status e fallback — sem chaves) e exiba no Admin as chamadas diárias de **Groq**, **Cloudflare** e **Gemini**, neurons usados e cooldowns ativos (`/api/admin/ai-stats`).
+
+## Deduplicação Permanente de Notícias e Fotos Repetidas
+
+1. **Impressão visual (`dHash 16×16 = 256 bits`, `sharp`)**:
+   - Salva em `news_articles.image_hash` (64 chars hex) ao importar RSS e no reparo periódico.
+   - Mesma foto = distância Hamming **`<= 10` bits** (mesmo se forem arquivos/URLs diferentes).
+   - Artes padrão (COR-Rio, logos, `og-default.png`, placeholders) **não** valem como prova de repetição.
+   - Erro ao ler a imagem nunca bloqueia a importação.
+
+2. **Mesma notícia (últimas 48h, inclusive entre fontes diferentes)**:
+   - Candidatas: mesma foto (`<= 10` bits) OU títulos parecidos (`>= 0,28` Jaccard, ou número distintivo em comum).
+   - Confirmação obrigatória pela IA de texto na ordem **`Groq → Cloudflare → Gemini`**: *"É o mesmo fato, sem novidade relevante? sim/não"*. Veredito salvo em `news_dedupe_verdicts` (nunca pergunta duas vezes).
+   - **Nunca decida só por palavras em comum**; se a IA falhar, **fail-open** (não esconde nada, tenta na próxima rodada).
+   - Desdobramento com fato novo (mortes confirmadas, decreto, resultado) **não** é repetição.
+
+3. **Exibição e URLs**:
+   - Mesma notícia: mantém a primeira publicada (**Redação `is_manual` nunca é escondida por outro site**). Marca a outra com `duplicate_of_id` (sem apagar).
+   - Escondida de todas as listas, busca, sitemap, RSS e paginação (`WHERE duplicate_of_id IS NULL`). Link antigo faz **`301`** para a principal.
+   - Notícias **diferentes** com a **mesma foto**: ambas continuam no ar com a foto original, mas **nunca** na mesma página, bloco da home ou "relacionadas" (`separateSamePhotoCards`).
+
+## Fotos de Alta Resolução e Cartazes Verticais (RSS)
+
+1. **Versão grande obrigatória**:
+   - Blogger/Blogspot (Agenda Cultural): troque `/s72-.../` por `/s1600/` (se > 1 MB, use `/s1024/` com largura ≥ 1000px).
+   - BBC (`ichef.bbci.co.uk`): troque `/ace/ws/240/` por `/ace/ws/1024/`.
+   - Priorize `media:content` antes de `media:thumbnail`; se pequena, busque `og:image` da página original.
+
+2. **Medição real com `sharp` antes de salvar**:
+   - Mínimo **`600px`** de largura. Entre **`500` e `599px`**, só aceita se não houver maior. Abaixo de **`500px`**, recusa e busca na página original.
+   - **Proibido** emoji (`s.w.org/images/core/emoji`), ícone, logo, avatar e pixel.
+   - Nunca use foto de banco em matéria de outro site. Falha de rede **nunca** apaga foto boa já salva.
+
+3. **Cartaz em pé (shows e eventos)**:
+   - Em `NewsCard`, fotos verticais (`naturalHeight > naturalWidth * 1.1`) exibem o cartaz inteiro (`object-contain`) sobre fundo desfocado da própria imagem, sem alterar a altura do card.
