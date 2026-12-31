@@ -106,7 +106,7 @@ const RSS_FEEDS: RSSFeed[] = [
   {
     name: "BBC Brasil",
     url: "https://feeds.bbci.co.uk/portuguese/rss.xml",
-    category: "internacional",
+    category: "geral",
   },
   // === PREFEITURA DO RIO ===
   {
