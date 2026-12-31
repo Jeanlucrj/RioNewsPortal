@@ -263,9 +263,22 @@ export function pickCanonicalArticle<T extends { id: string; publishedAt: string
 }
 
 /**
+ * Pure helper: normalizes COR-Rio template art series URLs (e.g. SITE_rio2027-1.png / -2.png / -3.png)
+ * so repeated visual artworks with numbered filenames are never shown on the same page.
+ */
+function visualArtGroupKey(rawUrl?: string | null): string {
+  const clean = String(rawUrl || "").split("?")[0].trim().toLowerCase();
+  if (!clean) return "";
+  if (clean.includes("cor.rio/")) {
+    return clean.replace(/-\d+(?=\.(?:png|jpe?g|webp)$)/i, "");
+  }
+  return clean;
+}
+
+/**
  * Pure helper: ensures two DIFFERENT articles with the same photo (dHash <= 10 bits,
- * or same non-standard URL when hash is missing) NEVER appear on the same page / block / related list.
- * The older card moves cleanly to the next page without disappearing.
+ * same non-empty URL, OR same COR-Rio standard art series) NEVER appear on the same
+ * page / block / related list. The older card moves cleanly to the next page without disappearing.
  */
 export function separateSamePhotoCards<
   T extends { id: string; imageUrl?: string | null; imageHash?: string | null }
@@ -273,11 +286,11 @@ export function separateSamePhotoCards<
   if (pageSize <= 1 || items.length <= 1) return items;
 
   const samePhoto = (x: T, y: T): boolean => {
-    if (isStandardDefaultImage(x.imageUrl) || isStandardDefaultImage(y.imageUrl)) return false;
+    if (!x.imageUrl?.trim() || !y.imageUrl?.trim()) return false;
     if (x.imageHash && y.imageHash && isSamePhotoHash(x.imageHash, y.imageHash)) return true;
-    const ux = String(x.imageUrl || "").split("?")[0].trim();
-    const uy = String(y.imageUrl || "").split("?")[0].trim();
-    return Boolean(ux && uy && ux === uy);
+    const gx = visualArtGroupKey(x.imageUrl);
+    const gy = visualArtGroupKey(y.imageUrl);
+    return Boolean(gx && gy && gx === gy);
   };
 
   const remaining = [...items];
@@ -359,15 +372,19 @@ export async function confirmSameFactWithAI(
   const prompt = `Compare as duas notícias abaixo e responda RIGOROSAMENTE:
 "É o mesmo fato, sem novidade relevante? sim/não"
 
-Regras (NA DÚVIDA, responda sameFact=false):
-- Marque sameFact=true SOMENTE quando as duas relatam o MESMO fato/decisão/fechamento principal SEM nenhum fato novo relevante (ex.: duas manchetes reescritas sobre o fechamento do Brent a US$ 90,33 por temor de escalada com o Irã, ou dois títulos sobre a mesma dispensa da missa pelos bispos da Califórnia).
-- Marque sameFact=false SEMPRE que a segunda trouxer QUALQUER novidade ou desdobramento relevante, como:
-  * Morte confirmada (ex.: "feridos" vs "idosa morre")
-  * Decreto / estado de emergência / decisão oficial nova
-  * Nova declaração/posicionamento relevante (ex.: "Lula convida" vs "indicado diz que...")
-  * Data/serviço novo (ex.: "lamenta falecimento" vs "velório será na sexta")
-  * Novo relato/testemunha/acusação (ex.: "clube se manifesta" vs "condutor fugiu, diz testemunha")
-  * Assuntos diferentes sobre o mesmo clube/entidade (ex.: retrospectiva do ano vs eleição de clássico pela torcida).
+Regras:
+- Marque sameFact=true quando as duas relatam o MESMO fato/decisão/declaração/episódio histórico principal, mesmo com títulos, ângulos ou fontes diferentes. ATENÇÃO:
+  * Omissão de número em um título ("novos professores" vs "55 professores" na mesma cidade) NÃO é fato novo → sameFact=true!
+  * Duas manchetes sobre a mesma fala/declaração oficial do mesmo dia (ex.: Irã ameaçando região vs Irã pronto para guerra diante de ataques dos EUA) → sameFact=true!
+  * Duas matérias/retrospectivas sobre o mesmo episódio histórico (ex.: visita de Bento XVI aos EUA e crise da Igreja) → sameFact=true!
+  * Duas manchetes reescritas sobre o fechamento do Brent a US$ 90,33 ou a mesma dispensa da missa pelos bispos da Califórnia → sameFact=true!
+- Marque sameFact=false SOMENTE quando houver DESDOBRAMENTO REAL com fato novo e verificável:
+  * Morte confirmada que não existia antes (ex.: "feridos" vs "idosa morre")
+  * Decreto / estado de emergência oficial novo
+  * Data/local de velório ou serviço novo (ex.: "lamenta morte" vs "velório será na sexta")
+  * Novo relato de testemunha/acusação (ex.: "clube se manifesta" vs "condutor fugiu, diz testemunha")
+  * Primeira declaração direta de alguém recém-nomeado (ex.: "Lula convida" vs "indicado diz que...")
+  * Assuntos totalmente diferentes sobre o mesmo clube/entidade (ex.: retrospectiva do ano vs eleição de clássico pela torcida).
 
 Notícia A (${a.source}):
 Título: ${a.title}
@@ -495,6 +512,9 @@ export interface DedupeRunSummary {
   cachedHits: number;
   aiChecks: number;
   aiFailures: number;
+  deferred: number;
+  released: number;
+  durationMs: number;
   hidden: Array<{
     canonicalId: string;
     canonicalTitle: string;
@@ -510,22 +530,49 @@ export interface DedupeRunSummary {
 }
 
 /**
+ * Pure helper: returns true if a brand-new incoming article should be HELD
+ * (`dedupe_pending_since = now()`) for AI confirmation before appearing on the site.
+ */
+export function shouldHoldForDedupe(
+  incoming: DedupeCandidateArticle,
+  recentActive: DedupeCandidateArticle[]
+): boolean {
+  const incomingMs = new Date(incoming.publishedAt).getTime();
+  for (const other of recentActive) {
+    if (other.id === incoming.id) continue;
+    const otherMs = new Date(other.publishedAt).getTime();
+    if (Number.isFinite(incomingMs) && Number.isFinite(otherMs) && Math.abs(incomingMs - otherMs) > 48 * 60 * 60 * 1000) {
+      continue;
+    }
+    if (areDedupeCandidates(incoming, other).candidate) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Automatic deduplication pass for the last `daysBack` days (48h on sync, 7d on cleanup).
- * - Backfills missing image_hash (dHash 16x16) in parallel (max 8 concurrent).
+ * - Prioritizes held pending articles (`dedupe_pending_since IS NOT NULL`) BEFORE publishing them.
+ * - Releases pending articles after `maxHoldMinutes` (default 15m) if AI stays unavailable (fail-open).
  * - Checks cached verdicts in news_dedupe_verdicts so the AI is NEVER asked twice.
  * - Marks duplicate_of_id = canonical.id (NEVER deletes, NEVER hides is_manual behind external).
- * - Fail-open if AI fails.
  */
 export async function runDeduplicationPass(options?: {
   daysBack?: number;
   maxPairs?: number;
   maxHashBackfill?: number;
+  maxHoldMinutes?: number;
+  onlyPending?: boolean;
   deadlineMs?: number;
   dryRun?: boolean;
 }): Promise<DedupeRunSummary> {
+  const startedAt = Date.now();
   const daysBack = options?.daysBack ?? 2;
   const maxPairs = options?.maxPairs ?? 20;
   const maxHashBackfill = options?.maxHashBackfill ?? 40;
+  const maxHoldMinutes = options?.maxHoldMinutes ?? 15;
+  const onlyPending = Boolean(options?.onlyPending);
   const deadlineMs = options?.deadlineMs ?? Date.now() + 42_000;
   const dryRun = Boolean(options?.dryRun);
 
@@ -540,6 +587,7 @@ export async function runDeduplicationPass(options?: {
       imageUrl: newsArticlesTable.imageUrl,
       imageHash: newsArticlesTable.imageHash,
       isManual: newsArticlesTable.isManual,
+      dedupePendingSince: newsArticlesTable.dedupePendingSince,
     })
     .from(newsArticlesTable)
     .where(
@@ -559,8 +607,17 @@ export async function runDeduplicationPass(options?: {
     cachedHits: 0,
     aiChecks: 0,
     aiFailures: 0,
+    deferred: 0,
+    released: 0,
+    durationMs: 0,
     hidden: [],
   };
+
+  const pendingRows = rows.filter((r) => Boolean(r.dedupePendingSince));
+  if (onlyPending && pendingRows.length === 0) {
+    summary.durationMs = Date.now() - startedAt;
+    return summary;
+  }
 
   // 1) Backfill missing image_hash (max 8 concurrent, respecting deadline)
   const toHash = rows
@@ -613,12 +670,13 @@ export async function runDeduplicationPass(options?: {
     // Continue cleanly if table unavailable
   }
 
-  // 3) Collect candidate pairs within 48h of each other
+  // 3) Collect candidate pairs within 48h (prioritizing pending held articles FIRST!)
   const pairs: Array<{
     a: typeof rows[number];
     b: typeof rows[number];
     samePhoto: boolean;
     titleSim: number;
+    hasPending: boolean;
   }> = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -626,21 +684,27 @@ export async function runDeduplicationPass(options?: {
     const ta = new Date(a.publishedAt).getTime();
     for (let j = i + 1; j < rows.length; j++) {
       const b = rows[j];
+      const hasPending = Boolean(a.dedupePendingSince || b.dedupePendingSince);
+      if (onlyPending && !hasPending) continue;
       const tb = new Date(b.publishedAt).getTime();
       if (Math.abs(ta - tb) > 48 * 60 * 60 * 1000) continue;
-      // Never compare two Redação articles against external rule skip — Redação vs Redação is fine
       const check = areDedupeCandidates(a, b);
       if (check.candidate) {
-        pairs.push({ a, b, samePhoto: check.samePhoto, titleSim: check.titleSim });
+        pairs.push({ a, b, samePhoto: check.samePhoto, titleSim: check.titleSim, hasPending });
       }
     }
   }
 
-  // Prioritize same-photo pairs and highest title similarity
-  pairs.sort((x, y) => Number(y.samePhoto) - Number(x.samePhoto) || y.titleSim - x.titleSim);
+  pairs.sort(
+    (x, y) =>
+      Number(y.hasPending) - Number(x.hasPending) ||
+      Number(y.samePhoto) - Number(x.samePhoto) ||
+      y.titleSim - x.titleSim
+  );
   summary.candidates = pairs.length;
 
   const hiddenIds = new Set<string>();
+  const deferredPendingIds = new Set<string>();
   let aiCallsDone = 0;
 
   for (const pair of pairs) {
@@ -652,12 +716,18 @@ export async function runDeduplicationPass(options?: {
     if (verdict) {
       summary.cachedHits++;
     } else {
-      if (aiCallsDone >= maxPairs || deadlineMs - Date.now() < 4000) break;
+      if (aiCallsDone >= maxPairs || deadlineMs - Date.now() < 4000) {
+        if (pair.a.dedupePendingSince) deferredPendingIds.add(pair.a.id);
+        if (pair.b.dedupePendingSince) deferredPendingIds.add(pair.b.id);
+        continue;
+      }
       aiCallsDone++;
       summary.aiChecks++;
       const aiRes = await confirmSameFactWithAI(pair.a, pair.b, { deadlineMs });
       if (!aiRes) {
         summary.aiFailures++;
+        if (pair.a.dedupePendingSince) deferredPendingIds.add(pair.a.id);
+        if (pair.b.dedupePendingSince) deferredPendingIds.add(pair.b.id);
         continue; // Fail-open: do NOT hide and do NOT cache
       }
       verdict = { sameFact: aiRes.sameFact, reason: aiRes.reason, provider: aiRes.provider };
@@ -677,7 +747,7 @@ export async function runDeduplicationPass(options?: {
       if (!dryRun) {
         await db
           .update(newsArticlesTable)
-          .set({ duplicateOfId: canonical.id })
+          .set({ duplicateOfId: canonical.id, dedupePendingSince: null })
           .where(and(eq(newsArticlesTable.id, duplicate.id), isNull(newsArticlesTable.duplicateOfId)));
       }
       summary.hidden.push({
@@ -695,5 +765,24 @@ export async function runDeduplicationPass(options?: {
     }
   }
 
+  // 4) Release cleared pending articles OR expired pending articles (>= 15 min fail-open)
+  const expireCutoffMs = Date.now() - maxHoldMinutes * 60 * 1000;
+  for (const p of pendingRows) {
+    if (hiddenIds.has(p.id)) continue;
+    const pendingSinceMs = new Date(p.dedupePendingSince!).getTime();
+    if (!deferredPendingIds.has(p.id) || pendingSinceMs <= expireCutoffMs) {
+      if (!dryRun) {
+        await db
+          .update(newsArticlesTable)
+          .set({ dedupePendingSince: null })
+          .where(eq(newsArticlesTable.id, p.id));
+      }
+      summary.released++;
+    } else {
+      summary.deferred++;
+    }
+  }
+
+  summary.durationMs = Date.now() - startedAt;
   return summary;
 }

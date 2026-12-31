@@ -152,8 +152,12 @@ export default function Article() {
         }
         if (diff <= 10) return true;
       }
-      const ua = (a.imageUrl || "").split("?")[0].trim();
-      const ub = (b.imageUrl || "").split("?")[0].trim();
+      const norm = (u?: string) => {
+        const clean = (u || "").split("?")[0].trim().toLowerCase();
+        return clean.includes("cor.rio/") ? clean.replace(/-\d+(?=\.(?:png|jpe?g|webp)$)/i, "") : clean;
+      };
+      const ua = norm(a.imageUrl);
+      const ub = norm(b.imageUrl);
       return Boolean(ua && ub && ua === ub);
     };
     for (const candidate of relatedPage?.news ?? []) {

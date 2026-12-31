@@ -9,6 +9,7 @@ import {
   isStandardDefaultImage,
   pickCanonicalArticle,
   separateSamePhotoCards,
+  shouldHoldForDedupe,
   titleSimilarity,
 } from "./news-dedupe.js";
 
@@ -170,6 +171,52 @@ async function main() {
       customCaller: async () => null,
     });
     assert.equal(verdict, null);
+  });
+
+  await test("hold-before-publish: suspicious article is held, non-suspicious publishes immediately", () => {
+    const existing = [{
+      id: "ext-1",
+      title: "Niterói convoca 55 professores temporários para contratação",
+      source: "O São Gonçalo",
+      publishedAt: "2026-12-31T15:00:00Z",
+      imageUrl: "https://example.com/prof-1.jpg",
+      imageHash: HASH_A,
+      isManual: false,
+    }];
+    const suspicious = {
+      id: "ext-2",
+      title: "Niterói convoca novos professores temporários",
+      source: "Enfoco",
+      publishedAt: "2026-12-31T15:30:00Z",
+      imageUrl: "https://example.com/prof-2.jpg",
+      imageHash: HASH_A_NEAR,
+      isManual: false,
+    };
+    const unrelated = {
+      id: "ext-3",
+      title: "Maracanã recebe show de verão em janeiro",
+      source: "Veja Rio",
+      publishedAt: "2026-12-31T15:40:00Z",
+      imageUrl: "https://example.com/show.jpg",
+      imageHash: HASH_B,
+      isManual: false,
+    };
+    assert.equal(shouldHoldForDedupe(suspicious, existing), true);
+    assert.equal(shouldHoldForDedupe(unrelated, existing), false);
+  });
+
+  await test("COR-Rio standard art series (SITE_rio2027-1/2/3.png) never share the same page", () => {
+    const c1 = { id: "c1", imageUrl: "https://cor.rio/wp-content/uploads/2026/12/SITE_rio2027-1.png", imageHash: null };
+    const c2 = { id: "c2", imageUrl: "https://cor.rio/wp-content/uploads/2026/12/SITE_rio2027-2.png", imageHash: null };
+    const c3 = { id: "c3", imageUrl: "https://cor.rio/wp-content/uploads/2026/12/SITE_rio2027-3.png", imageHash: null };
+    const f1 = { id: "f1", imageUrl: "https://example.com/other1.jpg", imageHash: HASH_B };
+    const f2 = { id: "f2", imageUrl: "https://example.com/other2.jpg", imageHash: "c".repeat(64) };
+    const separated = separateSamePhotoCards([c1, c2, c3, f1, f2], 2);
+    const page1 = separated.slice(0, 2).map((x) => x.id);
+    const page2 = separated.slice(2, 4).map((x) => x.id);
+    assert.equal(page1.filter((id) => id.startsWith("c")).length, 1);
+    assert.equal(page2.filter((id) => id.startsWith("c")).length, 1);
+    assert.equal(separated.length, 5);
   });
 
   console.log(`\nALL ${passed} NEWS DEDUPE TESTS PASSED.`);

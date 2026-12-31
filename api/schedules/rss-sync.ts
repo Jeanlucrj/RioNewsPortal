@@ -12,7 +12,10 @@ import { recategorizeRecentArticles } from "../../server/services/recategorizati
 import { runDeduplicationPass } from "../../server/services/news-dedupe.js";
 
 export const POST = handleSchedule(async (metadata) => {
-  console.log(`⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()}`);
+  const startedAt = Date.now();
+  const isTopOfHour = metadata.scheduledAt.getUTCMinutes() === 0;
+  console.log(`⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()} full=${isTopOfHour}`);
+
   const translations = storage.getOriginalArticles(5000)
     .then(articles => fillMissingTranslations(
       articles.filter(article => article.source === "Olá Carioca"),
@@ -20,11 +23,29 @@ export const POST = handleSchedule(async (metadata) => {
     ))
     .then(result => console.log("[newsroom-translations]", JSON.stringify(result)))
     .catch(() => console.warn("Falha ao completar traduções da redação"));
-  // Only the top-of-hour run also refreshes feeds, events and other hourly tasks.
-  if (metadata.scheduledAt.getUTCMinutes() !== 0) {
-    await translations;
+
+  // Every 15-minute run ALSO checks held/pending duplicate candidates (released after max 15m if AI fails)
+  if (!isTopOfHour) {
+    const [, dedupe] = await Promise.all([
+      translations,
+      runDeduplicationPass({
+        onlyPending: true,
+        daysBack: 2,
+        maxPairs: 15,
+        maxHashBackfill: 16,
+        maxHoldMinutes: 15,
+        deadlineMs: Date.now() + 28_000,
+      }).catch((err) => {
+        console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação pendentes:", err?.message || err);
+        return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
+      }),
+    ]);
+    console.log(
+      `✅ [Schedule:rss-sync:dedupe-15m] checked=${dedupe.aiChecks} hidden=${dedupe.hidden.length} deferred=${dedupe.deferred} released=${dedupe.released} durationMs=${Date.now() - startedAt}`
+    );
     return;
   }
+
   const rssService = new RSSService();
   const eventsService = new EventsService();
 
@@ -39,9 +60,16 @@ export const POST = handleSchedule(async (metadata) => {
     translations,
   ]);
   const saved = await storage.saveNews([...articles, ...metroArticles]);
-  const dedupe = await runDeduplicationPass({ daysBack: 2, maxPairs: 12, maxHashBackfill: 24, deadlineMs: Date.now() + 20_000 }).catch((err) => {
+  // Check held suspicious articles right away inside the 60s function budget
+  const dedupe = await runDeduplicationPass({
+    daysBack: 2,
+    maxPairs: 15,
+    maxHashBackfill: 24,
+    maxHoldMinutes: 15,
+    deadlineMs: Math.min(Date.now() + 20_000, startedAt + 48_000),
+  }).catch((err) => {
     console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação:", err?.message || err);
-    return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, hidden: [] };
+    return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
   });
   const recat = await recategorizeRecentArticles(20).catch((err) => {
     console.warn("⚠️  [Schedule:rss-sync] Falha recategorização:", err?.message || err);
@@ -66,5 +94,7 @@ export const POST = handleSchedule(async (metadata) => {
     console.warn("⚠️  [Schedule:rss-sync] Pre-warm i18n falhou:", err?.message || err);
   }
 
-  console.log(`✅ [Schedule:rss-sync] fetched=${articles.length} metro=${metroArticles.length} saved=${saved} deduped=${dedupe.hidden.length} hashed=${dedupe.hashed} recategorized=${recat.changed}/${recat.scanned} deletedNews=${deletedNews} deletedEvents=${deletedEvents}`);
+  console.log(
+    `✅ [Schedule:rss-sync] fetched=${articles.length} metro=${metroArticles.length} saved=${saved} checked=${dedupe.aiChecks} hidden=${dedupe.hidden.length} deferred=${dedupe.deferred} released=${dedupe.released} hashed=${dedupe.hashed} recategorized=${recat.changed}/${recat.scanned} deletedNews=${deletedNews} deletedEvents=${deletedEvents} durationMs=${Date.now() - startedAt}`
+  );
 });

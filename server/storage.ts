@@ -8,7 +8,7 @@ import { normalizeImageKey } from "./services/stock-image-service.js";
 import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
 import { newsKey } from "./services/news-key.js";
 import { isGenericShareImage } from "./services/ge-image.js";
-import { computeImageDHash, isStandardDefaultImage, separateSamePhotoCards } from "./services/news-dedupe.js";
+import { computeImageDHash, isStandardDefaultImage, separateSamePhotoCards, shouldHoldForDedupe, type DedupeCandidateArticle } from "./services/news-dedupe.js";
 
 const SITE_URL = (process.env.SITE_URL || "https://olacarioca.com.br").replace(/\/$/, "");
 
@@ -152,6 +152,7 @@ function recentNewsFilter(category?: NewsCategory) {
   return and(
     eq(newsArticlesTable.isDraft, false),
     isNull(newsArticlesTable.duplicateOfId),
+    isNull(newsArticlesTable.dedupePendingSince),
     ne(newsArticlesTable.source, "O Fluminense"),
     gte(newsArticlesTable.publishedAt, cutoff),
     category ? eq(newsArticlesTable.category, category) : undefined
@@ -387,6 +388,8 @@ export class MemStorage implements IStorage {
       .where(or(eq(newsArticlesTable.isManual, true), gte(newsArticlesTable.publishedAt, thirtyDaysAgo)));
 
     const existingById = new Map<string, { imageUrl: string | null; imageHash: string | null; isManual: boolean }>();
+    const recentActiveForDedupe: DedupeCandidateArticle[] = [];
+    const fortyEightHoursAgo = Date.now() - 48 * 60 * 60 * 1000;
     const byTitle = new Map<string, string>();
     const byUrl = new Map<string, string>();
     const usedImageOwner = new Map<string, string>();
@@ -400,6 +403,17 @@ export class MemStorage implements IStorage {
         imageHash: row.imageHash || null,
         isManual: Boolean(row.isManual),
       });
+      if (new Date(row.publishedAt).getTime() >= fortyEightHoursAgo) {
+        recentActiveForDedupe.push({
+          id: row.id,
+          title: row.title,
+          source: row.source,
+          publishedAt: row.publishedAt,
+          imageUrl: row.imageUrl,
+          imageHash: row.imageHash,
+          isManual: row.isManual,
+        });
+      }
       if (!row.isManual) {
         const tk = newsKey(row);
         if (tk && !byTitle.has(tk)) byTitle.set(tk, row.id);
@@ -458,6 +472,21 @@ export class MemStorage implements IStorage {
         finalImageHash = await computeImageDHash(finalImageUrl, 4000).catch(() => null);
       }
 
+      // Hold brand-new suspicious articles BEFORE publishing (released on next AI check or after 15 min)
+      const isNewArticle = !existingRow;
+      const candidateMeta: DedupeCandidateArticle = {
+        id: targetId,
+        title: article.title,
+        description: article.description,
+        source: article.source,
+        publishedAt: article.publishedAt,
+        imageUrl: finalImageUrl,
+        imageHash: finalImageHash,
+        isManual: false,
+      };
+      const holdForDedupe =
+        isNewArticle && !finalIsDraft && shouldHoldForDedupe(candidateMeta, recentActiveForDedupe);
+
       const newsData = {
         id: targetId,
         title: article.title,
@@ -465,6 +494,7 @@ export class MemStorage implements IStorage {
         content: article.content || null,
         imageUrl: finalImageUrl,
         imageHash: finalImageHash,
+        dedupePendingSince: holdForDedupe ? new Date() : null,
         category: article.category,
         source: article.source,
         publishedAt: new Date(article.publishedAt),
@@ -496,6 +526,9 @@ export class MemStorage implements IStorage {
             },
           });
         existingById.set(targetId, { imageUrl: finalImageUrl || null, imageHash: finalImageHash, isManual: false });
+        if (isNewArticle && !finalIsDraft) {
+          recentActiveForDedupe.push(candidateMeta);
+        }
         if (titleKey) byTitle.set(titleKey, targetId);
         if (cleanUrl) byUrl.set(cleanUrl, targetId);
         if (finalImageUrl) {
@@ -558,6 +591,7 @@ export class MemStorage implements IStorage {
     const guides = await db.select().from(newsArticlesTable).where(and(
       eq(newsArticlesTable.isManual, true), eq(newsArticlesTable.isDraft, false),
       isNull(newsArticlesTable.duplicateOfId),
+      isNull(newsArticlesTable.dedupePendingSince),
       sql`${newsArticlesTable.tags}::jsonb @> '["guia-rio"]'::jsonb`
     )).orderBy(desc(newsArticlesTable.publishedAt));
     return guides.map(mapArticle);
@@ -569,6 +603,7 @@ export class MemStorage implements IStorage {
         and(
           eq(newsArticlesTable.isDraft, false),
           isNull(newsArticlesTable.duplicateOfId),
+          isNull(newsArticlesTable.dedupePendingSince),
           eq(newsArticlesTable.isManual, true),
           eq(newsArticlesTable.source, "Olá Carioca"),
           sql`${newsArticlesTable.publishedAt} <= now()`,
@@ -612,6 +647,7 @@ export class MemStorage implements IStorage {
         and(
           eq(newsArticlesTable.isDraft, false),
           isNull(newsArticlesTable.duplicateOfId),
+          isNull(newsArticlesTable.dedupePendingSince),
           sql`${newsArticlesTable.views} > 0`,
           gte(newsArticlesTable.publishedAt, oneDayAgo)
         )

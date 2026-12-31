@@ -115,7 +115,42 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
 }
 
 import { useLocation } from "wouter";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+
+const TAB_REFRESH_AFTER_MS = 5 * 60 * 1000;
+
+/**
+ * Refreshes news listings automatically when the reader returns to the tab
+ * after >= 5 minutes away, preserving the current scroll position.
+ */
+function TabReturnRefresh() {
+  const hiddenAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === "visible" && hiddenAtRef.current !== null) {
+        const awayMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (awayMs >= TAB_REFRESH_AFTER_MS) {
+          queryClient.invalidateQueries({
+            predicate: (q) => {
+              const first = q.queryKey[0];
+              return typeof first === "string" && first.startsWith("/api/news");
+            },
+          });
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  return null;
+}
 
 function ScrollToTop() {
   const [pathname] = useLocation();
@@ -156,6 +191,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <LanguageProvider>
         <TooltipProvider>
+          <TabReturnRefresh />
           <Toaster />
           <AppErrorBoundary>
             <Router />

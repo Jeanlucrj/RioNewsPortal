@@ -101,6 +101,7 @@ export const newsArticles = pgTable("news_articles", {
   imageUrl: text("image_url"),
   imageHash: text("image_hash"),
   duplicateOfId: varchar("duplicate_of_id"),
+  dedupePendingSince: timestamp("dedupe_pending_since"),
   category: text("category").notNull(),
   source: text("source").notNull(),
   publishedAt: timestamp("published_at").notNull().defaultNow(),
@@ -274,6 +275,7 @@ export interface NewsArticle {
   imageUrl?: string;
   imageHash?: string;
   duplicateOfId?: string;
+  dedupePendingSince?: string;
   category: NewsCategory;
   source: string;
   publishedAt: string;
@@ -311,6 +313,7 @@ export interface Event {
   imageUrl?: string;
   imageHash?: string;
   duplicateOfId?: string;
+  dedupePendingSince?: string;
   category: NewsCategory;
   date: string;
   time?: string;
