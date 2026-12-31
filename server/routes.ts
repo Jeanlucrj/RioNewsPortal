@@ -25,6 +25,7 @@ import { detectLangFromCountry } from "../shared/article-languages.js";
 import { getCachedEditorialVideo, DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getDailyAICallStats } from "./services/ai-provider-guard.js";
 import { runDeduplicationPass } from "./services/news-dedupe.js";
+import { articleCacheTags, editorialVideoCachePolicy, invalidateArticleCache } from "./services/editorial-cache.js";
 import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
 import { getTodayManualArticlesWithVideoCount } from "./services/daily-editorial-runner.js";
 import { buildLlmsTxt, resolvePageSSR } from "./og-ssr.js";
@@ -36,6 +37,12 @@ import { publishedByNewsroom } from "./services/newsroom-eligibility.js";
 function setPublicCache(res: Response, sMaxAge = 120, swr = 600) {
   res.set("Cache-Control", `public, max-age=30, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
   res.set("CDN-Cache-Control", `public, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+}
+
+function setCacheTags(res: Response, tags: string[]) {
+  if (tags.length > 0) {
+    res.set("Vercel-Cache-Tag", tags.join(","));
+  }
 }
 
 function setHtmlPublicCache(res: Response, sMaxAge = 300, swr = 3600) {
@@ -622,19 +629,24 @@ ${editions.map(({ article, lang, url }) => `  <url>
     try {
       const id = typeof req.query.id === "string" ? req.query.id.trim().slice(0, 120) : "";
       if (!id) {
-        setPublicCache(res, 60, 120);
+        setPublicCache(res, 300, 60);
         return res.json({ videoUrl: null });
       }
 
       const article = await storage.getNewsById(id);
       if (!article || !(article.isManual || article.source === "Olá Carioca" || article.source === "Diário do Carioca")) {
-        setPublicCache(res, 3600, 86400);
+        setPublicCache(res, 300, 60);
         return res.json({ videoUrl: null });
       }
 
+      setCacheTags(res, articleCacheTags(article.id, article.slug));
       const video = await getCachedEditorialVideo(article.id);
-      if (video) setPublicCache(res, 86400, 604800);
-      else setNoStoreCache(res);
+      const policy = editorialVideoCachePolicy(video);
+      if (policy.mode === "no-store") {
+        setNoStoreCache(res);
+      } else {
+        setPublicCache(res, policy.sMaxAge, policy.swr);
+      }
       return res.json(video ?? { videoUrl: null });
     } catch (error) {
       console.error("Error fetching editorial video:", error);
@@ -775,8 +787,9 @@ ${editions.map(({ article, lang, url }) => `  <url>
       // 1. Try the database first
       const article = await storage.getNewsById(id);
       if (article) {
+        setCacheTags(res, articleCacheTags(article.id, article.slug));
         const { article: localized, complete } = await translateSingleArticle(article, lang);
-        if (complete) setPublicCache(res, 600, 3600); else setNoStoreCache(res);
+        if (complete) setPublicCache(res, 600, 300); else setNoStoreCache(res);
         return res.json(complete ? localized : { ...localized, translationPending: true });
       }
 
@@ -864,6 +877,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
 
       // Clear cache after updating
       await storage.clearCache();
+      await invalidateArticleCache(article.id, { slug: article.slug, reason: "admin-update" });
 
       res.json(article);
     } catch (error: any) {
@@ -1236,6 +1250,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
 
       if (!article.isDraft) schedulePhotoMotion(article.id);
       await storage.clearCache();
+      await invalidateArticleCache(article.id, { slug: article.slug, reason: "ai-save" });
       res.status(201).json(article);
     } catch (error: any) {
       console.error("AI save error:", error);

@@ -47,12 +47,12 @@ export function useEditorialVideo(
   const isRedacao = isNewsroomArticle(article);
   const guideVideo = article.guideUpdate?.videoUrl || getGuideVideo(article.tags);
   const { data, isLoading } = useQuery<EditorialVideoResponse>({
-    queryKey: ["/api/media/editorial-video", "v5", article.id],
+    queryKey: ["/api/media/editorial-video", "v6", article.id],
     queryFn: () =>
-      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=5`).then((r) =>
+      fetch(`/api/media/editorial-video?id=${encodeURIComponent(article.id)}&v=6`).then((r) =>
         r.ok ? r.json() : { videoUrl: null }
       ),
-    staleTime: 60 * 60 * 1000,
+    staleTime: (query) => (query.state.data?.videoUrl ? 30 * 60 * 1000 : 5 * 60 * 1000),
     retry: 1,
     enabled: enabled && isRedacao && !guideVideo,
   });

@@ -1,5 +1,6 @@
 import type { NewsArticle, NewsCategory } from "../../shared/schema.js";
 import { schedulePhotoMotion } from "./photo-motion.js";
+import { invalidateArticleCache } from "./editorial-cache.js";
 import { storage } from "../storage.js";
 import {
   NEUTRAL_BRAND_IMAGE_URL,
@@ -749,6 +750,7 @@ export async function repairPendingEditorialMedia(
         schedulePhotoMotion(row.id);
         replaced++;
         await storage.clearCache();
+        await invalidateArticleCache(row.id, { reason: "media-repair-photo" });
         console.log(`🔄 [MediaRepair] Foto atualizada (${pick.source}): "${row.title.slice(0, 50)}"`);
       } catch (err: any) {
         console.warn(`⚠️  [MediaRepair] Falha em "${row.title.slice(0, 40)}":`, err?.message || err);
@@ -902,9 +904,11 @@ export async function repairPendingEditorialMedia(
           if (!isBroken) videosByDay.set(day, currentDayCount + 1);
           videosReplaced++;
           await storage.clearCache();
+          await invalidateArticleCache(row.id, { reason: "media-repair-video" });
           console.log(`🎬 [MediaRepair] Vídeo substituto aprovado e salvo para "${row.title.slice(0, 45)}"`);
         } else if (outcome === "cleared_to_temp") {
           await storage.clearCache();
+          await invalidateArticleCache(row.id, { reason: "media-repair-video-cleared" });
           rejections.push({ id: row.id, title: row.title, reason: pick.matchReason || "Sem substituto aprovado para vídeo quebrado" });
           console.log(`⚠️  [MediaRepair] Vídeo quebrado movido para [foto-temporaria]: "${row.title.slice(0, 45)}"`);
         } else {
