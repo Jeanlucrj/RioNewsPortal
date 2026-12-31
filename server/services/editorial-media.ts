@@ -145,6 +145,18 @@ export function compatibleClip(text: string, description: string, sourceUrl = ""
   if (/\b(mestrado|doutorado|universidade|graduacao|vestibular)\b/.test(topic))
     return /\b(university|college|library|bookshelves|books|campus|classroom|academic|education)\b/.test(desc);
 
+  // Reject unrelated coastal/flower/tourism filler in sports, crime, cinema/western, or trash articles
+  if (/\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|vasco|flamengo|botafogo|fluminense|neymar|vinicius|transferencia|emprestimo)\b/.test(topic)) {
+    if (/\b(coastal town|coast|island|beach|flower|flowers|cherry blossom|forsythia|wedding|cooking|food|coffee|office|notebook)\b/.test(desc)) {
+      return false;
+    }
+  }
+  if (/\b(clint eastwood|western|faroeste|cinema|filme)\b/.test(topic)) {
+    if (/\b(flower|flowers|cherry blossom|forsythia|spring landscape|coastal town|beach|soccer|football)\b/.test(desc)) {
+      return false;
+    }
+  }
+
   return !/\b(football|soccer|stadium|goalpost)\b/.test(desc)
-    || /\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|gols?|maracana|libertadores|chuteira|artilheiro|champions league|copa feminina|flamengo|fluminense|vasco|botafogo|neymar|vinicius)\b/.test(topic);
+    || /\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|gols?|maracana|libertadores|chuteira|artilheiro|champions league|copa feminina|flamengo|fluminense|vasco|botafogo|neymar|vinicius|emprestimo|transferencia)\b/.test(topic);
 }

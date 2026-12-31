@@ -189,12 +189,25 @@ export async function verifyMediaWithVision(
     ? `\nDescrição/origem do vídeo nos metadados: ${options.metadataDescription.trim().slice(0, 220)}\n(Se essa descrição citar cidade/país que NÃO está na matéria, marque placeOk=false e score<=4!)`
     : "";
 
+  const illustrativeRule =
+    kind === "video"
+      ? `\n\nREGRA DE VÍDEO ILUSTRATIVO (MUITO IMPORTANTE):
+- Vídeos de banco são ILUSTRATIVOS. NÃO reprove apenas por não mostrar a pessoa, o clube, o bairro ou o fato exato!
+- Se o vídeo mostrar CLARAMENTE o tema principal, sem contradição nem elementos errados, dê nota >= 8, matchesSubject=true e placeOk=true.
+- Exemplos que MERECEM nota 8+ quando não há contradição:
+  * Futebol / jogador / técnico / título / transferência = bola no gramado, chuteira, rede do gol, campo vazio.
+  * Apreensão de bebidas = garrafas ou caixas de bebida (reprove fábrica industrial/linha de engarrafamento).
+  * Lixo na rua = sacos de lixo ou resíduos acumulados na rua/calçada.
+  * Ator / diretor de cinema = projetor, sala de cinema ou paisagem de deserto/faroeste (para western).
+  * Ocorrência policial = luz de emergência/giroflex à noite sem viatura identificável como estrangeira.`
+      : "";
+
   const prompt = `Você é um editor-chefe de fotojornalismo RIGOROSO avaliando ${frameDesc} para a matéria abaixo.
 
 Matéria:
 Título: ${article.title}
 Lead: ${(article.description || "").slice(0, 260)}
-Categoria: ${article.category}${metaLine}
+Categoria: ${article.category}${metaLine}${illustrativeRule}
 
 Responda objetivamente:
 1. O que aparece visualmente ("description").

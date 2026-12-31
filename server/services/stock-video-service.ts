@@ -259,7 +259,8 @@ function pexelsSlugToDescription(pageUrl?: string): string {
 export async function searchPexelsVideoCandidates(
   query: string,
   usedUrls: Set<string>,
-  limit = 8
+  limit = 8,
+  page = 1
 ): Promise<StockSearchOutcome> {
   const key = process.env.PEXELS_API_KEY;
   if (!key) return { candidates: [], failed: false };
@@ -267,7 +268,7 @@ export async function searchPexelsVideoCandidates(
   try {
     const url =
       `https://api.pexels.com/videos/search` +
-      `?query=${encodeURIComponent(query)}&orientation=landscape&per_page=10`;
+      `?query=${encodeURIComponent(query)}&orientation=landscape&per_page=15&page=${page}`;
     const resp = await fetch(url, {
       headers: { Authorization: key },
       signal: AbortSignal.timeout(8000),
@@ -342,7 +343,8 @@ export async function searchPexelsVideoCandidates(
 export async function searchPixabayVideoCandidates(
   query: string,
   usedUrls: Set<string>,
-  limit = 8
+  limit = 8,
+  page = 1
 ): Promise<StockSearchOutcome> {
   const key = process.env.PIXABAY_API_KEY;
   if (!key) return { candidates: [], failed: false };
@@ -350,7 +352,7 @@ export async function searchPixabayVideoCandidates(
   try {
     const url =
       `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}` +
-      `&q=${encodeURIComponent(query)}&per_page=10&safesearch=true`;
+      `&q=${encodeURIComponent(query)}&per_page=15&page=${page}&safesearch=true`;
     const resp = await fetch(url, {
       signal: AbortSignal.timeout(8000),
     });
@@ -494,27 +496,31 @@ ${mediaBrief}
   const candidates: VideoCandidate[] = [];
   let anySearchFailed = false;
 
-  for (const q of queries) {
-    const [pexelsRes, pixabayRes] = await Promise.all([
-      searchPexelsVideoCandidates(q, usedUrls, 6),
-      searchPixabayVideoCandidates(q, usedUrls, 4),
-    ]);
-    if (pexelsRes.failed || pixabayRes.failed) {
-      anySearchFailed = true;
+  // Paginate pages 1, 2, 3 so foreign/rejected videos never exhaust the candidate pool
+  for (const page of [1, 2, 3]) {
+    if (candidates.length >= 12) break;
+    for (const q of queries) {
+      const [pexelsRes, pixabayRes] = await Promise.all([
+        searchPexelsVideoCandidates(q, usedUrls, 8, page),
+        searchPixabayVideoCandidates(q, usedUrls, 6, page),
+      ]);
+      if (pexelsRes.failed || pixabayRes.failed) {
+        anySearchFailed = true;
+      }
+      const batch = [...pexelsRes.candidates, ...pixabayRes.candidates]
+        .sort((a, b) => plan.rank(b.description) - plan.rank(a.description));
+      const start = candidates.length;
+      for (const c of batch) {
+        if (seen.has(c.videoUrl)) continue;
+        if (plan.rank(c.description) < (exactOnly ? 2 : 1)) continue;
+        if (hasForeignPlace(topicText, c.description, c.sourceUrl || "")) continue;
+        if (!compatibleClip(topicText, c.description, c.sourceUrl || "")) continue;
+        seen.add(c.videoUrl);
+        candidates.push(c);
+        if (candidates.length - start >= 5) break;
+      }
+      if (candidates.length >= 25) break;
     }
-    const batch = [...pexelsRes.candidates, ...pixabayRes.candidates]
-      .sort((a, b) => plan.rank(b.description) - plan.rank(a.description));
-    const start = candidates.length;
-    for (const c of batch) {
-      if (seen.has(c.videoUrl)) continue;
-      if (plan.rank(c.description) < (exactOnly ? 2 : 1)) continue;
-      if (hasForeignPlace(topicText, c.description, c.sourceUrl || "")) continue;
-      if (!compatibleClip(topicText, c.description, c.sourceUrl || "")) continue;
-      seen.add(c.videoUrl);
-      candidates.push(c);
-      if (candidates.length - start >= 5) break;
-    }
-    if (candidates.length >= 25) break;
   }
 
   if (candidates.length === 0) {
