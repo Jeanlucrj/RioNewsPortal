@@ -59,9 +59,9 @@ function pickThreeFrames(pictures?: Array<{ picture?: string; nr?: number }>): s
 }
 
 /**
- * Deterministic EN + PT subject-based fallback queries (specific -> broader),
- * guaranteeing at least 6 on-topic queries per article without ever using
- * generic Rio/beach/skyline fallbacks.
+ * Pure THEMATIC EN + PT fallback queries (specific -> broader) by editorial theme ONLY.
+ * NO article titles, NO club names, NO people names — works permanently for any future article.
+ * Returns [] when no generic theme matches, so the AI generates 6 specific EN + PT queries.
  */
 export function buildSubjectVideoQueries(article: { title: string; description?: string; category?: string }): string[] {
   const t = `${article.title || ""} ${article.description || ""}`
@@ -69,88 +69,65 @@ export function buildSubjectVideoQueries(article: { title: string; description?:
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
-  if (/\b(banqueteiras?)\b/.test(t)) {
-    return ["buffet table catering", "catering food dishes", "chef plating gourmet dish", "mesa de buffet", "pratos sendo montados", "banquete pratos"];
-  }
-  if (/\b(papais? noel)\b/.test(t)) {
-    return ["santa claus suit red", "barbershop scissors chair", "barber shop interior", "roupa papai noel", "barbearia cadeira", "corte barba barbearia"];
-  }
-  if (/\b(sopao|ceias? natalinas|marmitas?)\b/.test(t)) {
-    return ["large pot cooking soup", "meal prep containers food", "serving soup ladle", "panela grande comida", "marmitas comida", "sopa panela quente"];
-  }
-  if (/\b(mostra de arte|arte contemporanea|exposicao)\b/.test(t)) {
-    return ["contemporary art gallery", "art exhibition room", "museum paintings hall", "galeria de arte", "exposicao arte", "mostra arte"];
-  }
-  if (/\b(clint eastwood|western|faroeste)\b/.test(t)) {
-    return ["western desert canyon landscape", "vintage film projector dark", "desert sunset landscape", "paisagem faroeste deserto", "projetor cinema antigo", "deserto por do sol"];
-  }
-  if (/\b(adolescente e detido|cordao roubado)\b/.test(t)) {
-    return ["police siren red light night", "flashing emergency light bokeh", "handcuffs metal dark", "luz sirene policia noite", "giroflex noite", "algemas metal"];
-  }
-  if (/\b(aluguel do maracana)\b/.test(t)) {
-    return ["maracana stadium rio", "soccer ball grass close up", "soccer pitch turf grass", "estadio maracana", "gramado futebol close", "bola gramado"];
-  }
-  // Basketball BEFORE football
+  // 1. Basquete (antes de futebol; placares típicos >= 10 pontos por lado como "77 a 68")
   if (/\b(basquete|basketball|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3})\b/.test(t)) {
     return ["basketball ball hoop", "indoor basketball court", "basketball game net", "basquete cesta bola", "quadra de basquete", "basketball dribble"];
   }
-  // Football BEFORE cinema (so "Série A" of Brasileirão NEVER hits the cinema rule!)
-  if (/\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|maracana|flamengo|fluminense|vasco|botafogo|neymar|vinicius|leonardo jardim|emprestimo|folha em r\$)\b/.test(t)) {
+  // 2. Futebol (antes de cinema — evita confundir "Série A/B/C/D" com série de TV)
+  if (/\b(futebol|brasileirao|copinha|serie\s+[abcd]\b|estadio|gols?|atacante|goleiro|zagueiro|volante|tecnico|jogador|transferencia|emprestimo|campeonato)\b/.test(t)) {
     return ["soccer ball green grass", "soccer goal net close up", "empty soccer pitch grass", "bola futebol gramado", "rede gol futebol", "campo futebol vazio"];
   }
-  if (/\b(faixas? reversive|cet[- ]rio)\b/.test(t) && /\b(corrida|vera cruz)\b/.test(t)) {
-    return ["street marathon runners", "road race runners", "traffic cones road", "corrida de rua", "cones transito", "city road barricades"];
+  // 3. Limpeza urbana / lixo
+  if (/\b(lixo|coleta|gari|entulho|residuos?|saneamento)\b/.test(t)) {
+    return ["garbage bags street", "garbage truck collection", "urban waste bins", "sacos de lixo rua", "caminhao de lixo", "coleta de lixo"];
   }
-  if (/\b(encontro de natal)\b/.test(t) && /\b(transito|cet[- ]rio)\b/.test(t)) {
-    return ["night city traffic buses", "urban bus night street", "city avenue traffic night", "transito noite onibus", "avenida carros noite", "evening traffic cars"];
+  // 4. Trânsito / transporte
+  if (/\b(transito|rodovia|avenida|bloqueio|interdic|faixas? reversive|onibus|metro|brt|trem|transporte|corrida de rua)\b/.test(t)) {
+    return ["city avenue traffic cars", "urban bus street", "highway traffic moving", "transito avenida carros", "onibus urbano rua", "trafego urbano"];
   }
-  if (/\b(transito|cet[- ]rio|interdic|faixas? reversive|bloqueio|rodovia|br[- ]?101)\b/.test(t)) {
-    return ["city avenue traffic cars", "urban traffic aerial road", "highway cars moving", "transito avenida carros", "trafego urbano", "cars driving street"];
+  // 5. Polícia / segurança
+  if (/\b(policia|preso|prisao|detido|apreend|apreensao|droga|cocaina|fuzil|crime|homicidio|assalto|roubo|seguranca publica)\b/.test(t)) {
+    return ["emergency flashing lights night", "police beacon light dark", "handcuffs metal close up", "luz emergencia noite", "giroflex policia noite", "algemas metal"];
   }
-  if (/\b(celebra niteroi|musica gospel|show ao ar livre|palco)\b/.test(t)) {
-    return ["outdoor concert stage lights", "live music stage night", "concert crowd lights", "palco show luzes", "show ao ar livre", "music festival stage"];
-  }
-  if (/\b(seop|bebidas?|garrafas?|itens cortantes)\b/.test(t)) {
-    return ["glass bottles crates", "beverage bottles storage", "stacked drink bottles", "garrafas bebidas caixa", "caixas de bebida", "bottles warehouse"];
-  }
-  if (/\b(614 agentes|reforca seguranca|amplia onibus|seguranca)\b/.test(t)) {
-    return ["city bus urban street", "urban night street lights", "public transport bus", "onibus urbano rua", "seguranca urbana noite", "city street evening"];
-  }
-  if (/\b(sem luz|apagao|energia eletrica|light)\b/.test(t)) {
-    return ["electrical power lines poles", "power grid substation", "dark street night outage", "rede eletrica postes", "fios eletricos poste", "power cables sky"];
-  }
-  if (/\b(hidratacao|agua gratis|bebedouro|calor)\b/.test(t)) {
-    return ["pouring cold water glass", "water fountain drinking", "fresh water glass ice", "copo de agua", "bebedouro agua", "ice water pouring"];
-  }
-  if (/\b(hezbollah|libano|beirute|israel)\b/.test(t)) {
-    return ["beirut lebanon city", "lebanon skyline architecture", "middle east city dusk", "beirute libano", "cidade libano", "middle east street"];
-  }
-  if (/\b(harry potter|hbo max)\b/.test(t)) {
-    return ["historic castle fog dusk", "television screen living room", "dark movie theater screen", "castelo antigo neblina", "sala de cinema", "tv ligada sala"];
-  }
-  // Cinema rule explicitly excludes football "Série A/B/C/D"
-  if (/\b(tigre de papel|filme|filmes|cinema|estreia nos cinemas|thriller|serie(?!\s+[abcd]\b)|netflix|streaming)\b/.test(t)) {
-    return ["cinema projector beam dark", "movie theater red seats", "film reel cinema", "sala de cinema", "projetor cinema", "dark cinema screen"];
-  }
-  if (/\b(lixo|acumulo de lixo|coleta|gari|entulho)\b/.test(t)) {
-    return ["garbage bags street", "garbage truck collection", "urban waste recycling", "sacos de lixo rua", "caminhao de lixo", "coleta de lixo"];
-  }
-  if (/\b(melancia|gengibre|suco)\b/.test(t)) {
-    return ["watermelon juice glass", "fresh watermelon slices", "making fruit juice blender", "suco de melancia", "preparo de suco", "watermelon drink"];
-  }
-  if (/\b(hospital|hemodialise|saude|clinica)\b/.test(t)) {
+  // 6. Saúde / hospital
+  if (/\b(saude|hospital|clinica|hemodialise|vacina|vacinacao|medico|atendimento medico|sus|upa)\b/.test(t)) {
     return ["modern hospital corridor", "medical equipment clinic", "hospital room clean", "corredor hospital", "equipamento medico", "clinica saude"];
   }
-  if (/\b(policia|preso|prisao|cocaina|droga|apreend|fuzil)\b/.test(t)) {
-    return ["police siren lights night", "handcuffs metal close up", "night street emergency lights", "sirene policia noite", "algemas metal", "giroflex policia"];
+  // 7. Clima / calor / chuva / energia
+  if (/\b(sem luz|apagao|energia eletrica|rede eletrica|subestacao)\b/.test(t)) {
+    return ["electrical power lines poles", "power grid substation", "power cables sky", "rede eletrica postes", "fios eletricos poste", "energia eletrica"];
   }
-  if (/\b(carnaval|sapucai|desfile|samba)\b/.test(t)) {
-    return ["brazil carnival parade", "samba drums carnival", "colorful carnival dancers", "carnaval rio samba", "desfile carnaval", "bateria samba"];
+  if (/\b(calor|hidratacao|agua|temperatura|chuva|temporal|alagamento|clima)\b/.test(t)) {
+    return ["pouring cold water glass", "heavy rain city street", "drinking water fountain", "copo de agua gelada", "chuva forte cidade", "bebedouro agua"];
   }
-  if (/\b(reveillon|ano[- ]novo|fogos)\b/.test(t)) {
+  // 8. Solidariedade / ação social
+  if (/\b(solidariedade|doacao|doacoes|acao social|ceias?|marmitas?|voluntari|alimentos)\b/.test(t)) {
+    return ["large pot cooking soup", "meal containers food", "serving soup ladle", "panela grande comida", "marmitas comida", "doacao alimentos"];
+  }
+  // 9. Gastronomia / culinária / bebida
+  if (/\b(gastronomia|culinaria|restaurante|buffet|banquete|receita|suco|bebida|bar|cafe|chef|pratos?)\b/.test(t)) {
+    return ["buffet table catering", "fresh fruit juice glass", "chef plating dish", "mesa de buffet", "preparo de suco", "prato gastronomia"];
+  }
+  // 10. Arte / museu / exposição
+  if (/\b(exposicao|mostra de arte|arte contemporanea|museu|galeria|escultura|pintura)\b/.test(t)) {
+    return ["contemporary art gallery", "art exhibition room", "museum paintings hall", "galeria de arte", "exposicao arte", "mostra arte"];
+  }
+  // 11. Cinema / filme / série (excluindo Série A/B/C/D)
+  if (/\b(filme|filmes|cinema|cineasta|diretor|estreia nos cinemas|thriller|western|faroeste|serie(?!\s+[abcd]\b)|streaming|oscar)\b/.test(t)) {
+    return ["vintage film projector dark", "movie theater red seats", "film reel cinema", "sala de cinema", "projetor cinema", "dark cinema screen"];
+  }
+  // 12. Shows / música / palco
+  if (/\b(show|shows|musica|concerto|festival|palco|espetaculo|teatro)\b/.test(t)) {
+    return ["outdoor concert stage lights", "live music stage night", "concert crowd lights", "palco show luzes", "show ao ar livre", "festival musica"];
+  }
+  // 13. Carnaval / Réveillon
+  if (/\b(carnaval|samba|desfile|bloco de rua)\b/.test(t)) {
+    return ["brazil carnival parade", "samba drums carnival", "colorful carnival dancers", "carnaval samba", "desfile carnaval", "bateria samba"];
+  }
+  if (/\b(reveillon|ano[- ]novo|fogos de artificio)\b/.test(t)) {
     return ["fireworks night sky", "new year fireworks celebration", "colorful fireworks dark", "fogos de artificio", "ano novo fogos", "fireworks burst"];
   }
-  // NO generic "newspaper desk" / "caderno redacao" fallback! Return [] so the AI generates 6 specific queries.
+  // No match -> return [] so the AI creates 6 specific EN + PT queries
   return [];
 }
 

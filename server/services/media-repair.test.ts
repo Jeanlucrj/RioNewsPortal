@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { resolveDisplayedMedia } from "../../shared/schema.js";
 import {
   applyVideoRepairDecision,
+  canAssignVideoUnderQuota,
   isMediaUrlHealthy,
+  isVideoQueueEligible,
   orderPhotoRetryQueue,
   orderVideoRetryQueue,
+  prioritizeVideoQueue,
   stampVideoAttempt,
 } from "./daily-editorial-runner.js";
 
@@ -149,4 +152,34 @@ test("vídeo quebrado com substituto aprovado é salvo e sem substituto vai para
     { id: "p-old", photoCredit: { lastAttemptAt: "2026-12-29T10:00:00.000Z" } },
   ]);
   assert.deepEqual(photoQueue.map((p) => p.id), ["p-never", "p-old", "p-recent"]);
+});
+
+test("matérias inventadas: falha temporária entra na fila, prioridade correta e limite diário respeitado", () => {
+  // 1) Falha temporária (sem registro em editorial_videos) entra na fila automaticamente
+  assert.equal(isVideoQueueEligible({ guideUpdate: null }, null, false), true);
+  // Recusa antiga também entra na fila
+  assert.equal(
+    isVideoQueueEligible({ guideUpdate: null }, { videoUrl: null, matchReason: "Sem vídeo exclusivo compatível" }, false),
+    true
+  );
+  // Guia com vídeo próprio fica fora da fila
+  assert.equal(
+    isVideoQueueEligible({ guideUpdate: { videoUrl: "https://videos.pexels.com/guia.mp4" } }, null, false),
+    false
+  );
+  // Prioridade: 1º quebrado, 2º matéria nova/sem registro, 3º tentativa mais antiga
+  const prioritized = prioritizeVideoQueue([
+    { articleId: "retry-recent", isBroken: false, hasRow: true, matchReason: "[foto-temporaria] [tentativa=2026-12-31T12:00:00Z]" },
+    { articleId: "new-no-row", isBroken: false, hasRow: false, publishedAt: "2026-12-31T15:00:00Z" },
+    { articleId: "retry-old", isBroken: false, hasRow: true, matchReason: "[foto-temporaria] [tentativa=2026-12-30T10:00:00Z]" },
+    { articleId: "broken-vid", isBroken: true, hasRow: true, matchReason: "ok" },
+  ]);
+  assert.deepEqual(
+    prioritized.map((p) => p.articleId),
+    ["broken-vid", "new-no-row", "retry-old", "retry-recent"]
+  );
+  // Limite diário respeitado para matéria nova, mas troca de vídeo quebrado não conta no limite
+  assert.equal(canAssignVideoUnderQuota(2, 2, false), false);
+  assert.equal(canAssignVideoUnderQuota(1, 2, false), true);
+  assert.equal(canAssignVideoUnderQuota(2, 2, true), true);
 });

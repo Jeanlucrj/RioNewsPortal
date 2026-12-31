@@ -204,24 +204,20 @@ test("Série A gera busca de futebol, nunca de cinema, e não existe reserva gen
   }
 });
 
-test("bola no gramado é aprovável em transferência de jogador e vídeo estrangeiro ou irrelevante continua recusado", () => {
+test("bola no gramado é aprovável em transferência de jogador inventado e regras não usam nomes de matérias", () => {
+  const inventedTransfer = "Atacante fictício acerta transferência por empréstimo para clube do Sul";
+  assert.ok(buildSubjectVideoQueries({ title: inventedTransfer }).some((q) => /soccer|futebol/i.test(q)));
   assert.equal(
-    compatibleClip(
-      "Vasco confirma empréstimo de Lyncon ao Internacional até o fim de 2027",
-      "soccer ball on green grass pitch"
-    ),
+    compatibleClip(inventedTransfer, "soccer ball on green grass pitch"),
     true
   );
   assert.equal(
-    compatibleClip(
-      "Vasco confirma empréstimo de Lyncon ao Internacional até o fim de 2027",
-      "coastal town boat ocean island Portugal Azores"
-    ),
+    compatibleClip(inventedTransfer, "coastal town boat ocean island Portugal Azores"),
     false
   );
   assert.equal(
     compatibleClip(
-      "Clint Eastwood: de anti-herói do western a diretor",
+      "Diretor de cinema recebe homenagem em festival",
       "cherry blossom flowers spring landscape republic of korea"
     ),
     false

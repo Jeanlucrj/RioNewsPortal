@@ -412,6 +412,70 @@ export function stampVideoAttempt(matchReason: string | null | undefined, iso = 
   return `${clean} [tentativa=${iso}]`.trim();
 }
 
+const OLD_VIDEO_REJECTION_RE =
+  /(\[foto-temporaria\]|Sem vídeo exclusivo compatível|Sem vídeo fiel aprovado|Foto em movimento de banco)/i;
+
+export function isVideoQueueEligible(
+  article: { guideUpdate?: { videoUrl?: string | null } | null },
+  videoRow?: { videoUrl?: string | null; matchReason?: string | null } | null,
+  isBrokenVideo = false
+): boolean {
+  // Guides that already have their own guideUpdate.videoUrl stay out of the queue
+  if (article.guideUpdate?.videoUrl) return false;
+  if (isBrokenVideo) return true;
+  // Transient failure on publish leaves NO editorial_videos row -> MUST enter queue!
+  if (!videoRow) return true;
+  if (!videoRow.videoUrl) {
+    return OLD_VIDEO_REJECTION_RE.test(videoRow.matchReason || "") || !videoRow.matchReason;
+  }
+  return false;
+}
+
+export function canAssignVideoUnderQuota(
+  dailyVideoCount: number,
+  dailyVideoQuota: number,
+  isBrokenReplacement: boolean
+): boolean {
+  if (isBrokenReplacement) return true; // Replacing a broken video never counts against quota
+  return dailyVideoQuota > 0 && dailyVideoCount < dailyVideoQuota;
+}
+
+function brtDayKey(date: Date | string): string {
+  const d = date instanceof Date ? date : new Date(date);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+/**
+ * Priority order for automatic video queue:
+ *   1. Broken video (priority 0)
+ *   2. New / no editorial_videos row (priority 1, newest first)
+ *   3. Retries ([foto-temporaria] / old rejections) ordered oldest-attempt-first (priority 2)
+ */
+export function prioritizeVideoQueue<
+  T extends {
+    articleId: string;
+    isBroken?: boolean;
+    hasRow?: boolean;
+    publishedAt?: Date | string;
+    matchReason?: string | null;
+  }
+>(rows: T[]): T[] {
+  const bucket = (r: T) => (r.isBroken ? 0 : !r.hasRow ? 1 : 2);
+  const pubMs = (r: T) => (r.publishedAt ? new Date(r.publishedAt).getTime() : 0);
+  return [...rows].sort((a, b) => {
+    const ba = bucket(a);
+    const bb = bucket(b);
+    if (ba !== bb) return ba - bb;
+    if (ba === 1) return pubMs(b) - pubMs(a); // newest no-row first
+    return parseLastVideoAttemptMs(a.matchReason) - parseLastVideoAttemptMs(b.matchReason); // oldest attempt first
+  });
+}
+
 /**
  * Orders pending [foto-temporaria] video retries oldest-attempt-first
  * (never-attempted rows first), guaranteeing every pending article gets its turn.
@@ -529,15 +593,42 @@ export async function applyVideoRepairDecision(params: {
  */
 export async function repairPendingEditorialMedia(
   maxPerRun = 2,
-  options?: { maxVideoRetries?: number; fetchImpl?: typeof fetch }
-): Promise<{ checked: number; replaced: number; brokenPhotos: number; brokenVideos: number; videosRetried: number; videosReplaced: number }> {
+  options?: { maxVideoRetries?: number; maxDurationMs?: number; fetchImpl?: typeof fetch }
+): Promise<{
+  checked: number;
+  replaced: number;
+  brokenPhotos: number;
+  brokenVideos: number;
+  queuedVideos: number;
+  videosRetried: number;
+  videosReplaced: number;
+  stoppedEarly: boolean;
+  rejections: Array<{ id: string; title: string; reason: string }>;
+}> {
   if (!process.env.PEXELS_API_KEY) {
-    return { checked: 0, replaced: 0, brokenPhotos: 0, brokenVideos: 0, videosRetried: 0, videosReplaced: 0 };
+    return {
+      checked: 0,
+      replaced: 0,
+      brokenPhotos: 0,
+      brokenVideos: 0,
+      queuedVideos: 0,
+      videosRetried: 0,
+      videosReplaced: 0,
+      stoppedEarly: false,
+      rejections: [],
+    };
   }
 
+  const startedAt = Date.now();
+  const maxDurationMs = options?.maxDurationMs ?? 45_000;
+  const hasTimeBudget = () => Date.now() - startedAt < maxDurationMs;
   const fetchImpl = options?.fetchImpl || fetch;
-  const maxVideoRetries = options?.maxVideoRetries ?? 2;
+  const maxVideoRetries = options?.maxVideoRetries ?? 3;
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const settings = await getEditorialSettings().catch(() => ({ dailyVideoQuota: DAILY_EDITORIAL_VIDEO_QUOTA }));
+  const dailyVideoQuota = settings.dailyVideoQuota ?? DAILY_EDITORIAL_VIDEO_QUOTA;
+  const rejections: Array<{ id: string; title: string; reason: string }> = [];
+  let stoppedEarly = false;
 
   // Scan ALL Redação articles from the last 7 days in batches (no 40-item cap)
   const pageSize = 50;
@@ -628,39 +719,72 @@ export async function repairPendingEditorialMedia(
     }
   }
 
-  // Real video health check + rotating oldest-attempt-first retry queue
+  // Real video health check + universal queue (broken -> no row/new -> [foto-temporaria]/old rejections)
   let brokenVideos = 0;
+  let queuedVideos = 0;
   let videosRetried = 0;
   let videosReplaced = 0;
-  if (recent.length > 0) {
+  if (recent.length > 0 && hasTimeBudget()) {
     const videoRows = await db.select().from(editorialVideos);
     const videoByArticle = new Map(videoRows.map((v) => [v.articleId, v]));
     const usedVideos = new Set<string>(
       videoRows.map((v) => v.videoUrl).filter((u): u is string => Boolean(u))
     );
 
-    const pendingQueue: Array<{ row: typeof newsArticles.$inferSelect; v: typeof editorialVideos.$inferSelect }> = [];
+    // Count existing videos per BRT publication day to strictly honor dailyVideoQuota
+    const videosByDay = new Map<string, number>();
     for (const r of recent) {
       const v = videoByArticle.get(r.id);
-      if (!v) continue;
-      if (v.videoUrl) {
-        const ok = await isMediaUrlHealthy(v.videoUrl, "video", fetchImpl);
-        if (!ok) {
-          brokenVideos++;
-          pendingQueue.push({ row: r, v });
-        }
-      } else if (/\[foto-temporaria\]/i.test(v.matchReason || "")) {
-        pendingQueue.push({ row: r, v });
+      if (v?.videoUrl) {
+        const day = brtDayKey(r.publishedAt);
+        videosByDay.set(day, (videosByDay.get(day) || 0) + 1);
       }
     }
 
-    const ordered = orderVideoRetryQueue(
-      pendingQueue.map((item) => ({ ...item, articleId: item.row.id, matchReason: item.v.matchReason }))
-    ).slice(0, maxVideoRetries);
+    const pendingQueue: Array<{
+      articleId: string;
+      row: typeof newsArticles.$inferSelect;
+      v?: typeof editorialVideos.$inferSelect;
+      isBroken: boolean;
+      hasRow: boolean;
+      publishedAt: Date;
+      matchReason: string | null;
+    }> = [];
+
+    for (const r of recent) {
+      const v = videoByArticle.get(r.id);
+      const isBroken = Boolean(v?.videoUrl && !(await isMediaUrlHealthy(v.videoUrl, "video", fetchImpl)));
+      if (isBroken) brokenVideos++;
+      if (!isVideoQueueEligible(r, v, isBroken)) continue;
+      pendingQueue.push({
+        articleId: r.id,
+        row: r,
+        v,
+        isBroken,
+        hasRow: Boolean(v),
+        publishedAt: r.publishedAt,
+        matchReason: v?.matchReason || null,
+      });
+    }
+
+    queuedVideos = pendingQueue.length;
+    const ordered = prioritizeVideoQueue(pendingQueue);
 
     for (const item of ordered) {
+      if (videosRetried >= maxVideoRetries) break;
+      if (!hasTimeBudget()) {
+        stoppedEarly = true;
+        break;
+      }
+      const { row, v, isBroken } = item;
+      const day = brtDayKey(row.publishedAt);
+      const currentDayCount = videosByDay.get(day) || 0;
+      if (!canAssignVideoUnderQuota(currentDayCount, dailyVideoQuota, isBroken)) {
+        rejections.push({ id: row.id, title: row.title, reason: `Limite diário atingido (${currentDayCount}/${dailyVideoQuota}) em ${day}` });
+        continue;
+      }
+
       videosRetried++;
-      const { row, v } = item;
       try {
         const pick = await selectEditorialVideo(
           {
@@ -675,8 +799,8 @@ export async function repairPendingEditorialMedia(
         const approved = pick.videoUrl && (await verifyVideoPlayable(pick.videoUrl)) ? pick : null;
         const outcome = await applyVideoRepairDecision({
           articleId: row.id,
-          previousVideoUrl: v.videoUrl || null,
-          previousMatchReason: v.matchReason || null,
+          previousVideoUrl: v?.videoUrl || null,
+          previousMatchReason: v?.matchReason || null,
           replacement: approved
             ? {
                 videoUrl: approved.videoUrl!,
@@ -691,32 +815,50 @@ export async function repairPendingEditorialMedia(
             await db.transaction(async (tx) => {
               await tx.execute(sql`SELECT set_config('app.allow_editorial_media_repair', 'on', true)`);
               await tx
-                .update(editorialVideos)
-                .set({
+                .insert(editorialVideos)
+                .values({
+                  articleId: row.id,
                   videoUrl: upd.videoUrl,
-                  ...(upd.posterUrl !== undefined ? { posterUrl: upd.posterUrl } : {}),
-                  ...(upd.provider !== undefined ? { provider: upd.provider } : {}),
-                  ...(upd.query !== undefined ? { query: upd.query } : {}),
-                  ...(upd.description !== undefined ? { description: upd.description } : {}),
+                  posterUrl: upd.posterUrl ?? null,
+                  provider: upd.provider ?? null,
+                  query: upd.query ?? null,
+                  description: upd.description ?? null,
                   matchReason: upd.matchReason,
                 })
-                .where(eq(editorialVideos.articleId, row.id));
+                .onConflictDoUpdate({
+                  target: editorialVideos.articleId,
+                  set: {
+                    videoUrl: upd.videoUrl,
+                    ...(upd.posterUrl !== undefined ? { posterUrl: upd.posterUrl } : {}),
+                    ...(upd.provider !== undefined ? { provider: upd.provider } : {}),
+                    ...(upd.query !== undefined ? { query: upd.query } : {}),
+                    ...(upd.description !== undefined ? { description: upd.description } : {}),
+                    matchReason: upd.matchReason,
+                  },
+                });
             });
           },
         });
         if (outcome === "replaced" && approved?.videoUrl) {
           usedVideos.add(approved.videoUrl);
+          if (!isBroken) videosByDay.set(day, currentDayCount + 1);
           videosReplaced++;
           await storage.clearCache();
           console.log(`🎬 [MediaRepair] Vídeo substituto aprovado e salvo para "${row.title.slice(0, 45)}"`);
         } else if (outcome === "cleared_to_temp") {
           await storage.clearCache();
+          rejections.push({ id: row.id, title: row.title, reason: pick.matchReason || "Sem substituto aprovado para vídeo quebrado" });
           console.log(`⚠️  [MediaRepair] Vídeo quebrado movido para [foto-temporaria]: "${row.title.slice(0, 45)}"`);
+        } else {
+          rejections.push({ id: row.id, title: row.title, reason: pick.matchReason || "Nenhum vídeo aprovado pela visão" });
         }
       } catch (err: any) {
+        rejections.push({ id: row.id, title: row.title, reason: err?.message || "Erro na tentativa" });
         console.warn(`⚠️  [MediaRepair] Retry de vídeo falhou em "${row.title.slice(0, 40)}":`, err?.message || err);
       }
     }
+  } else if (!hasTimeBudget()) {
+    stoppedEarly = true;
   }
 
   return {
@@ -724,7 +866,10 @@ export async function repairPendingEditorialMedia(
     replaced,
     brokenPhotos: pendingPhotoPool.length,
     brokenVideos,
+    queuedVideos,
     videosRetried,
     videosReplaced,
+    stoppedEarly,
+    rejections,
   };
 }
