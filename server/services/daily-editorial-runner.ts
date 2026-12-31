@@ -30,6 +30,11 @@ function normalizeText(input: string): string {
     .toLowerCase();
 }
 
+export function sameHeadline(previous: string, next: string) {
+  const normalize = (s: string) => normalizeText(s).replace(/[^a-z0-9]+/g, " ").trim();
+  return normalize(previous) === normalize(next);
+}
+
 function tokenizeTitle(title: string): Set<string> {
   return new Set(
     normalizeText(title)
@@ -80,9 +85,9 @@ export function filterAndPrioritizeRJSources(
     return true;
   });
 
-  const basePool = fresh.length > 0 ? fresh : sources;
 
-  const scored = basePool.map((a) => {
+
+  const scored = fresh.map((a) => {
     const normSrc = normalizeText(a.source || "");
     const normText = normalizeText(`${a.title || ""} ${a.description || ""}`);
 
@@ -316,13 +321,18 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
         : [primary, ...prioritizedSources.filter((s) => s.id !== primary.id)].slice(0, 10);
       if (slot.urgentSourceIds && pool.length < 2) break;
       try {
-        generated = await generateArticle({
+        const candidate = await generateArticle({
           category: chosenCategory,
           sourceArticles: pool,
           usedImageUrls,
           focus: slot.focus,
           primaryArticleId: primary.id,
         });
+        if (recentManualTitles.some(title => sameHeadline(title, candidate.title))) {
+          console.log("[AI] Título já publicado. Tentando outra pauta.");
+          continue;
+        }
+        generated = candidate;
         break;
       } catch (err: any) {
         if (err instanceof OutdatedSourceError) {
@@ -334,7 +344,7 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     }
 
     if (!generated) {
-      console.log(`⚠️  [AI] Todas as fontes candidatas para "${chosenCategory}" foram recusadas por data/evento encerrado — pulando`);
+      console.log(`⚠️  [AI] Todas as fontes candidatas para "${chosenCategory}" foram recusadas por data, evento encerrado ou repetição — pulando`);
       return { skipped: true, reason: "outdated_sources" as const, slot };
     }
 

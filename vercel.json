@@ -38,6 +38,56 @@
   },
   "redirects": [
     {
+      "source": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua-5a287a",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/5a287a53-6509-4a77-8ec1-9e5181701e47",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua-41e495",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/41e49500-b840-4b59-b9e7-a4a3299cbefd",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua-1c1f99",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/1c1f999b-5903-4831-a343-a442d13ffa12",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua-d4b40d",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/d4b40de9-8e95-4411-889e-5a342cf2c518",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua-a4941b",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
+      "source": "/noticia/a4941b95-e7fe-4fdf-9e92-746365ff0798",
+      "destination": "/noticia/incendio-no-meier-mata-dois-bombeiros-e-consome-200-mil-litros-de-agua",
+      "statusCode": 308
+    },
+    {
       "source": "/",
       "has": [
         {

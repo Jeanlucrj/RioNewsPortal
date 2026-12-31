@@ -77,6 +77,9 @@ export const newsArticles = pgTable("news_articles", {
   tags: json("tags").$type<string[]>().default([]),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
+  uniqueIndex("newsroom_published_title_unique")
+    .on(sql`lower(btrim(regexp_replace(${table.title}, '[[:space:]]+', ' ', 'g')))`)
+    .where(sql`${table.isManual} AND NOT ${table.isDraft} AND ${table.source} = 'Olá Carioca'`),
   index("idx_news_pub_recent").on(table.isDraft, table.publishedAt),
   index("idx_news_cat_pub").on(table.isDraft, table.category, table.publishedAt),
 ]);
