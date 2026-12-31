@@ -111,3 +111,9 @@
 
 3. **Cartaz em pé (shows e eventos)**:
    - Em `NewsCard`, fotos verticais (`naturalHeight > naturalWidth * 1.1`) exibem o cartaz inteiro (`object-contain`) sobre fundo desfocado da própria imagem, sem alterar a altura do card.
+
+## Qualidade e Checagem de Tipos
+
+1. **Zero erros de TypeScript antes de publicar**:
+   - Antes de qualquer commit/deploy, rode **`npm run check`** (`tsc --noEmit` com `target: "ES2022"` e `api/**/*` incluído no `tsconfig.json`).
+   - O resultado deve ser obrigatoriamente **0 erros** (`exit 0`). Nunca aceite "erros pré-existentes" nem use `@ts-ignore` para mascarar erros.
