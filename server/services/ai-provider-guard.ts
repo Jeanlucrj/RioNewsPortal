@@ -22,10 +22,23 @@ export const CLOUDFLARE_VISION_MODELS = [
   "@cf/qwen/qwen3.8-27b",
 ] as const;
 
-export const CLOUDFLARE_TEXT_MODELS = [
+// Simple tasks only (e.g. search queries)
+export const CLOUDFLARE_SIMPLE_TEXT_MODELS = [
   "@cf/meta/llama-3.1-8b-instruct-fast",
   "@cf/mistralai/mistral-small-3.1-24b-instruct",
 ] as const;
+
+// Translations: Mistral Small 3.1 beat Llama 8B across the 7 target languages
+export const CLOUDFLARE_TRANSLATION_MODELS = [
+  "@cf/mistralai/mistral-small-3.1-24b-instruct",
+] as const;
+
+// Article writing (callLLM): NEVER use Llama 8B — Mistral Small 3.1 only
+export const CLOUDFLARE_ARTICLE_MODELS = [
+  "@cf/mistralai/mistral-small-3.1-24b-instruct",
+] as const;
+
+export const CLOUDFLARE_TEXT_MODELS = CLOUDFLARE_SIMPLE_TEXT_MODELS;
 
 export function isMediaPurpose(purpose: AICallPurpose): boolean {
   return purpose === "vision" || purpose === "photo-motion";
@@ -62,6 +75,46 @@ export function isCloudflareVisionEnabled(): boolean {
   return Boolean(getCloudflareConfig()) && process.env.CLOUDFLARE_VISION_ENABLED === "true";
 }
 
+/**
+ * Article writing (callLLM) on Cloudflare stays gated OFF by default until
+ * 5 real articles pass side-by-side vs Groq with 0 invented facts/names/numbers/dates/labels.
+ * (Mistral Small 3.1 added "O criminoso" in article #3, not present in source.)
+ */
+export function isCloudflareArticleWritingEnabled(): boolean {
+  return Boolean(getCloudflareConfig()) && process.env.CLOUDFLARE_EDITORIAL_ENABLED === "true";
+}
+
+/**
+ * Pure helper: returns true ONLY when a Cloudflare HTTP 429 error body clearly
+ * indicates DAILY neuron/allocation exhaustion (not a per-minute rate limit).
+ */
+export function isCloudflareDailyQuotaError(errorBody?: string | null): boolean {
+  const txt = String(errorBody || "").toLowerCase();
+  if (!txt) return false;
+  if (/per[-_\s]?minute|rate[-_\s]?limit.*minute|\brpm\b|too many requests.*second/.test(txt)) {
+    return false;
+  }
+  return /daily|neurons?\b|per[-_\s]?day|00:00\s*utc|allocation.*exhausted|day\s+limit/.test(txt);
+}
+
+/**
+ * Pure helper: computes remaining timeout budget for one provider attempt
+ * inside a single shared deadline while reserving time for Gemini fallback + DB save.
+ */
+export function computeProviderTimeoutMs(params: {
+  deadlineMs: number;
+  nowMs?: number;
+  reserveForNextMs?: number;
+  maxAttemptMs: number;
+  minAttemptMs?: number;
+}): number {
+  const now = params.nowMs ?? Date.now();
+  const minMs = params.minAttemptMs ?? 2000;
+  const reserve = Math.max(0, params.reserveForNextMs ?? 0);
+  const avail = params.deadlineMs - now - reserve;
+  if (avail < minMs) return 0;
+  return Math.min(params.maxAttemptMs, Math.round(avail));
+}
 export function nextUtcMidnightMs(nowMs = Date.now()): number {
   const d = new Date(nowMs);
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 5);
@@ -274,11 +327,22 @@ export async function isCloudflareBudgetAvailable(purpose: AICallPurpose = "visi
   return isCloudflareBudgetOkForPurpose(used, purpose);
 }
 
-export async function recordCloudflareDailyCooldown(model: string, status: number, errorText = ""): Promise<Date> {
-  const until = new Date(nextUtcMidnightMs());
+export async function recordCloudflareCooldown(
+  model: string,
+  status: number,
+  retryAfterHeader?: string | null,
+  errorText = ""
+): Promise<{ until: Date; daily: boolean }> {
+  const daily = isCloudflareDailyQuotaError(errorText);
+  const waitMs = daily
+    ? Math.max(60_000, nextUtcMidnightMs() - Date.now())
+    : parseRetryAfterMs(retryAfterHeader, Date.now(), 60_000);
+  const until = new Date(Date.now() + waitMs);
   memCooldowns.set(model, until.getTime());
   const safeErr = String(errorText || "").slice(0, 200).replace(/[A-Za-z0-9_-]{32,}/g, "[REDACTED]");
-  console.warn(`⏳ [AI-Cooldown] Cloudflare model=${model} status=${status} indisponível até ${until.toISOString()} (00:00 UTC) ${safeErr ? `| ${safeErr}` : ""}`);
+  console.warn(
+    `⏳ [AI-Cooldown] Cloudflare model=${model} status=${status} tipo=${daily ? "cota-diaria-00UTC" : "limite-minuto"} indisponível até ${until.toISOString()} (${Math.round(waitMs / 1000)}s) ${safeErr ? `| ${safeErr}` : ""}`
+  );
   try {
     await db.execute(sql`
       INSERT INTO ai_model_cooldowns (model, unavailable_until, last_status, last_error, updated_at)
@@ -292,13 +356,18 @@ export async function recordCloudflareDailyCooldown(model: string, status: numbe
   } catch {
     // Keep in-memory cooldown
   }
+  return { until, daily };
+}
+
+export async function recordCloudflareDailyCooldown(model: string, status: number, errorText = ""): Promise<Date> {
+  const { until } = await recordCloudflareCooldown(model, status, null, `daily neurons quota ${errorText}`);
   return until;
 }
 
 /**
  * Centralized Cloudflare Workers AI OpenAI-compatible call helper.
- * Respects daily neuron cap (9,500 total; 6,000 reserved for media -> text stops at 3,500)
- * and persists usage.neurons + 429 cooldown until 00:00 UTC. Never logs secrets.
+ * Respects daily neuron cap (9,500 total; 6,000 reserved for media -> text stops at 3,500),
+ * single shared deadline, and distinguishes per-minute 429 vs daily quota 429. Never logs secrets.
  */
 export async function callCloudflareText(params: {
   messages: Array<{ role: "system" | "user"; content: string }>;
@@ -306,6 +375,8 @@ export async function callCloudflareText(params: {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  deadlineMs?: number;
+  reserveForGeminiMs?: number;
   models?: readonly string[];
 }): Promise<{ content: string; model: string; neuronsUsed: number } | null> {
   const cfg = getCloudflareConfig();
@@ -314,13 +385,27 @@ export async function callCloudflareText(params: {
     return null;
   }
 
-  const models = params.models || CLOUDFLARE_TEXT_MODELS;
+  const defaultModels =
+    params.purpose === "translation"
+      ? CLOUDFLARE_TRANSLATION_MODELS
+      : params.purpose === "video-text"
+      ? CLOUDFLARE_SIMPLE_TEXT_MODELS
+      : CLOUDFLARE_ARTICLE_MODELS;
+  const models = params.models || defaultModels;
   for (const model of models) {
     if (await isGroqModelCoolingDown(model)) continue;
+    const timeout = params.deadlineMs
+      ? computeProviderTimeoutMs({
+          deadlineMs: params.deadlineMs,
+          reserveForNextMs: params.reserveForGeminiMs ?? 0,
+          maxAttemptMs: params.timeoutMs ?? 15_000,
+        })
+      : (params.timeoutMs ?? 15_000);
+    if (timeout <= 0) return null;
     try {
       const r = await fetch(cfg.endpoint, {
         method: "POST",
-        signal: AbortSignal.timeout(params.timeoutMs ?? 15_000),
+        signal: AbortSignal.timeout(timeout),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${cfg.token}`,
@@ -347,9 +432,10 @@ export async function callCloudflareText(params: {
         await recordAICall("cloudflare", model, params.purpose, false, neuronsUsed);
         console.warn(`[AI-Cloudflare] model=${model} purpose=${params.purpose} resposta vazia`);
       } else {
+        const errBody = await r.text().catch(() => "");
         await recordAICall("cloudflare", model, params.purpose, false);
         if (r.status === 429) {
-          await recordCloudflareDailyCooldown(model, 429, "Cloudflare daily neuron quota");
+          await recordCloudflareCooldown(model, 429, r.headers.get("retry-after"), errBody);
           return null;
         }
         console.warn(`[AI-Cloudflare] model=${model} purpose=${params.purpose} status=${r.status}`);

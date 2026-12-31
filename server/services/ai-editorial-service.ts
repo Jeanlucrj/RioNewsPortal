@@ -7,8 +7,10 @@ import { verifyMediaWithVision } from "./media-vision-guard.js";
 import { selectLicensedPhotoWithAI } from "./licensed-photo-sources.js";
 import {
   callCloudflareText,
+  computeProviderTimeoutMs,
   extractJsonString,
   getCloudflareConfig,
+  isCloudflareArticleWritingEnabled,
   isCloudflareBudgetAvailable,
   isGroqModelCoolingDown,
   recordAICall,
@@ -122,12 +124,14 @@ async function callLLM(
   }
 
   if (provider === "groq") {
-    const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("other"));
+    const deadlineMs = Date.now() + 45_000;
+    const geminiReserveMs = process.env.GEMINI_API_KEY ? 15_000 : 0;
+    const cfEnabled = isCloudflareArticleWritingEnabled() && (await isCloudflareBudgetAvailable("other"));
     const order = selectProviderOrder({
       hasGroq: Boolean(process.env.GROQ_API_KEY),
-      hasCloudflare: Boolean(getCloudflareConfig()),
+      hasCloudflare: cfEnabled,
       hasGemini: Boolean(process.env.GEMINI_API_KEY),
-      cloudflareNeuronsToday: cfBudgetOk ? 0 : 9500,
+      cloudflareNeuronsToday: cfEnabled ? 0 : 9500,
       purpose: "other",
     });
 
@@ -135,6 +139,12 @@ async function callLLM(
       if (activeProvider === "groq") {
         const model = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
         if (await isGroqModelCoolingDown(model)) continue;
+        const timeout = computeProviderTimeoutMs({
+          deadlineMs,
+          reserveForNextMs: geminiReserveMs,
+          maxAttemptMs: 16_000,
+        });
+        if (timeout <= 0) continue;
         const messages: Array<{ role: "system" | "user"; content: string }> = [];
         if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
         messages.push({ role: "user", content: prompt });
@@ -143,7 +153,7 @@ async function callLLM(
             "https://api.groq.com/openai/v1/chat/completions",
             { model, messages, temperature: 0.4, max_tokens: 4096 },
             {
-              timeout: 18000,
+              timeout,
               headers: {
                 Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
                 "Content-Type": "application/json",
@@ -160,7 +170,7 @@ async function callLLM(
           if (err?.response?.status === 429) {
             await recordGroqModelCooldown(model, err?.response?.headers?.["retry-after"], 429, err?.message || "rate limit");
           } else {
-            console.warn(`[EditorialAI] Groq model=${model} falhou (${err?.response?.status || err?.message}) — seguindo ordem Groq -> Cloudflare -> Gemini`);
+            console.warn(`[EditorialAI] Groq model=${model} falhou (${err?.response?.status || err?.message}) — seguindo para próxima IA`);
           }
           onFallback?.();
         }
@@ -176,7 +186,9 @@ async function callLLM(
           purpose: "other",
           temperature: 0.4,
           maxTokens: 3200,
-          timeoutMs: 25000,
+          timeoutMs: 16_000,
+          deadlineMs,
+          reserveForGeminiMs: geminiReserveMs,
         });
         const jsonStr = cfOut ? extractJsonString(cfOut.content) : null;
         if (jsonStr) {
@@ -207,12 +219,14 @@ export async function callFastLLM(
   systemPrompt?: string
 ): Promise<string> {
   if (provider === "groq") {
-    const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("other"));
+    const deadlineMs = Date.now() + 26_000;
+    const geminiReserveMs = process.env.GEMINI_API_KEY ? 10_000 : 0;
+    const cfEnabled = isCloudflareArticleWritingEnabled() && (await isCloudflareBudgetAvailable("other"));
     const order = selectProviderOrder({
       hasGroq: Boolean(process.env.GROQ_API_KEY),
-      hasCloudflare: Boolean(getCloudflareConfig()),
+      hasCloudflare: cfEnabled,
       hasGemini: Boolean(process.env.GEMINI_API_KEY),
-      cloudflareNeuronsToday: cfBudgetOk ? 0 : 9500,
+      cloudflareNeuronsToday: cfEnabled ? 0 : 9500,
       purpose: "other",
     });
 
@@ -220,6 +234,12 @@ export async function callFastLLM(
       if (activeProvider === "groq") {
         const model = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
         if (await isGroqModelCoolingDown(model)) continue;
+        const timeout = computeProviderTimeoutMs({
+          deadlineMs,
+          reserveForNextMs: geminiReserveMs,
+          maxAttemptMs: 8_000,
+        });
+        if (timeout <= 0) continue;
         const messages: Array<{ role: "system" | "user"; content: string }> = [];
         if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
         messages.push({ role: "user", content: prompt });
@@ -235,7 +255,7 @@ export async function callFastLLM(
               response_format: { type: "json_object" },
             },
             {
-              timeout: 9000,
+              timeout,
               headers: {
                 Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
                 "Content-Type": "application/json",
@@ -265,7 +285,9 @@ export async function callFastLLM(
           purpose: "other",
           temperature: 0.2,
           maxTokens: 1500,
-          timeoutMs: 12000,
+          timeoutMs: 10_000,
+          deadlineMs,
+          reserveForGeminiMs: geminiReserveMs,
         });
         const jsonStr = cfOut ? extractJsonString(cfOut.content) : null;
         if (jsonStr) {

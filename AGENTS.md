@@ -64,11 +64,16 @@
 3. **Cloudflare Workers AI (2ª opção grátis)**:
    - Variáveis: `CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_AI_TOKEN` (somente no `.env` e na Vercel Production; nunca exiba ou grave valores). Sem elas, passe direto ao Gemini.
    - Endpoint compatível com OpenAI: `https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1/chat/completions`.
-   - Modelos de foto e vídeo: `@cf/mistralai/mistral-small-3.1-24b-instruct` (reserva: `@cf/qwen/qwen3.8-27b`).
+   - **Separação de modelos**:
+     - Tarefas simples (`video-text`/buscas): `@cf/meta/llama-3.1-8b-instruct-fast` (reserva Mistral).
+     - **Traduções**: `@cf/mistralai/mistral-small-3.1-24b-instruct` (melhor que Llama 8B nos 7 idiomas; nunca usar Llama 8B).
+     - **Redação (`callLLM`)**: **nunca** use Llama 8B; desligada por padrão (`CLOUDFLARE_EDITORIAL_ENABLED=true`) até passar 5/5 matérias sem fatos/rótulos extras vs Groq (ex.: Mistral adicionou `"O criminoso"` fora da fonte). Enquanto isso, redação segue `Groq → Gemini`.
+     - **Foto e vídeo (visão)**: desligada por padrão (`CLOUDFLARE_VISION_ENABLED=true`) até passar `0/10` falsas aprovações. Enquanto isso, visão segue `Groq → Gemini`.
    - Extraia JSON mesmo quando vier entre ` ```json ... ``` `.
    - Cota grátis: `10.000 neurons/dia`; some `usage.neurons` no banco (`cloudflare_daily_neurons`) e pare em **`9.500`** até **`00:00 UTC`**.
    - **Reserve `6.000 neurons/dia` para foto e vídeo** (textos e traduções param em `3.500`).
-   - **Segurança de ativação da visão**: só ative a visão do Cloudflare após teste com 10 mídias aprovadas e 10 reprovadas com **0 falsas aprovações**.
+   - **HTTP `429` da Cloudflare**: só bloqueie até `00:00 UTC` quando o erro indicar esgotamento da **cota diária/neurons**; nos demais casos (limite por minuto), respeite `retry-after` ou aguarde `60s`.
+   - **Prazo único compartilhado**: passe `deadlineMs` entre as 3 IAs e reserve tempo explícito para o fallback no Gemini caber nos `60s` da função.
 
 4. **Observabilidade no painel**:
    - Registre erros de IA (modelo, status e fallback — sem chaves) e exiba no Admin as chamadas diárias de **Groq**, **Cloudflare** e **Gemini**, neurons usados e cooldowns ativos (`/api/admin/ai-stats`).

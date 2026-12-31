@@ -3,6 +3,7 @@ import { compatibleClip, hasForeignPlace, localVideoScene, mediaBrief, mediaSele
 import { verifyMediaWithVision } from "./media-vision-guard.js";
 import {
   callCloudflareText,
+  computeProviderTimeoutMs,
   extractJsonString,
   getCloudflareConfig,
   isCloudflareBudgetAvailable,
@@ -186,6 +187,8 @@ function parseJsonObject<T>(raw: string): T | null {
 }
 
 async function callVideoDirectorLLM(prompt: string, system: string): Promise<string> {
+  const deadlineMs = Date.now() + 26_000;
+  const geminiReserveMs = process.env.GEMINI_API_KEY ? 9_000 : 0;
   const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("video-text"));
   const order = selectProviderOrder({
     hasGroq: Boolean(process.env.GROQ_API_KEY),
@@ -208,6 +211,12 @@ async function callVideoDirectorLLM(prompt: string, system: string): Promise<str
 
       for (const model of models) {
         if (await isGroqModelCoolingDown(model)) continue;
+        const timeout = computeProviderTimeoutMs({
+          deadlineMs,
+          reserveForNextMs: geminiReserveMs,
+          maxAttemptMs: 8_000,
+        });
+        if (timeout <= 0) break;
         try {
           const body: Record<string, any> = {
             model,
@@ -230,7 +239,7 @@ async function callVideoDirectorLLM(prompt: string, system: string): Promise<str
               "Content-Type": "application/json",
             },
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(9000),
+            signal: AbortSignal.timeout(timeout),
           });
 
           if (!resp.ok) {
@@ -268,7 +277,9 @@ async function callVideoDirectorLLM(prompt: string, system: string): Promise<str
         purpose: "video-text",
         temperature: 0.15,
         maxTokens: 1200,
-        timeoutMs: 12_000,
+        timeoutMs: 9_000,
+        deadlineMs,
+        reserveForGeminiMs: geminiReserveMs,
         messages: [
           { role: "system", content: system },
           { role: "user", content: prompt },

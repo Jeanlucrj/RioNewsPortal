@@ -5,12 +5,13 @@ import type { PhotoMotion } from "../../shared/schema.js";
 import {
   CLOUDFLARE_VISION_MODELS,
   addCloudflareNeuronsToday,
+  computeProviderTimeoutMs,
   getCloudflareConfig,
   isCloudflareBudgetAvailable,
   isCloudflareVisionEnabled,
   isGroqModelCoolingDown,
   recordAICall,
-  recordCloudflareDailyCooldown,
+  recordCloudflareCooldown,
   recordGroqModelCooldown,
   selectProviderOrder,
 } from "./ai-provider-guard.js";
@@ -63,12 +64,21 @@ async function analyze(image: string): Promise<PhotoMotion> {
     purpose: "photo-motion",
   });
 
+  const deadlineMs = Date.now() + 26_000;
+  const geminiReserveMs = process.env.GEMINI_API_KEY ? 10_000 : 0;
+
   for (const activeProvider of order) {
     if (activeProvider === "groq") {
       if (await isGroqModelCoolingDown(groqVisionModel)) continue;
+      const timeout = computeProviderTimeoutMs({
+        deadlineMs,
+        reserveForNextMs: geminiReserveMs,
+        maxAttemptMs: 9_500,
+      });
+      if (timeout <= 0) continue;
       try {
         const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST", signal: AbortSignal.timeout(9500),
+          method: "POST", signal: AbortSignal.timeout(timeout),
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY },
           body: JSON.stringify({ model: groqVisionModel, temperature: 0.1, max_tokens: 420,
             messages: [{ role: "user", content: [{ type: "text", text: prompt },
@@ -95,9 +105,15 @@ async function analyze(image: string): Promise<PhotoMotion> {
     if (activeProvider === "cloudflare" && cfCfg) {
       for (const cfModel of CLOUDFLARE_VISION_MODELS) {
         if (await isGroqModelCoolingDown(cfModel)) continue;
+        const cfTimeout = computeProviderTimeoutMs({
+          deadlineMs,
+          reserveForNextMs: geminiReserveMs,
+          maxAttemptMs: 12_000,
+        });
+        if (cfTimeout <= 0) break;
         try {
           const r = await fetch(cfCfg.endpoint, {
-            method: "POST", signal: AbortSignal.timeout(12000),
+            method: "POST", signal: AbortSignal.timeout(cfTimeout),
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfCfg.token}` },
             body: JSON.stringify({
               model: cfModel,
@@ -114,9 +130,10 @@ async function analyze(image: string): Promise<PhotoMotion> {
             await recordAICall("cloudflare", cfModel, "photo-motion", true, neurons);
             return parseMotion(j.choices[0].message.content, "Cloudflare" as any);
           }
+          const errBody = await r.text().catch(() => "");
           await recordAICall("cloudflare", cfModel, "photo-motion", false);
           if (r.status === 429) {
-            await recordCloudflareDailyCooldown(cfModel, 429, "Cloudflare daily neuron quota");
+            await recordCloudflareCooldown(cfModel, 429, r.headers.get("retry-after"), errBody);
             break;
           }
         } catch (err: any) {
@@ -131,8 +148,14 @@ async function analyze(image: string): Promise<PhotoMotion> {
       const key = process.env.GEMINI_API_KEY;
       if (!key) continue;
       const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+      const gemTimeout = computeProviderTimeoutMs({
+        deadlineMs,
+        reserveForNextMs: 0,
+        maxAttemptMs: 10_000,
+      });
+      if (gemTimeout <= 0) break;
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-        method: "POST", signal: AbortSignal.timeout(10000),
+        method: "POST", signal: AbortSignal.timeout(gemTimeout),
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType, data } }] }],
           generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 600 } }),

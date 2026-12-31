@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import {
   AI_PROVIDER_ORDER,
+  CLOUDFLARE_ARTICLE_MODELS,
   CLOUDFLARE_MEDIA_RESERVED_NEURONS,
   CLOUDFLARE_NEURONS_DAILY_CAP,
+  CLOUDFLARE_SIMPLE_TEXT_MODELS,
   CLOUDFLARE_TEXT_NEURONS_CAP,
+  CLOUDFLARE_TRANSLATION_MODELS,
+  computeProviderTimeoutMs,
   extractJsonString,
   isCloudflareBudgetOkForPurpose,
+  isCloudflareDailyQuotaError,
   isModelInCooldown,
   nextUtcMidnightMs,
   parseRetryAfterMs,
@@ -185,6 +190,29 @@ test("orchestrator stops immediately on valid rejection without consulting next 
   });
   assert.equal(result.approved, false);
   assert.deepEqual(queried, ["groq"]);
+});
+
+test("model separation: never use Llama 8B for articles or translations", () => {
+  assert.deepEqual([...CLOUDFLARE_ARTICLE_MODELS], ["@cf/mistralai/mistral-small-3.1-24b-instruct"]);
+  assert.deepEqual([...CLOUDFLARE_TRANSLATION_MODELS], ["@cf/mistralai/mistral-small-3.1-24b-instruct"]);
+  assert.equal(CLOUDFLARE_SIMPLE_TEXT_MODELS[0], "@cf/meta/llama-3.1-8b-instruct-fast");
+});
+
+test("isCloudflareDailyQuotaError distinguishes daily neuron quota vs per-minute 429", () => {
+  assert.equal(isCloudflareDailyQuotaError("Daily free allocation of 10,000 neurons exhausted"), true);
+  assert.equal(isCloudflareDailyQuotaError("neurons per day limit reached"), true);
+  assert.equal(isCloudflareDailyQuotaError("Rate limit exceeded: too many requests per minute"), false);
+  assert.equal(isCloudflareDailyQuotaError("RPM limit hit"), false);
+  assert.equal(isCloudflareDailyQuotaError(""), false);
+});
+
+test("computeProviderTimeoutMs reserves time for Gemini inside shared deadline", () => {
+  const start = 1_000_000;
+  const deadline = start + 45_000;
+  assert.equal(computeProviderTimeoutMs({ deadlineMs: deadline, nowMs: start, reserveForNextMs: 15_000, maxAttemptMs: 16_000 }), 16_000);
+  assert.equal(computeProviderTimeoutMs({ deadlineMs: deadline, nowMs: start + 25_000, reserveForNextMs: 15_000, maxAttemptMs: 16_000 }), 5_000);
+  assert.equal(computeProviderTimeoutMs({ deadlineMs: deadline, nowMs: start + 29_000, reserveForNextMs: 15_000, maxAttemptMs: 16_000 }), 0);
+  assert.equal(computeProviderTimeoutMs({ deadlineMs: deadline, nowMs: start + 35_000, reserveForNextMs: 0, maxAttemptMs: 15_000 }), 10_000);
 });
 
 console.log(`\nALL ${passed} AI PROVIDER GUARD TESTS PASSED.`);

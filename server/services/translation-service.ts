@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { geminiJson } from "./gemini.js";
 import {
   callCloudflareText,
+  computeProviderTimeoutMs,
   extractJsonString,
   getCloudflareConfig,
   isCloudflareBudgetAvailable,
@@ -187,6 +188,8 @@ async function callTranslateLLM(
   maxTokens = 2400,
   preferStrongerModel = false
 ): Promise<string> {
+  const deadlineMs = Date.now() + 40_000;
+  const geminiReserveMs = process.env.GEMINI_API_KEY ? 12_000 : 0;
   const cfBudgetOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("translation"));
   const order = selectProviderOrder({
     hasGroq: Boolean(process.env.GROQ_API_KEY),
@@ -208,6 +211,12 @@ async function callTranslateLLM(
 
       for (const model of models) {
         if (await isGroqModelCoolingDown(model)) continue;
+        const timeout = computeProviderTimeoutMs({
+          deadlineMs,
+          reserveForNextMs: geminiReserveMs,
+          maxAttemptMs: 12_000,
+        });
+        if (timeout <= 0) break;
         try {
           const body: Record<string, any> = {
             model,
@@ -231,7 +240,7 @@ async function callTranslateLLM(
             "https://api.groq.com/openai/v1/chat/completions",
             body,
             {
-              timeout: 18000,
+              timeout,
               headers: {
                 Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
                 "Content-Type": "application/json",
@@ -264,7 +273,9 @@ async function callTranslateLLM(
         purpose: "translation",
         temperature: 0.15,
         maxTokens,
-        timeoutMs: 18000,
+        timeoutMs: 14_000,
+        deadlineMs,
+        reserveForGeminiMs: geminiReserveMs,
         messages: [
           {
             role: "system",
