@@ -9,6 +9,7 @@ import {
   getAvailableAIProviders,
 } from "./ai-editorial-service.js";
 import { selectLicensedPhotoWithAI } from "./licensed-photo-sources.js";
+import { confirmSameFactBatchWithAI, DEDUPE_BATCH_SIZE, type DedupeCandidateArticle } from "./news-dedupe.js";
 import { getDailyEditorialStatus, getTodayStartBRT } from "./daily-editorial-planner.js";
 import { getEditorialSettings } from "./editorial-settings-service.js";
 import { translateSingleArticle } from "./translation-service.js";
@@ -189,6 +190,45 @@ export async function ensureDailyEditorialVideoQuota(_quota = DAILY_EDITORIAL_VI
  *   - Slots 2–3 of each shift: Most-read sections inside balanced daily pool
  *   - Slots 4–5 of each shift: Rotation across sections longest without an original article
  */
+export async function isSameFactAsRecentRedacao(
+  candidate: { title: string; description?: string; source?: string },
+  recentManual24h: DedupeCandidateArticle[],
+  options?: {
+    customChecker?: (
+      pairs: Array<{ a: DedupeCandidateArticle; b: DedupeCandidateArticle }>
+    ) => Promise<Map<number, { sameFact: boolean; reason: string }>>;
+  }
+): Promise<{ duplicate: boolean; matchedTitle?: string; reason?: string }> {
+  if (recentManual24h.length === 0) return { duplicate: false };
+  const exactHit = recentManual24h.find((r) => sameHeadline(r.title, candidate.title));
+  if (exactHit) {
+    return { duplicate: true, matchedTitle: exactHit.title, reason: "Título idêntico já publicado." };
+  }
+
+  const candObj: DedupeCandidateArticle = {
+    id: "__candidate__",
+    title: candidate.title,
+    description: candidate.description || "",
+    source: candidate.source || "Olá Carioca",
+    publishedAt: new Date().toISOString(),
+  };
+
+  for (let start = 0; start < recentManual24h.length; start += DEDUPE_BATCH_SIZE) {
+    const chunk = recentManual24h.slice(start, start + DEDUPE_BATCH_SIZE);
+    const pairs = chunk.map((r) => ({ a: r, b: candObj }));
+    const res = options?.customChecker
+      ? await options.customChecker(pairs)
+      : await confirmSameFactBatchWithAI(pairs, { deadlineMs: Date.now() + 18_000 });
+    for (let i = 0; i < chunk.length; i++) {
+      const v = res.get(i + 1);
+      if (v?.sameFact) {
+        return { duplicate: true, matchedTitle: chunk[i].title, reason: v.reason };
+      }
+    }
+  }
+  return { duplicate: false };
+}
+
 export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "manual") {
   if (!getAvailableAIProviders().defaultProvider) {
     return { skipped: true, reason: "no_ai_provider" as const };
@@ -224,9 +264,19 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
     // Load all admin rows once to extract recent manual titles (72h dedup) & all existing image URLs
     const allAdminRows = await storage.getAllNewsForAdmin();
     const seventyTwoHoursAgo = Date.now() - 72 * 60 * 60 * 1000;
+    const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
     const recentManualTitles = allAdminRows
       .filter((a) => a.isManual && new Date(a.publishedAt).getTime() >= seventyTwoHoursAgo)
       .map((a) => a.title);
+    const recentManual24h: DedupeCandidateArticle[] = allAdminRows
+      .filter((a) => a.isManual && !a.isDraft && new Date(a.publishedAt).getTime() >= twentyFourHoursAgo)
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        description: a.description || "",
+        source: a.source || "Olá Carioca",
+        publishedAt: a.publishedAt,
+      }));
 
     const usedImageUrls = allAdminRows
       .filter((a) => a.imageUrl)
@@ -310,6 +360,14 @@ export async function runDailyEditorialSlot(trigger: "startup" | "scheduled" | "
         });
         if (recentManualTitles.some(title => sameHeadline(title, candidate.title))) {
           console.log("[AI] Título já publicado. Tentando outra pauta.");
+          continue;
+        }
+        const factCheck = await isSameFactAsRecentRedacao(
+          { title: candidate.title, description: candidate.description, source: "Olá Carioca" },
+          recentManual24h
+        );
+        if (factCheck.duplicate) {
+          console.log(`⏭️  [AI] Mesmo fato já publicado nas últimas 24h ("${factCheck.matchedTitle?.slice(0, 48)}"): ${factCheck.reason || "repetido"}. Tentando outra pauta.`);
           continue;
         }
         generated = candidate;
@@ -714,13 +772,16 @@ export async function repairPendingEditorialMedia(
         stoppedEarly = true;
         break;
       }
-      // Pre-stamp lastAttemptAt BEFORE searching so a cut-off run advances to another photo next time
+      // Pre-stamp lastAttemptAt & increment attemptCount BEFORE searching so retries vary AI queries
+      const prevAttemptCount = Number((row.photoCredit as any)?.attemptCount || 0);
+      const nextAttemptCount = prevAttemptCount + 1;
       const preAttemptCredit = {
         author: row.photoCredit?.author || "Olá Carioca",
         source: row.photoCredit?.source || "Olá Carioca",
         isArchive: row.photoCredit?.isArchive ?? false,
         creditLine: row.photoCredit?.creditLine || "Arte: Olá Carioca",
         lastAttemptAt: new Date().toISOString(),
+        attemptCount: nextAttemptCount,
       };
       await db
         .update(newsArticles)
@@ -737,6 +798,7 @@ export async function repairPendingEditorialMedia(
           description: row.description || "",
           category: row.category,
           usedImageUrls,
+          attemptNumber: prevAttemptCount,
           deadlineMs,
         });
         if (!pick.imageUrl || pick.imageUrl === NEUTRAL_BRAND_IMAGE_URL || /pixabay\.com\/get\//i.test(pick.imageUrl)) {

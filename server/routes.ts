@@ -24,6 +24,7 @@ import { parseLang, translateArticlesList, translateSingleArticle, translateEven
 import { detectLangFromCountry } from "../shared/article-languages.js";
 import { getCachedEditorialVideo, DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getDailyAICallStats } from "./services/ai-provider-guard.js";
+import { hasRealCoverPhoto } from "../shared/editorial-hero.js";
 import { fetchWindyWebcams } from "./services/windy-webcams.js";
 import { runDeduplicationPass } from "./services/news-dedupe.js";
 import { articleCacheTags, editorialVideoCachePolicy, invalidateArticleCache } from "./services/editorial-cache.js";
@@ -693,20 +694,26 @@ ${editions.map(({ article, lang, url }) => `  <url>
     const limit = Math.min(20, parseInt(req.query.limit as string) || 6);
     const lang = parseLang(req.query.lang);
     try {
-      const allOriginals = await storage.getOriginalArticles(limit + 10);
+      // Fetch a wider pool so excluding guides and articles without a real cover photo still fills `limit`
+      const fetchLimit = Math.max(limit * 4, 24);
+      const allOriginals = await storage.getOriginalArticles(fetchLimit);
       const newsOriginals = allOriginals.filter(
         (a) => !(Array.isArray(a.tags) && a.tags.includes("guia-rio"))
       );
-      const originals = (newsOriginals.length > 0 ? newsOriginals : allOriginals).slice(0, limit);
+      const pool = newsOriginals.length > 0 ? newsOriginals : allOriginals;
+      // Never place empty imageUrl or og-default.png in /api/news/originals highlights (filter BEFORE slice!)
+      const withRealPhoto = pool.filter((a) => hasRealCoverPhoto(a));
       // Float front-page leads ("destaque-capa") to the top while keeping newest order
-      const sorted = [...originals].sort((a, b) => {
-        const aLead = a.tags?.includes("destaque-capa") ? 1 : 0;
-        const bLead = b.tags?.includes("destaque-capa") ? 1 : 0;
-        if (bLead !== aLead) return bLead - aLead;
-        return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
-      });
+      const sorted = [...withRealPhoto]
+        .sort((a, b) => {
+          const aLead = a.tags?.includes("destaque-capa") ? 1 : 0;
+          const bLead = b.tags?.includes("destaque-capa") ? 1 : 0;
+          if (bLead !== aLead) return bLead - aLead;
+          return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+        })
+        .slice(0, limit);
       const { articles: localized, complete } = await translateArticlesList(sorted, lang);
-      if (complete) setPublicCache(res, lang === "pt" ? 120 : 600, 1800); else setNoStoreCache(res);
+      if (complete) setPublicCache(res, lang === "pt" ? 60 : 300, 600); else setNoStoreCache(res);
       res.json(localized);
     } catch (error) {
       console.error("Error fetching original articles:", error);

@@ -45,6 +45,15 @@
    - Correções de mídia nunca alteram título, texto, data de publicação ou slug/URL das matérias.
    - Sempre salve backup da foto e do vídeo antigos antes de substituições em lote.
 
+8. **Capa sem foto, buscas de foto, lugar estrangeiro e privacidade**:
+   - Matéria com `imageUrl` vazia ou `og-default.png` **não** entra em `/api/news/originals` (filtrado **antes** do `slice`), nem no `heroPool` nem na faixa da Redação; continua publicada e volta sozinha quando ganhar foto.
+   - `heroPool` da Home exibe no máximo **1 matéria por assunto** (`selectHeroPool` em `shared/editorial-hero.ts`).
+   - Antes de publicar na Redação (`daily-editorial-runner.ts`), compare contra as matérias da Redação das últimas 24h via `isSameFactAsRecentRedacao` (`confirmSameFactBatchWithAI`); mesmo fato sem novidade relevante é pulado.
+   - Em `licensed-photo-sources.ts`, **proibido** usar as 5 primeiras palavras do título em PT, `"newspaper journalism desk"` em EN, regras com nome de matéria específica ou e-mail pessoal no `USER_AGENT` (use `"OlaCarioca/1.0 (https://olacarioca.com.br)"`).
+   - A IA cria **4 buscas PT + 4 EN** (variando por `attemptNumber` no reparo). Fallback sem IA: bairro/cidade citada + `"Rio de Janeiro"` + rua/praia/centro. Último recurso antes de `og-default.png`: foto licenciada do lugar citado como `Foto de arquivo`.
+   - Sempre passe **`alt + sourceUrl`** para `compatibleClip` / `hasForeignPlace` e `verifyMediaWithVision` (foto e vídeo). `FOREIGN_CITY_VIDEO_RE` inclui países e nacionalidades em PT e EN com equivalência bilíngue (`PLACE_EQUIVALENT_GROUPS`).
+   - O agendamento `media-repair` roda a cada **30 minutos** (`14,44 * * * *`) para recuperar fotos pendentes rapidamente.
+
 ## Ordem Permanente de IA em Todo o Site
 
 1. **Prioridade única centralizada (`server/services/ai-provider-guard.ts`)**:

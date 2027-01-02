@@ -83,7 +83,31 @@ export function localVideoScene(article: { title: string; description: string })
 }
 
 export const FOREIGN_CITY_VIDEO_RE =
-  /\b(lisbon|lisboa|oeiras|carnaxide|portugal|braga|coimbra|benfica|sporting|equador|ecuador|quito|guayaquil|rodrigo paz delgado|madrid|barcelona|spain|espanha|london|londres|emirates stadium|manchester|liverpool|paris|france|franca|berlin|munich|germany|alemanha|rome|roma|milan|turin|italy|italia|amsterdam|brussels|zurich|geneva|prague|vienna|athens|warsaw|stockholm|oslo|tokyo|japan|japao|seoul|korea|bangkok|thailand|hong kong|shanghai|beijing|china|kolkata|mumbai|delhi|india|dubai|moscow|russia|istanbul|new york|nyc|chicago|los angeles|las vegas|miami|san francisco|seattle|boston|houston|atlanta|dallas|colombia|cartagena|bogota|mexico|buenos aires|santiago|lima|toronto|sydney|singapore|cairo)\b/i;
+  /\b(lisbon|lisboa|oeiras|carnaxide|portugal|portuguese|braga|coimbra|benfica|sporting|equador|ecuador|ecuadorian|quito|guayaquil|rodrigo paz delgado|madrid|barcelona|spain|espanha|spanish|london|londres|england|english|inglaterra|ingles|stockport|uk|u\.k\.|united kingdom|reino unido|britain|british|britanico|scotland|scottish|escocia|wales|welsh|ireland|irish|irlanda|dublin|emirates stadium|manchester|liverpool|birmingham|paris|france|franca|french|berlin|munich|germany|alemanha|german|rome|roma|milan|turin|italy|italia|italian|venice|veneza|amsterdam|netherlands|holanda|dutch|brussels|belgium|belgica|zurich|geneva|switzerland|suica|prague|vienna|austria|athens|greece|grecia|warsaw|poland|polonia|polish|stockholm|sweden|suecia|oslo|norway|noruega|finland|denmark|tokyo|japan|japao|japanese|seoul|korea|coreia|bangkok|thailand|tailandia|hong kong|shanghai|beijing|china|chinese|kolkata|mumbai|delhi|india|indian|dubai|uae|moscow|russia|russian|istanbul|turkey|turquia|turkish|usa|u\.s\.|u\.s\.a\.|united states|estados unidos|american|california|san simeon|san diego|alabama|florida|texas|new york|nyc|chicago|los angeles|las vegas|miami|san francisco|seattle|boston|houston|atlanta|dallas|canada|canadian|toronto|vancouver|montreal|australia|australian|sydney|melbourne|serbia|serbian|servia|belgrade|belgrado|syria|syrian|siria|damascus|damasco|ukraine|ukrainian|ucrania|kyiv|kiev|colombia|cartagena|bogota|mexico|mexican|buenos aires|argentina|argentinian|santiago|chile|lima|peru|egypt|egito|cairo|morocco|marrocos|south africa|kenya|nigeria|singapore|vietnam|indonesia|philippines|malaysia|taiwan|pakistan|afghanistan)\b/i;
+
+const PLACE_EQUIVALENT_GROUPS: ReadonlyArray<RegExp> = [
+  /\b(reino unido|uk|u\.k\.|united kingdom|britain|british|britanico|inglaterra|england|english|ingles|london|londres|escocia|scotland|scottish|gales|wales|welsh|manchester|liverpool|stockport|emirates stadium)\b/,
+  /\b(eua|usa|u\.s\.|u\.s\.a\.|united states|estados unidos|american|americano|new york|nyc|chicago|los angeles|las vegas|miami|san francisco|seattle|boston|houston|atlanta|dallas|california|alabama|florida|texas|washington)\b/,
+  /\b(portugal|portuguese|portugues|lisbon|lisboa|oeiras|carnaxide|braga|coimbra|benfica|sporting)\b/,
+  /\b(espanha|spain|spanish|espanhol|madrid|barcelona)\b/,
+  /\b(franca|france|french|frances|paris)\b/,
+  /\b(alemanha|germany|german|alemao|berlin|munich)\b/,
+  /\b(italia|italy|italian|italiano|rome|roma|milan|turin|venice|veneza)\b/,
+  /\b(servia|serbia|serbian|belgrade|belgrado)\b/,
+  /\b(siria|syria|syrian|damascus|damasco)\b/,
+  /\b(ucrania|ukraine|ukrainian|kyiv|kiev)\b/,
+  /\b(russia|russian|moscow)\b/,
+  /\b(japao|japan|japanese|tokyo)\b/,
+  /\b(china|chinese|shanghai|beijing|hong kong)\b/,
+  /\b(india|indian|kolkata|mumbai|delhi)\b/,
+  /\b(equador|ecuador|ecuadorian|quito|guayaquil)\b/,
+  /\b(argentina|argentinian|buenos aires)\b/,
+  /\b(irlanda|ireland|irish|dublin)\b/,
+  /\b(canada|canadian|toronto|vancouver|montreal)\b/,
+  /\b(australia|australian|sydney|melbourne)\b/,
+  /\b(turquia|turkey|turkish|istanbul)\b/,
+  /\b(egito|egypt|cairo)\b/,
+];
 
 export function hasForeignPlace(topicText: string, description: string, sourceUrl = ""): boolean {
   const topic = topicText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -92,7 +116,11 @@ export function hasForeignPlace(topicText: string, description: string, sourceUr
   for (const raw of matches) {
     const place = raw.toLowerCase();
     const re = new RegExp(`\\b${place.replace(/\s+/g, "\\s+")}\\b`);
-    if (!re.test(topic)) return true;
+    if (re.test(topic)) continue;
+    // Allow bilingual country/nationality equivalents (e.g. "Reino Unido" <-> "england"/"london")
+    const group = PLACE_EQUIVALENT_GROUPS.find((g) => g.test(place));
+    if (group && group.test(topic)) continue;
+    return true;
   }
   // Check "Porto" specifically as Portuguese city (not "porto de Havana" / "aeroporto")
   if (/\bporto\b/.test(combined) && !/\bporto\b/.test(topic)) {

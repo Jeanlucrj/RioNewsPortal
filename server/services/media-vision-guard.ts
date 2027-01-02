@@ -166,7 +166,7 @@ export async function verifyMediaWithVision(
   mediaUrls: string | string[],
   article: { title: string; description: string; category: string },
   kind: "photo" | "video" = "photo",
-  options?: { metadataDescription?: string; deadlineMs?: number; skipStitch?: boolean }
+  options?: { metadataDescription?: string; deadlineMs?: number; skipStitch?: boolean; allowPlaceArchive?: boolean }
 ): Promise<VisionCheckResult> {
   const remainingMs = () => (options?.deadlineMs ? options.deadlineMs - Date.now() : 15000);
   const fail = (reason: string, framesChecked = 0): VisionCheckResult => ({
@@ -237,8 +237,9 @@ export async function verifyMediaWithVision(
         : `${framesChecked} quadro(s) deste VÍDEO (início, meio e fim)`
       : "esta FOTO de capa";
 
+  const mediaKindLabel = kind === "video" ? "do vídeo" : "da foto";
   const metaLine = options?.metadataDescription?.trim()
-    ? `\nDescrição/origem do vídeo nos metadados: ${options.metadataDescription.trim().slice(0, 220)}\n(Se essa descrição citar cidade/país que NÃO está na matéria, marque placeOk=false e score<=4!)`
+    ? `\nDescrição/origem ${mediaKindLabel} nos metadados: ${options.metadataDescription.trim().slice(0, 280)}\n(Se essa descrição ou URL citar cidade/país/nacionalidade que NÃO está na matéria, marque placeOk=false e score<=4!)`
     : "";
 
   const illustrativeRule =
@@ -252,7 +253,19 @@ export async function verifyMediaWithVision(
   * Lixo na rua = sacos de lixo ou resíduos acumulados na rua/calçada.
   * Ator / diretor de cinema = projetor, sala de cinema ou paisagem de deserto/faroeste (para western).
   * Ocorrência policial = luz de emergência/giroflex à noite sem viatura identificável como estrangeira.`
-      : "";
+      : options?.allowPlaceArchive
+      ? `\n\nREGRA DE FOTO DE ARQUIVO DO LUGAR CITADO (ÚLTIMO RECURSO):
+- Esta foto é candidata a FOTO DE ARQUIVO DO BAIRRO/CIDADE citado na matéria porque não há foto licenciada literal do fato.
+- Se mostrar CLARAMENTE o bairro/cidade real citado na matéria (ex.: Ipanema, Niterói, Méier, Vila Isabel, Copacabana), em cena neutra e positiva/cotidiana, SEM protesto político, SEM contradição e SEM outro país/cidade, dê nota 8, matchesSubject=true e placeOk=true.
+- REPROVE se mostrar protesto político, cena chocante, crime com rosto identificável, ou outro lugar/país não citado na matéria.`
+      : `\n\nREGRA DE FOTO ILUSTRATIVA / ARQUIVO DE LUGAR:
+- Foto real licenciada do bairro, cidade ou local EXATAMENTE citado na matéria (ex.: rua, praça ou orla de Ipanema, Niterói, Méier, Vila Isabel) vale como foto de arquivo ilustrativa (nota >= 8, matchesSubject=true, placeOk=true) quando não houver contradição com o fato noticiado.
+- NÃO aprove foto de crime/polícia que mostre rosto de pessoa identificável.
+- Se a foto for de outro país/cidade não citado na matéria (verifique imagem, placas em inglês e URL/metadados), REPROVE (placeOk=false, score<=4).`;
+
+  const scoreRuleLine = options?.allowPlaceArchive
+    ? `4. Nota de fidelidade de 0 a 10 ("score"). Para foto de arquivo real e neutra do lugar citado sem contradição, dê score=8, matchesSubject=true, placeOk=true e approved=true.`
+    : `4. Nota de fidelidade de 0 a 10 ("score"). Só dê >= 8 se realmente ilustrar o assunto sem erros.`;
 
   const prompt = `Você é um editor-chefe de fotojornalismo RIGOROSO avaliando ${frameDesc} para a matéria abaixo.
 
@@ -265,7 +278,7 @@ Responda objetivamente:
 1. O que aparece visualmente ("description").
 2. Se mostra claramente o assunto da notícia ("matchesSubject": true/false).
 3. Se o lugar/contexto NÃO contradiz a notícia ("placeOk": true/false).
-4. Nota de fidelidade de 0 a 10 ("score"). Só dê >= 8 se realmente ilustrar o assunto sem erros.
+${scoreRuleLine}
 
 REPROVE (matchesSubject=false ou placeOk=false e score <= 5) se QUALQUER quadro mostrar:
 - Outro assunto ou cena desconexa (ex.: praia em notícia de trânsito/Copacabana/Réveillon; galeria de arte em filme/série; bar vazio para festa; homicídio/sangue para apreensão de drogas).

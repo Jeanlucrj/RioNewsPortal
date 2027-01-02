@@ -1,4 +1,5 @@
 import { articleHref } from "@shared/article-languages";
+import { hasRealCoverPhoto, selectHeroPool } from "@shared/editorial-hero";
 import { currentEntries } from "@shared/guides";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
@@ -98,19 +99,18 @@ export default function Home() {
     }
   }, [page, totalPages, lang]);
 
-  // Hero pool: ALWAYS prioritize Redação original articles so RSS volume never hides them
-  const heroPool = page === 1
-    ? (originals.length > 0
-        ? originals.slice(0, 5)
-        : [
-            ...news.filter(a => (a.isManual || a.source === "Olá Carioca" || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
-            ...news.filter(a => (a.isManual || a.source === "Olá Carioca" || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
-            ...news.filter(a => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual),
-          ].slice(0, 5))
-    : [];
+  // Hero pool: ALWAYS prioritize Redação original articles WITH real cover photos, max 1 per topic
+  const heroCandidates = originals.length > 0
+    ? [...originals.filter(hasRealCoverPhoto), ...news.filter(hasRealCoverPhoto)]
+    : [
+        ...news.filter(a => (a.isManual || a.source === "Olá Carioca" || a.source === "Diário do Carioca") && a.tags?.includes("destaque-capa")),
+        ...news.filter(a => (a.isManual || a.source === "Olá Carioca" || a.source === "Diário do Carioca") && !a.tags?.includes("destaque-capa")),
+        ...news.filter(a => a.source !== "Olá Carioca" && a.source !== "Diário do Carioca" && !a.isManual),
+      ].filter(hasRealCoverPhoto);
+  const heroPool = page === 1 ? selectHeroPool(heroCandidates, 5) : [];
   const featuredNews = heroPool[heroIndex % Math.max(heroPool.length, 1)];
   const newsroomStrip = page === 1
-    ? originals.filter(a => a.id !== featuredNews?.id).slice(0, 3)
+    ? originals.filter(a => a.id !== featuredNews?.id && hasRealCoverPhoto(a)).slice(0, 3)
     : [];
   const shownIds = new Set([
     ...(featuredNews ? [featuredNews.id] : []),

@@ -67,7 +67,7 @@
       "function": "api/schedules/daily-editorial"
     },
     "media-repair": {
-      "schedule": "30 */2 * * *",
+      "schedule": "14,44 * * * *",
       "timezone": "America/Sao_Paulo",
       "function": "api/schedules/media-repair"
     }

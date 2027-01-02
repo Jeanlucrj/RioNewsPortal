@@ -3,8 +3,20 @@ import { verifyMediaWithVision } from "./media-vision-guard.js";
 import { compatibleClip } from "./editorial-media.js";
 import { normalizeImageKey } from "./stock-image-service.js";
 
+import { geminiJson } from "./gemini.js";
+import {
+  callCloudflareText,
+  extractJsonString,
+  getCloudflareConfig,
+  isCloudflareBudgetAvailable,
+  isGroqModelCoolingDown,
+  recordAICall,
+  recordGroqModelCooldown,
+  selectProviderOrder,
+} from "./ai-provider-guard.js";
+
 export const NEUTRAL_BRAND_IMAGE_URL = "https://olacarioca.com.br/og-default.png";
-const USER_AGENT = "OlaCarioca/1.0 (https://olacarioca.com.br; jeanluiz38@gmail.com)";
+export const USER_AGENT = "OlaCarioca/1.0 (https://olacarioca.com.br)";
 
 export interface LicensedPhotoCandidate {
   url: string;
@@ -165,9 +177,82 @@ export function canPublishPhotoWithCredit(
   return false;
 }
 
+const RIO_PLACES: ReadonlyArray<{ re: RegExp; label: string; isNiteroi?: boolean; isBeach?: boolean }> = [
+  { re: /\bniteroi\b/, label: "Niterói", isNiteroi: true },
+  { re: /\bicarai\b/, label: "Praia de Icaraí Niterói", isNiteroi: true, isBeach: true },
+  { re: /\bcamboinhas\b/, label: "Camboinhas Niterói", isNiteroi: true, isBeach: true },
+  { re: /\bcaminho niemeyer\b/, label: "Caminho Niemeyer Niterói", isNiteroi: true },
+  { re: /\bsao goncalo\b/, label: "São Gonçalo RJ" },
+  { re: /\bmarica\b/, label: "Maricá RJ" },
+  { re: /\bitaborai\b/, label: "Itaboraí RJ" },
+  { re: /\brio bonito\b/, label: "Rio Bonito RJ" },
+  { re: /\btangua\b/, label: "Tanguá RJ" },
+  { re: /\bipanema\b/, label: "Ipanema", isBeach: true },
+  { re: /\bcopacabana\b/, label: "Copacabana", isBeach: true },
+  { re: /\bleblon\b/, label: "Leblon", isBeach: true },
+  { re: /\bbarra da tijuca\b/, label: "Barra da Tijuca", isBeach: true },
+  { re: /\brecreio\b/, label: "Recreio dos Bandeirantes", isBeach: true },
+  { re: /\bmaracana\b/, label: "Maracanã" },
+  { re: /\bnilton santos\b|\bengenhao\b/, label: "Estádio Nilton Santos" },
+  { re: /\bsao januario\b/, label: "São Januário" },
+  { re: /\bvila isabel\b/, label: "Vila Isabel" },
+  { re: /\bmeier\b/, label: "Méier" },
+  { re: /\btijuca\b/, label: "Tijuca" },
+  { re: /\blapa\b/, label: "Lapa" },
+  { re: /\bmadureira\b/, label: "Madureira" },
+  { re: /\bbotafogo\b/, label: "Botafogo" },
+  { re: /\bgaleao\b/, label: "Aeroporto Internacional do Galeão" },
+  { re: /\bsantos dumont\b/, label: "Aeroporto Santos Dumont" },
+  { re: /\bcentro do rio\b|\bcinelandia\b|\blargo da carioca\b/, label: "Centro Rio de Janeiro" },
+  { re: /\bbr[- ]?101\b/, label: "BR-101 Rio de Janeiro" },
+];
+
 /**
- * Builds Portuguese queries for Agência Brasil / Wikimedia Commons (preferring RJ landmarks)
- * and English queries for Pexels fallback.
+ * Extracts cited RJ neighborhood/city fallback queries (used when AI query generation
+ * fails AND as the last-resort archive place photo before falling back to og-default.png).
+ */
+export function buildPlaceFallbackQueries(article: {
+  title: string;
+  description?: string;
+}): { pt: string[]; en: string[]; placeLabel: string | null } {
+  const norm = `${article.title || ""} ${article.description || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  const hit = RIO_PLACES.find((p) => p.re.test(norm));
+  if (hit) {
+    if (hit.isNiteroi) {
+      return {
+        pt: [`${hit.label}`, "Niterói RJ", "Niterói centro rua"],
+        en: ["niteroi guanabara bay brazil", "niteroi city street"],
+        placeLabel: hit.label,
+      };
+    }
+    if (hit.isBeach) {
+      return {
+        pt: [`${hit.label} Rio de Janeiro rua`, `${hit.label} Rio de Janeiro praia`, `${hit.label} Rio de Janeiro`],
+        en: [`${hit.label.toLowerCase()} rio de janeiro street`, `${hit.label.toLowerCase()} rio de janeiro`],
+        placeLabel: hit.label,
+      };
+    }
+    return {
+      pt: [`${hit.label} Rio de Janeiro`, `${hit.label} Rio de Janeiro rua`, `${hit.label} Rio de Janeiro centro`],
+      en: [`${hit.label.toLowerCase()} rio de janeiro`, "rio de janeiro street daytime"],
+      placeLabel: hit.label,
+    };
+  }
+
+  return {
+    pt: ["Rio de Janeiro rua centro", "Rio de Janeiro cidade"],
+    en: ["rio de janeiro street city", "brazil urban street"],
+    placeLabel: null,
+  };
+}
+
+/**
+ * Pure THEMATIC PT + EN queries by general editorial subject ONLY.
+ * NO article titles, NO people names, NO "first 5 words of title", NO "newspaper journalism desk".
  */
 export function buildLicensedPhotoQueries(article: {
   title: string;
@@ -178,6 +263,7 @@ export function buildLicensedPhotoQueries(article: {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+  const cat = (article.category || "").toLowerCase();
 
   if (/\bmaracana\b/.test(norm)) {
     return {
@@ -187,13 +273,13 @@ export function buildLicensedPhotoQueries(article: {
   }
   if (/\bnilton santos\b|\bengenhao\b/.test(norm)) {
     return {
-      pt: ["Estádio Nilton Santos Engenhão Rio", "Estádio Nilton Santos"],
+      pt: ["Estádio Nilton Santos Rio", "Estádio Nilton Santos"],
       en: ["nilton santos stadium rio de janeiro"],
     };
   }
   if (/\bsao januario\b/.test(norm)) {
     return {
-      pt: ["Estádio São Januário Vasco", "São Januário"],
+      pt: ["Estádio São Januário", "São Januário Rio de Janeiro"],
       en: ["sao januario stadium rio"],
     };
   }
@@ -209,42 +295,6 @@ export function buildLicensedPhotoQueries(article: {
       en: ["highway road green mountains brazil"],
     };
   }
-  if (/\bniteroi\b/.test(norm) && /\bturismo|iptu|hoteis|lei\b/.test(norm)) {
-    return {
-      pt: ["Niterói MAC Boa Viagem", "Niterói praia"],
-      en: ["niteroi guanabara bay"],
-    };
-  }
-  if (/\bicarai\b/.test(norm) && /\bgospel|show|celebra|musica\b/.test(norm)) {
-    return {
-      pt: ["show palco luzes noite", "Praia de Icaraí Niterói"],
-      en: ["outdoor concert stage lights night"],
-    };
-  }
-  if (/\bcamboinhas\b|\belefante[- ]marinho\b/.test(norm)) {
-    return {
-      pt: ["elefante marinho praia", "Praia de Camboinhas Niterói"],
-      en: ["elephant seal beach sand"],
-    };
-  }
-  if (/\bvila isabel\b/.test(norm) && /\bdemolicao|casarao|ecoponto\b/.test(norm)) {
-    return {
-      pt: ["demolição prédio escavadeira", "Vila Isabel Rio de Janeiro"],
-      en: ["excavator demolishing old building"],
-    };
-  }
-  if (/\bvila isabel\b/.test(norm) && /\blixo|coleta|entulho\b/.test(norm)) {
-    return {
-      pt: ["acúmulo de lixo rua Rio de Janeiro", "coleta de lixo urbana"],
-      en: ["garbage bags street sidewalk"],
-    };
-  }
-  if (/\bmeier\b/.test(norm)) {
-    return {
-      pt: ["Méier Rio de Janeiro", "calçada comércio Rio de Janeiro"],
-      en: ["city sidewalk urban street"],
-    };
-  }
   if (/\bcarnaval\b/.test(norm)) {
     return {
       pt: ["Carnaval Rio de Janeiro Sapucaí", "Sambódromo Marquês de Sapucaí"],
@@ -257,46 +307,82 @@ export function buildLicensedPhotoQueries(article: {
       en: ["fireworks beach night rio de janeiro"],
     };
   }
-  if (/\bcet[- ]rio|transito|corrida vera cruz\b/.test(norm)) {
+  if (/\bbasquete|basketball|nbb|nba\b/.test(norm)) {
     return {
-      pt: ["trânsito Rio de Janeiro CET-Rio", "operação de trânsito"],
-      en: ["traffic cones asphalt road"],
+      pt: ["basquete quadra cesta", "bola de basquete"],
+      en: ["basketball hoop indoor court", "basketball ball court"],
     };
   }
-  if (/\bhemodialise|hospital|clinica\b/.test(norm)) {
+  if (/\bfutebol|brasileirao|copinha|libertadores|gols?|zagueiro|atacante|goleiro|serie\s+[abcd]\b/.test(norm)) {
     return {
-      pt: ["hemodiálise hospital equipamento", "sala hospitalar moderna"],
-      en: ["dialysis machine hospital room"],
+      pt: ["bola futebol gramado estádio", "campo de futebol vazio"],
+      en: ["soccer ball green grass", "soccer goal net stadium"],
     };
   }
-  if (/\bgaleao|aeroporto\b/.test(norm) && /\bcocaina|droga|apreend|preso\b/.test(norm)) {
+  if (/\btransito|cet[- ]rio|interdic|faixas? reversive|onibus|metro|brt\b/.test(norm)) {
     return {
-      pt: ["Aeroporto Internacional do Galeão", "bagagem raio-x aeroporto"],
-      en: ["airport luggage security scanner"],
+      pt: ["trânsito avenida carros Rio de Janeiro", "operação de trânsito urbana"],
+      en: ["city traffic avenue cars", "urban bus street"],
     };
   }
-  if (/\bsamambaia|homicidio|balead|fuzil|granada|acao da pm\b/.test(norm)) {
+  if (/\blixo|coleta de lixo|gari|entulho|residuos?\b/.test(norm)) {
     return {
-      pt: ["operação policial viatura noite", "polícia segurança"],
-      en: ["police siren lights night"],
+      pt: ["coleta de lixo urbana", "acúmulo de lixo rua"],
+      en: ["garbage bags street sidewalk", "garbage truck collection"],
     };
   }
-  if (/\btrump|congresso|eua\b/.test(norm) && !/\bcuba|havana\b/.test(norm)) {
+  if (/\bsaude|hospital|hemodialise|clinica|vacina|sus|upa\b/.test(norm)) {
+    return {
+      pt: ["atendimento hospitalar equipamento", "hospital público saúde"],
+      en: ["hospital medical room equipment", "clinic health care"],
+    };
+  }
+  if (/\bpolicia|preso|prisao|detido|apreend|droga|cocaina|fuzil|homicidio|crime|assalto\b/.test(norm)) {
+    return {
+      pt: ["operação policial viatura noite", "polícia segurança pública"],
+      en: ["emergency flashing lights night", "police beacon light dark"],
+    };
+  }
+  if (/\bfilme|cinema|cineasta|streaming|thriller|estreia nos cinemas\b/.test(norm)) {
+    return {
+      pt: ["sala de cinema poltronas", "cinema projeção"],
+      en: ["empty cinema seats dark", "movie theater screen"],
+    };
+  }
+  if (/\bshow|concert|festival de musica|palco\b/.test(norm) || cat === "shows") {
+    return {
+      pt: ["palco show luzes noite", "show ao vivo plateia"],
+      en: ["concert stage lights night", "live music crowd stage"],
+    };
+  }
+  if (/\bsuco|restaurante|culinaria|gastronomia|prato|cafe|padaria\b/.test(norm) || cat === "gastronomia") {
+    return {
+      pt: ["gastronomia mesa prato", "cozinha restaurante"],
+      en: ["restaurant food table", "fresh drink glass"],
+    };
+  }
+  if (/\beua|estados unidos|trump|congresso americano|washington\b/.test(norm) && !/\bira\b|\bcuba\b/.test(norm)) {
     return {
       pt: ["Capitólio Estados Unidos Washington", "Congresso dos Estados Unidos"],
       en: ["us capitol building washington dc"],
     };
   }
-  if (/\bcuba|havana\b/.test(norm)) {
+  if (/\bira\b|\bteera\b|\biran\b/.test(norm)) {
     return {
-      pt: ["Havana Cuba porto", "bandeira de Cuba Havana"],
-      en: ["havana cuba harbor coast"],
+      pt: ["Teerã Irã cidade", "Irã bandeira diplomacia"],
+      en: ["tehran iran skyline night", "iran flag diplomacy"],
     };
   }
   if (/\bisrael|netanyahu|jerusalem\b/.test(norm)) {
     return {
-      pt: ["Jerusalém Israel", "Israel gabinete"],
-      en: ["jerusalem skyline dusk"],
+      pt: ["Jerusalém Israel", "Israel cidade"],
+      en: ["jerusalem skyline dusk", "jerusalem old city"],
+    };
+  }
+  if (/\bcuba|havana\b/.test(norm)) {
+    return {
+      pt: ["Havana Cuba", "bandeira de Cuba"],
+      en: ["havana cuba coast", "havana street cuba"],
     };
   }
   if (/\bhezbollah|libano|beirute\b/.test(norm)) {
@@ -305,32 +391,154 @@ export function buildLicensedPhotoQueries(article: {
       en: ["beirut lebanon city"],
     };
   }
-  if (/\bfilme|cinema|tigre de papel|thriller\b/.test(norm)) {
-    return {
-      pt: ["sala de cinema poltronas", "cinema projeção"],
-      en: ["empty red cinema seats dark"],
-    };
+
+  // Fallback by cited RJ neighborhood/city + street/beach/center (never first 5 title words or "newspaper desk")
+  const place = buildPlaceFallbackQueries(article);
+  return { pt: place.pt, en: place.en };
+}
+
+/**
+ * Generates 4 concise PT + 4 EN photo search queries (subject, object, place)
+ * using the centralized AI order: Groq -> Cloudflare -> Gemini.
+ * Varies search angles when `attemptNumber > 0`.
+ */
+export async function generateLicensedPhotoQueriesWithAI(
+  article: { title: string; description?: string; category?: string },
+  options?: { deadlineMs?: number; attemptNumber?: number }
+): Promise<{ pt: string[]; en: string[] } | null> {
+  const deadlineMs = options?.deadlineMs ?? Date.now() + 18_000;
+  if (deadlineMs - Date.now() < 3_000) return null;
+
+  const attempt = Math.max(0, options?.attemptNumber ?? 0);
+  const varyNote =
+    attempt > 0
+      ? `\nTentativa #${attempt + 1}: gere buscas DIFERENTES e mais amplas sobre o assunto/objeto/local (evite repetir os termos mais óbvios da primeira tentativa).`
+      : "";
+
+  const system =
+    'Você é editor de fotografia jornalística. Responda APENAS JSON válido: {"pt":["...","...","...","..."],"en":["...","...","...","..."]}.';
+  const prompt = `Crie 4 buscas curtas em PORTUGUÊS (para Agência Brasil e Wikimedia Commons) e 4 buscas curtas em INGLÊS (para Pexels) para ilustrar a matéria abaixo.
+
+Título: ${article.title}
+Lead: ${(article.description || "").slice(0, 260)}
+Categoria: ${article.category || "geral"}${varyNote}
+
+Regras:
+- Cada busca deve ter 2 a 5 palavras concretas: assunto, objeto ou lugar citado.
+- PROIBIDO termos genéricos como "newspaper", "journalism desk", "notebook", "breaking news".
+- Se a matéria citar bairro/cidade do Brasil (ex.: Ipanema, Copacabana, Niterói, Méier, Vila Isabel), inclua buscas do lugar + rua/praia/prédio.
+- Em matéria de crime/morte, use cenas neutras (local, fachada, viatura/giroflex sem identificar país estrangeiro), nunca rostos de desconhecidos.`;
+
+  const cfOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("video-text"));
+  const order = selectProviderOrder({
+    hasGroq: Boolean(process.env.GROQ_API_KEY),
+    hasCloudflare: cfOk,
+    hasGemini: Boolean(process.env.GEMINI_API_KEY),
+    cloudflareNeuronsToday: cfOk ? 0 : 9500,
+    purpose: "video-text",
+  });
+
+  const parseResult = (raw: string): { pt: string[]; en: string[] } | null => {
+    try {
+      const cleaned = extractJsonString(raw);
+      if (!cleaned) return null;
+      const obj = JSON.parse(cleaned) as { pt?: unknown; en?: unknown };
+      const cleanArr = (val: unknown) =>
+        Array.isArray(val)
+          ? Array.from(
+              new Set(
+                val
+                  .map((q) => String(q || "").trim())
+                  .filter((q) => q.length >= 3 && q.length <= 60 && !/newspaper|journalism desk|notebook/i.test(q))
+              )
+            ).slice(0, 4)
+          : [];
+      const pt = cleanArr(obj.pt);
+      const en = cleanArr(obj.en);
+      return pt.length > 0 || en.length > 0 ? { pt, en } : null;
+    } catch {
+      return null;
+    }
+  };
+
+  for (const provider of order) {
+    const left = deadlineMs - Date.now();
+    if (left < 2_500) break;
+
+    if (provider === "groq") {
+      const models = Array.from(new Set([process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b", "openai/gpt-oss-120b"]));
+      for (const model of models) {
+        if (await isGroqModelCoolingDown(model)) continue;
+        const tLeft = deadlineMs - Date.now();
+        if (tLeft < 2_500) break;
+        try {
+          const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+            method: "POST",
+            signal: AbortSignal.timeout(Math.min(7_500, tLeft)),
+            headers: {
+              Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model,
+              temperature: attempt > 0 ? 0.4 : 0.15,
+              max_tokens: 350,
+              reasoning_effort: "low",
+              response_format: { type: "json_object" },
+              messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
+            }),
+          });
+          if (r.ok) {
+            const j: any = await r.json();
+            const parsed = parseResult(j?.choices?.[0]?.message?.content || "");
+            if (parsed) {
+              await recordAICall("groq", model, "video-text", true);
+              return parsed;
+            }
+            await recordAICall("groq", model, "video-text", false);
+          } else {
+            const eb = await r.text().catch(() => "");
+            await recordAICall("groq", model, "video-text", false);
+            if (r.status === 429) await recordGroqModelCooldown(model, r.headers.get("retry-after"), 429, eb);
+          }
+        } catch {
+          await recordAICall("groq", model, "video-text", false);
+        }
+      }
+      continue;
+    }
+
+    if (provider === "cloudflare") {
+      const cfOut = await callCloudflareText({
+        purpose: "video-text",
+        temperature: attempt > 0 ? 0.4 : 0.15,
+        maxTokens: 320,
+        timeoutMs: Math.min(8_000, left),
+        messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
+      });
+      const parsed = cfOut ? parseResult(cfOut.content) : null;
+      if (parsed) return parsed;
+      continue;
+    }
+
+    if (provider === "gemini") {
+      try {
+        const raw = await geminiJson(prompt, system);
+        const parsed = parseResult(raw);
+        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "video-text", Boolean(parsed));
+        if (parsed) return parsed;
+      } catch {
+        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "video-text", false);
+      }
+    }
   }
-  if (/\bmelancia|gengibre|suco\b/.test(norm)) {
-    return {
-      pt: ["suco de melancia copo", "melancia fresca"],
-      en: ["watermelon juice glass"],
-    };
-  }
-  if (/\bprf\b/.test(norm)) {
-    return {
-      pt: ["Polícia Rodoviária Federal viatura", "PRF rodovia"],
-      en: ["highway patrol road"],
-    };
-  }
-  if (/\bbasquete|nbb|nba|\d{2,3}\s*(?:a|x)\s*\d{2,3}\b/.test(norm)) {
-    return {
-      pt: ["basquete quadra cesta", "bola de basquete"],
-      en: ["basketball hoop indoor court"],
-    };
-  }
-  const cleanTitle = (article.title || "").replace(/[^a-zA-Z0-9À-ÿ\s-]/g, " ").split(/\s+/).slice(0, 5).join(" ").trim();
-  return { pt: cleanTitle ? [cleanTitle] : ["Rio de Janeiro"], en: ["newspaper journalism desk"] };
+  return null;
+}
+
+function rotateArray<T>(items: T[], offset: number): T[] {
+  if (items.length <= 1 || offset <= 0) return items;
+  const k = offset % items.length;
+  return [...items.slice(k), ...items.slice(0, k)];
 }
 
 async function fetchWithRetry(url: string, init: RequestInit = {}, attempts = 2): Promise<Response> {
@@ -580,7 +788,9 @@ export async function selectLicensedPhotoWithAI(input: {
   usedImageUrls?: string[];
   enQueries?: string[];
   ptQueries?: string[];
+  attemptNumber?: number;
   deadlineMs?: number;
+  skipAIQueries?: boolean;
 }): Promise<{
   imageUrl: string;
   credit: PhotoCredit | null;
@@ -591,22 +801,44 @@ export async function selectLicensedPhotoWithAI(input: {
   const usedKeys = new Set<string>(
     (input.usedImageUrls || []).map((u) => normalizeImageKey(u)).filter(Boolean)
   );
+  const attemptNumber = Math.max(0, input.attemptNumber ?? 0);
+  const needsAIQueries =
+    !input.skipAIQueries &&
+    ((input.ptQueries?.length ?? 0) < 2 || (input.enQueries?.length ?? 0) < 2 || attemptNumber > 0);
+  const aiQ = needsAIQueries
+    ? await generateLicensedPhotoQueriesWithAI(input, { deadlineMs: input.deadlineMs, attemptNumber })
+    : null;
   const autoQ = buildLicensedPhotoQueries(input);
-  const ptQueries = Array.from(new Set([...(input.ptQueries || []), ...autoQ.pt])).slice(0, 3);
-  const enQueries = Array.from(new Set([...(input.enQueries || []), ...autoQ.en])).slice(0, 3);
+  const placeQ = buildPlaceFallbackQueries(input);
+
+  const ptQueries = rotateArray(
+    Array.from(new Set([...(aiQ?.pt || []), ...(input.ptQueries || []), ...autoQ.pt])),
+    attemptNumber
+  ).slice(0, 6);
+  const enQueries = rotateArray(
+    Array.from(new Set([...(aiQ?.en || []), ...(input.enQueries || []), ...autoQ.en])),
+    attemptNumber
+  ).slice(0, 6);
   const topic = `${input.title} ${input.description}`;
 
   const pastDeadline = () => Boolean(input.deadlineMs && Date.now() >= input.deadlineMs);
-  const tryCandidates = async (candidates: LicensedPhotoCandidate[]) => {
+  const tryCandidates = async (
+    candidates: LicensedPhotoCandidate[],
+    maxChecks = 4,
+    allowPlaceArchive = false
+  ) => {
+    let checked = 0;
     for (const c of candidates) {
-      if (pastDeadline()) return null;
+      if (pastDeadline() || checked >= maxChecks) return null;
       if (!canPublishPhotoWithCredit(c.url, c.credit)) continue;
-      if (!compatibleClip(topic, c.alt)) continue;
+      if (!compatibleClip(topic, c.alt, c.credit.sourceUrl || "")) continue;
+      checked++;
+      const metaDesc = `${c.alt || ""} ${c.credit.sourceUrl || ""}`.trim();
       const vision = await verifyMediaWithVision(
         c.url,
         { title: input.title, description: input.description, category: input.category },
         "photo",
-        { deadlineMs: input.deadlineMs }
+        { metadataDescription: metaDesc, deadlineMs: input.deadlineMs, allowPlaceArchive }
       );
       if (vision.approved) {
         return {
@@ -622,31 +854,52 @@ export async function selectLicensedPhotoWithAI(input: {
     return null;
   };
 
-  // 1) Agência Brasil
+  // 1) Agência Brasil (cap checks so Wikimedia Commons & Pexels always get a turn within 60s)
+  let abChecks = 0;
   for (const q of ptQueries) {
-    if (pastDeadline()) break;
+    if (pastDeadline() || abChecks >= 4) break;
     const cands = await searchAgenciaBrasilPhotos(q, usedKeys, 4);
-    const hit = await tryCandidates(cands);
+    const remaining = Math.max(0, 4 - abChecks);
+    const hit = await tryCandidates(cands, remaining);
     if (hit) return hit;
+    abChecks += Math.min(cands.length, remaining);
   }
 
-  // 2) Wikimedia Commons
+  // 2) Wikimedia Commons (great for RJ neighborhoods & Niterói landmarks)
+  let wikiChecks = 0;
   for (const q of ptQueries) {
-    if (pastDeadline()) break;
+    if (pastDeadline() || wikiChecks >= 5) break;
     const cands = await searchWikimediaCommonsPhotos(q, usedKeys, 5);
-    const hit = await tryCandidates(cands);
+    const remaining = Math.max(0, 5 - wikiChecks);
+    const hit = await tryCandidates(cands, remaining);
     if (hit) return hit;
+    wikiChecks += Math.min(cands.length, remaining);
   }
 
   // 3) Pexels fallback
+  let pxChecks = 0;
   for (const q of enQueries) {
-    if (pastDeadline()) break;
+    if (pastDeadline() || pxChecks >= 5) break;
     const cands = await searchPexelsLicensedPhotos(q, usedKeys, 5);
-    const hit = await tryCandidates(cands);
+    const remaining = Math.max(0, 5 - pxChecks);
+    const hit = await tryCandidates(cands, remaining);
     if (hit) return hit;
+    pxChecks += Math.min(cands.length, remaining);
   }
 
-  // 4) Neutral Olá Carioca brand card (never blocks publishing)
+  // 4) Last resort before og-default.png: licensed archive photo of the cited neighborhood/city
+  if (!pastDeadline() && placeQ.placeLabel) {
+    const placeArchiveQueries = placeQ.pt.slice(0, 2);
+    for (const q of placeArchiveQueries) {
+      if (pastDeadline()) break;
+      const hitWiki = await tryCandidates(await searchWikimediaCommonsPhotos(q, usedKeys, 5), 3, true);
+      if (hitWiki) return hitWiki;
+      const hitAb = await tryCandidates(await searchAgenciaBrasilPhotos(q, usedKeys, 3), 2, true);
+      if (hitAb) return hitAb;
+    }
+  }
+
+  // 5) Neutral Olá Carioca brand card (never blocks publishing)
   return {
     imageUrl: NEUTRAL_BRAND_IMAGE_URL,
     credit: {
