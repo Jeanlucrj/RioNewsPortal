@@ -13,21 +13,54 @@ const OVERLAY_LABELS: Record<Overlay, Record<string, string>> = {
   waves: { pt: "Ondas", en: "Waves", es: "Olas", it: "Onde", fr: "Vagues", ru: "Волны", zh: "海浪", hi: "लहरें" },
 };
 
-const TITLES: Record<string, { title: string; subtitle: string; badge: string }> = {
+const TITLES: Record<string, { title: string; subtitle: string; badge: string; by: string }> = {
   pt: {
     title: "Radar do Tempo no Rio",
     subtitle: "Mapa interativo em tempo real de chuva, vento, temperatura e ondas.",
     badge: "Ao vivo",
+    by: "Mapa meteorológico por Windy.com",
   },
   en: {
     title: "Rio Weather Radar",
     subtitle: "Interactive real-time map for rain, wind, temperature and waves.",
     badge: "Live",
+    by: "Weather map by Windy.com",
   },
   es: {
     title: "Radar del Tiempo en Río",
     subtitle: "Mapa interactivo en tiempo real de lluvia, viento, temperatura y olas.",
     badge: "En vivo",
+    by: "Mapa meteorológico por Windy.com",
+  },
+  it: {
+    title: "Radar Meteo di Rio",
+    subtitle: "Mappa interattiva in tempo reale di pioggia, vento, temperatura e onde.",
+    badge: "In diretta",
+    by: "Mappa meteo di Windy.com",
+  },
+  fr: {
+    title: "Radar Météo de Rio",
+    subtitle: "Carte interactive en temps réel de pluie, vent, température et vagues.",
+    badge: "En direct",
+    by: "Carte météo par Windy.com",
+  },
+  ru: {
+    title: "Погодный радар Рио",
+    subtitle: "Интерактивная карта дождя, ветра, температуры и волн в реальном времени.",
+    badge: "Онлайн",
+    by: "Карта погоды от Windy.com",
+  },
+  zh: {
+    title: "里约天气雷达",
+    subtitle: "实时互动降雨、风速、气温和海浪地图。",
+    badge: "实时",
+    by: "气象地图由 Windy.com 提供",
+  },
+  hi: {
+    title: "रियो मौसम रडार",
+    subtitle: "बारिश, हवा, तापमान और लहरों का रीयल-टाइम इंटरैक्टिव मानचित्र।",
+    badge: "लाइव",
+    by: "मौसम मानचित्र: Windy.com",
   },
 };
 
@@ -152,7 +185,7 @@ export function RioWeatherRadar({ compact = false }: { compact?: boolean }) {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 hover:text-primary transition-colors underline underline-offset-2"
         >
-          Weather map by Windy.com
+          {copy.by}
           <ExternalLink className="h-3 w-3" />
         </a>
       </div>
