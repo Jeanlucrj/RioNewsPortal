@@ -5,6 +5,8 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { DailyVenue, useDining } from "@/components/dining-guide";
+import { RioWeatherRadar } from "@/components/rio-weather-radar";
+import { WindyWebcamsStrip } from "@/components/windy-webcams-strip";
 import { RevealOnScroll } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -137,6 +139,16 @@ export default function Category() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          {category === "cidade" && page === 1 && (
+            <div className="mb-8">
+              <RioWeatherRadar compact />
+            </div>
+          )}
+          {category === "internacional" && page === 1 && (
+            <div className="mb-8">
+              <WindyWebcamsStrip defaultScope="world" maxItems={4} />
+            </div>
+          )}
           {/* Filter bar */}
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">

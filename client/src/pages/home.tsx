@@ -7,6 +7,8 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { NewsCard } from "@/components/news-card";
 import { EventCard } from "@/components/event-card";
+import { RioWeatherRadar } from "@/components/rio-weather-radar";
+import { WindyWebcamsStrip } from "@/components/windy-webcams-strip";
 import { RevealOnScroll, EditorialVideoLayer, isNewsroomArticle } from "@/components/cinematic-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -479,6 +481,17 @@ export default function Home() {
                       </RevealOnScroll>
                     ))}
                   </div>
+                </RevealOnScroll>
+              </section>
+            )}
+            {/* Rio Weather Radar & World/RJ Webcams (Windy free tier with mandatory attribution) */}
+            {page === 1 && (
+              <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-border/60 space-y-10">
+                <RevealOnScroll>
+                  <RioWeatherRadar />
+                </RevealOnScroll>
+                <RevealOnScroll delayMs={80}>
+                  <WindyWebcamsStrip defaultScope="world" maxItems={8} />
                 </RevealOnScroll>
               </section>
             )}

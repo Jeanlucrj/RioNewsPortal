@@ -24,6 +24,7 @@ import { parseLang, translateArticlesList, translateSingleArticle, translateEven
 import { detectLangFromCountry } from "../shared/article-languages.js";
 import { getCachedEditorialVideo, DAILY_EDITORIAL_VIDEO_QUOTA, cachePhotoOnlyDecision, resolveAndCacheEditorialVideo } from "./services/stock-video-service.js";
 import { getDailyAICallStats } from "./services/ai-provider-guard.js";
+import { fetchWindyWebcams } from "./services/windy-webcams.js";
 import { runDeduplicationPass } from "./services/news-dedupe.js";
 import { articleCacheTags, editorialVideoCachePolicy, invalidateArticleCache } from "./services/editorial-cache.js";
 import { getEditorialSettings, saveEditorialSettings } from "./services/editorial-settings-service.js";
@@ -613,6 +614,24 @@ ${editions.map(({ article, lang, url }) => `  <url>
       const total = all.length;
       const { articles: localized } = await translateArticlesList(all.slice(offset, offset + limit), lang);
       res.json({ news: localized, total, page, limit, lang });
+    }
+  });
+
+  // Windy Webcams API v3 (server-side proxy with 5-min cache < 10-min signed URL TTL)
+  app.get("/api/webcams", async (req, res) => {
+    const scope = req.query.scope === "rj" ? "rj" : "world";
+    try {
+      const payload = await fetchWindyWebcams(scope);
+      setPublicCache(res, payload.webcams.length > 0 ? 300 : 60, 60);
+      res.json(payload);
+    } catch {
+      setNoStoreCache(res);
+      res.json({
+        scope,
+        updatedAt: new Date().toISOString(),
+        attribution: { label: "Webcams provided by Windy.com", url: "https://www.windy.com/webcams" },
+        webcams: [],
+      });
     }
   });
 
