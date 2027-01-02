@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useLanguage } from "@/lib/i18n";
 
-type Scope = "world" | "rj";
+type Scope = "world" | "rj" | "sp";
 
 interface WebcamItem {
   id: number;
@@ -26,26 +26,29 @@ interface WebcamsPayload {
   webcams: WebcamItem[];
 }
 
-const SECTION_COPY: Record<string, { title: string; subtitle: string; world: string; rj: string; updated: string }> = {
+const SECTION_COPY: Record<string, { title: string; subtitle: string; world: string; rj: string; sp: string; updated: string }> = {
   pt: {
-    title: "Câmeras pelo Mundo e Interior do RJ",
+    title: "Câmeras pelo Mundo, RJ e São Paulo",
     subtitle: "Imagens atualizadas automaticamente via Windy. Clique para abrir na Windy.",
     world: "Mundo Agora",
     rj: "Interior do RJ",
+    sp: "São Paulo",
     updated: "Atualizado",
   },
   en: {
-    title: "World & Rio State Webcams",
+    title: "World, Rio & São Paulo Webcams",
     subtitle: "Auto-refreshed snapshots via Windy. Click any view to open on Windy.",
     world: "World Now",
     rj: "Rio State",
+    sp: "São Paulo",
     updated: "Updated",
   },
   es: {
-    title: "Cámaras del Mundo e Interior de Río",
+    title: "Cámaras del Mundo, Río y São Paulo",
     subtitle: "Imágenes actualizadas automáticamente vía Windy. Haz clic para abrir en Windy.",
     world: "Mundo Ahora",
     rj: "Interior de Río",
+    sp: "São Paulo",
     updated: "Actualizado",
   },
 };
@@ -94,7 +97,7 @@ export function WindyWebcamsStrip({
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">{copy.subtitle}</p>
         </div>
 
-        <div className="flex gap-1.5 shrink-0">
+        <div className="flex flex-wrap gap-1.5 shrink-0">
           <Button
             type="button"
             size="sm"
@@ -114,6 +117,16 @@ export function WindyWebcamsStrip({
           >
             <MapPin className="h-3.5 w-3.5" />
             {copy.rj}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={scope === "sp" ? "default" : "outline"}
+            className="h-8 px-3 text-xs gap-1.5"
+            onClick={() => setScope("sp")}
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            {copy.sp}
           </Button>
         </div>
       </div>

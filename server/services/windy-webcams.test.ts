@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   buildWindyMapEmbedUrl,
+  deduplicateWindyWebcams,
   normalizeWindyWebcam,
   WINDY_ATTRIBUTION,
 } from "./windy-webcams.js";
@@ -61,6 +62,52 @@ test("normalizeWindyWebcam formats active RJ and curated world cameras cleanly",
   assert.equal(ny.title, "Nova York · Midtown");
   assert.equal(ny.city, "Nova York");
   assert.equal(WINDY_ATTRIBUTION.url, "https://www.windy.com/webcams");
+});
+
+test("deduplicateWindyWebcams keeps only the newest entry for duplicate Paraty camera", () => {
+  const older = {
+    id: 1731581642,
+    title: "Paraty",
+    city: "Paraty",
+    region: "Rio de Janeiro",
+    country: "Brazil",
+    countryCode: "BR",
+    previewUrl: "https://imgproxy.windy.com/a.jpg",
+    detailUrl: "https://windy.com/webcams/1731581642",
+    lastUpdatedOn: "2027-01-02T20:16:22.000Z",
+  };
+  const newer = {
+    id: 1793876520,
+    title: "Paraty",
+    city: "Paraty",
+    region: "Rio de Janeiro",
+    country: "Brazil",
+    countryCode: "BR",
+    previewUrl: "https://imgproxy.windy.com/b.jpg",
+    detailUrl: "https://windy.com/webcams/1793876520",
+    lastUpdatedOn: "2027-01-02T20:16:30.000Z",
+  };
+  const friburgo = { ...newer, id: 1582395525, city: "Nova Friburgo", title: "Nova Friburgo: Alto das Braunes" };
+  const result = deduplicateWindyWebcams([older, newer, friburgo]);
+  assert.equal(result.length, 2);
+  assert.equal(result.find((c) => c.city === "Paraty")?.id, 1793876520);
+});
+
+test("normalizeWindyWebcam formats curated São Paulo cams (São José dos Campos)", () => {
+  const sjc = normalizeWindyWebcam(
+    {
+      webcamId: 1745713114,
+      status: "active",
+      title: "São José dos Campos › North-east",
+      location: { city: "São José dos Campos", region: "São Paulo", country: "Brazil", country_code: "BR" },
+      images: { current: { preview: "https://imgproxy.windy.com/sjc.jpg" } },
+      urls: { detail: "https://windy.com/webcams/1745713114" },
+    },
+    "sp"
+  );
+  assert.ok(sjc);
+  assert.equal(sjc.title, "São José dos Campos");
+  assert.equal(sjc.city, "São José dos Campos");
 });
 
 console.log(`\nALL ${passed} WINDY WEBCAMS TESTS PASSED.`);

@@ -619,7 +619,7 @@ ${editions.map(({ article, lang, url }) => `  <url>
 
   // Windy Webcams API v3 (server-side proxy with 5-min cache < 10-min signed URL TTL)
   app.get("/api/webcams", async (req, res) => {
-    const scope = req.query.scope === "rj" ? "rj" : "world";
+    const scope = req.query.scope === "rj" ? "rj" : req.query.scope === "sp" ? "sp" : "world";
     try {
       const payload = await fetchWindyWebcams(scope);
       setPublicCache(res, payload.webcams.length > 0 ? 300 : 60, 60);
