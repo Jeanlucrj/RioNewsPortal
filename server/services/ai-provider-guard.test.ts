@@ -9,6 +9,8 @@ import {
   CLOUDFLARE_TRANSLATION_MODELS,
   computeProviderTimeoutMs,
   extractJsonString,
+  getCloudflareMediaReserved,
+  getCloudflareTextCap,
   isCloudflareBudgetOkForPurpose,
   isCloudflareDailyQuotaError,
   isModelInCooldown,
@@ -101,29 +103,54 @@ test("All three unavailable: returns [] (fail-closed, nothing approved)", () => 
   assert.deepEqual(order, []);
 });
 
-test("Cloudflare reserves 6,000 neurons/day for photo/video (text stops at 3,500, media stops at 9,500)", () => {
+test("Cloudflare reserves 6,000 neurons/day ONLY when vision is enabled; releases 9,500 when vision is OFF", () => {
   assert.equal(CLOUDFLARE_NEURONS_DAILY_CAP, 9500);
   assert.equal(CLOUDFLARE_MEDIA_RESERVED_NEURONS, 6000);
   assert.equal(CLOUDFLARE_TEXT_NEURONS_CAP, 3500);
 
-  assert.equal(isCloudflareBudgetOkForPurpose(3499, "translation"), true);
-  assert.equal(isCloudflareBudgetOkForPurpose(3500, "translation"), false);
-  assert.equal(isCloudflareBudgetOkForPurpose(3500, "video-text"), false);
-  assert.equal(isCloudflareBudgetOkForPurpose(3500, "vision"), true);
-  assert.equal(isCloudflareBudgetOkForPurpose(9499, "vision"), true);
-  assert.equal(isCloudflareBudgetOkForPurpose(9499, "photo-motion"), true);
-  assert.equal(isCloudflareBudgetOkForPurpose(9500, "vision"), false);
+  // Vision ON: 6,000 reserved for photo/video -> text/dedupe stop at 3,500
+  assert.equal(getCloudflareMediaReserved(true), 6000);
+  assert.equal(getCloudflareTextCap(true), 3500);
+  assert.equal(isCloudflareBudgetOkForPurpose(3499, "translation", true), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(3500, "translation", true), false);
+  assert.equal(isCloudflareBudgetOkForPurpose(3500, "dedupe", true), false);
+  assert.equal(isCloudflareBudgetOkForPurpose(3500, "video-text", true), false);
+  assert.equal(isCloudflareBudgetOkForPurpose(3500, "vision", true), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(9499, "vision", true), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(9499, "photo-motion", true), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(9500, "vision", true), false);
 
-  const textOrder = selectProviderOrder({
+  const textOrderVisionOn = selectProviderOrder({
     hasGroq: true,
     hasCloudflare: true,
     hasGemini: true,
     groqCooldownUntil: now + 60_000,
     cloudflareNeuronsToday: 3500,
+    cloudflareVisionEnabled: true,
     purpose: "translation",
     nowMs: now,
   });
-  assert.deepEqual(textOrder, ["gemini"]);
+  assert.deepEqual(textOrderVisionOn, ["gemini"]);
+
+  // Vision OFF: all 9,500 neurons released for text/translation/dedupe
+  assert.equal(getCloudflareMediaReserved(false), 0);
+  assert.equal(getCloudflareTextCap(false), 9500);
+  assert.equal(isCloudflareBudgetOkForPurpose(5000, "translation", false), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(9499, "dedupe", false), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(9499, "video-text", false), true);
+  assert.equal(isCloudflareBudgetOkForPurpose(9500, "dedupe", false), false);
+
+  const textOrderVisionOff = selectProviderOrder({
+    hasGroq: true,
+    hasCloudflare: true,
+    hasGemini: true,
+    groqCooldownUntil: now + 60_000,
+    cloudflareNeuronsToday: 5000,
+    cloudflareVisionEnabled: false,
+    purpose: "dedupe",
+    nowMs: now,
+  });
+  assert.deepEqual(textOrderVisionOff, ["cloudflare", "gemini"]);
 
   const visionOrder = selectProviderOrder({
     hasGroq: true,
@@ -131,6 +158,7 @@ test("Cloudflare reserves 6,000 neurons/day for photo/video (text stops at 3,500
     hasGemini: true,
     groqCooldownUntil: now + 60_000,
     cloudflareNeuronsToday: 5000,
+    cloudflareVisionEnabled: true,
     purpose: "vision",
     nowMs: now,
   });

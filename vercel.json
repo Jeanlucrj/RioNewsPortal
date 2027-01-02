@@ -10,6 +10,18 @@
       "maxDuration": 60,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     },
+    "api/schedules/news-translations.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
+    "api/schedules/news-maintenance.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
+    "api/schedules/editorial-extras.ts": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
     "api/schedules/guide-refresh.ts": {
       "maxDuration": 60,
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
@@ -33,6 +45,21 @@
       "schedule": "*/15 * * * *",
       "timezone": "America/Sao_Paulo",
       "function": "api/schedules/rss-sync"
+    },
+    "news-translations": {
+      "schedule": "8,28,48 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "function": "api/schedules/news-translations"
+    },
+    "news-maintenance": {
+      "schedule": "18 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "function": "api/schedules/news-maintenance"
+    },
+    "editorial-extras": {
+      "schedule": "42 * * * *",
+      "timezone": "America/Sao_Paulo",
+      "function": "api/schedules/editorial-extras"
     },
     "daily-editorial-5x": {
       "schedule": "0 7-11,13-17,19-23 * * *",

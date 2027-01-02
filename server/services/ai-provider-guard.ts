@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "../../db/index.js";
 
 export type AIProviderName = "groq" | "cloudflare" | "gemini";
-export type AICallPurpose = "vision" | "photo-motion" | "video-text" | "translation" | "other";
+export type AICallPurpose = "vision" | "photo-motion" | "video-text" | "translation" | "dedupe" | "other";
 
 /**
  * Single centralized AI provider priority order for the ENTIRE site:
@@ -44,14 +44,28 @@ export function isMediaPurpose(purpose: AICallPurpose): boolean {
   return purpose === "vision" || purpose === "photo-motion";
 }
 
+/**
+ * Dynamic Cloudflare neuron reserve:
+ * - When Cloudflare vision is ON: reserves 6,000 neurons/day for photo/video (text cap = 3,500).
+ * - When Cloudflare vision is OFF: releases all 9,500 neurons/day for text/translation/dedupe.
+ */
+export function getCloudflareMediaReserved(visionEnabled = isCloudflareVisionEnabled()): number {
+  return visionEnabled ? CLOUDFLARE_MEDIA_RESERVED_NEURONS : 0;
+}
+
+export function getCloudflareTextCap(visionEnabled = isCloudflareVisionEnabled()): number {
+  return CLOUDFLARE_NEURONS_DAILY_CAP - getCloudflareMediaReserved(visionEnabled);
+}
+
 export function isCloudflareBudgetOkForPurpose(
   neuronsUsedToday: number,
-  purpose: AICallPurpose
+  purpose: AICallPurpose,
+  visionEnabled = isCloudflareVisionEnabled()
 ): boolean {
   const used = Number.isFinite(neuronsUsedToday) ? Math.max(0, neuronsUsedToday) : 0;
   const limit = isMediaPurpose(purpose)
     ? CLOUDFLARE_NEURONS_DAILY_CAP
-    : CLOUDFLARE_TEXT_NEURONS_CAP;
+    : getCloudflareTextCap(visionEnabled);
   return used < limit;
 }
 
@@ -160,6 +174,7 @@ export function selectProviderOrder(params: {
   groqCooldownUntil?: string | number | null;
   cloudflareCooldownUntil?: string | number | null;
   cloudflareNeuronsToday?: number;
+  cloudflareVisionEnabled?: boolean;
   purpose?: AICallPurpose;
   nowMs?: number;
 }): AIProviderName[] {
@@ -176,7 +191,7 @@ export function selectProviderOrder(params: {
       if (
         params.hasCloudflare &&
         !isModelInCooldown(params.cloudflareCooldownUntil, params.nowMs) &&
-        isCloudflareBudgetOkForPurpose(neurons, purpose)
+        isCloudflareBudgetOkForPurpose(neurons, purpose, params.cloudflareVisionEnabled)
       ) {
         order.push("cloudflare");
       }
@@ -386,7 +401,7 @@ export async function callCloudflareText(params: {
   }
 
   const defaultModels =
-    params.purpose === "translation"
+    params.purpose === "translation" || params.purpose === "dedupe"
       ? CLOUDFLARE_TRANSLATION_MODELS
       : params.purpose === "video-text"
       ? CLOUDFLARE_SIMPLE_TEXT_MODELS
@@ -461,12 +476,16 @@ export async function getDailyAICallStats(): Promise<{
   cloudflareNeuronsCap: number;
   cloudflareMediaReserved: number;
   cloudflareTextCap: number;
+  cloudflareVisionEnabled: boolean;
   cloudflareConfigured: boolean;
   cooldowns: Array<{ model: string; unavailableUntil: string; lastStatus: number | null }>;
   byModel: Array<{ provider: string; model: string; purpose: string; calls: number; errors: number; neurons: number }>;
 }> {
   const day = brtToday();
   const cloudflareConfigured = Boolean(getCloudflareConfig());
+  const cloudflareVisionEnabled = isCloudflareVisionEnabled();
+  const cloudflareMediaReserved = getCloudflareMediaReserved(cloudflareVisionEnabled);
+  const cloudflareTextCap = getCloudflareTextCap(cloudflareVisionEnabled);
   try {
     const [rows, cooldownRows, cloudflareNeuronsToday] = await Promise.all([
       db.execute<{
@@ -512,8 +531,9 @@ export async function getDailyAICallStats(): Promise<{
       geminiErrors,
       cloudflareNeuronsToday,
       cloudflareNeuronsCap: CLOUDFLARE_NEURONS_DAILY_CAP,
-      cloudflareMediaReserved: CLOUDFLARE_MEDIA_RESERVED_NEURONS,
-      cloudflareTextCap: CLOUDFLARE_TEXT_NEURONS_CAP,
+      cloudflareMediaReserved,
+      cloudflareTextCap,
+      cloudflareVisionEnabled,
       cloudflareConfigured,
       cooldowns: cooldownRows.map((c) => ({
         model: c.model,
@@ -534,8 +554,9 @@ export async function getDailyAICallStats(): Promise<{
       geminiErrors: 0,
       cloudflareNeuronsToday: 0,
       cloudflareNeuronsCap: CLOUDFLARE_NEURONS_DAILY_CAP,
-      cloudflareMediaReserved: CLOUDFLARE_MEDIA_RESERVED_NEURONS,
-      cloudflareTextCap: CLOUDFLARE_TEXT_NEURONS_CAP,
+      cloudflareMediaReserved,
+      cloudflareTextCap,
+      cloudflareVisionEnabled,
       cloudflareConfigured,
       cooldowns: [],
       byModel: [],

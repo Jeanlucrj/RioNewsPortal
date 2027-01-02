@@ -315,8 +315,10 @@ export default function Admin() {
     cloudflareNeuronsCap: number;
     cloudflareMediaReserved: number;
     cloudflareTextCap: number;
+    cloudflareVisionEnabled?: boolean;
     cloudflareConfigured: boolean;
     cooldowns: Array<{ model: string; unavailableUntil: string; lastStatus: number | null }>;
+    byModel?: Array<{ provider: string; model: string; purpose: string; calls: number; errors: number; neurons: number }>;
   }>({
     queryKey: ["/api/admin/ai-stats"],
     queryFn: async () => {
@@ -1380,7 +1382,10 @@ export default function Admin() {
                         Chamadas de IA hoje ({aiStats.day}) · Ordem: Groq → Cloudflare → Gemini
                       </p>
                       <span className="text-[11px] text-muted-foreground">
-                        Cloudflare neurons (UTC): <strong>{aiStats.cloudflareNeuronsToday.toLocaleString("pt-BR")}</strong> / {aiStats.cloudflareNeuronsCap.toLocaleString("pt-BR")} ({aiStats.cloudflareMediaReserved.toLocaleString("pt-BR")} reservados p/ foto/vídeo)
+                        Cloudflare neurons (UTC): <strong>{aiStats.cloudflareNeuronsToday.toLocaleString("pt-BR")}</strong> / {aiStats.cloudflareNeuronsCap.toLocaleString("pt-BR")}{" "}
+                        {aiStats.cloudflareMediaReserved > 0
+                          ? `(${aiStats.cloudflareMediaReserved.toLocaleString("pt-BR")} reservados p/ foto/vídeo)`
+                          : "(visão desligada: 9.500 liberados p/ texto, tradução e repetidas)"}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1407,6 +1412,33 @@ export default function Admin() {
                         </span>
                       </div>
                     </div>
+                    {aiStats.byModel && aiStats.byModel.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {(["dedupe", "vision", "photo-motion", "translation", "video-text", "other"] as const).map((purposeKey) => {
+                          const labels: Record<string, string> = {
+                            dedupe: "Repetidas (dedupe)",
+                            vision: "Visão",
+                            "photo-motion": "Movimento",
+                            translation: "Tradução",
+                            "video-text": "Buscas vídeo",
+                            other: "Outros",
+                          };
+                          const items = (aiStats.byModel || []).filter((m) => m.purpose === purposeKey);
+                          if (items.length === 0) return null;
+                          const g = items.filter((m) => m.provider === "groq").reduce((s, m) => s + m.calls, 0);
+                          const c = items.filter((m) => m.provider === "cloudflare").reduce((s, m) => s + m.calls, 0);
+                          const m = items.filter((m) => m.provider === "gemini").reduce((s, m) => s + m.calls, 0);
+                          return (
+                            <span
+                              key={purposeKey}
+                              className="text-[10px] px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border/60 tabular-nums"
+                            >
+                              {labels[purposeKey]}: G {g} · CF {c} · Gem {m}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                     {aiStats.cooldowns.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {aiStats.cooldowns.map((c) => (

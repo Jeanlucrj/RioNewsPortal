@@ -1,100 +1,187 @@
 import "dotenv/config";
 import { handleSchedule } from "@vercel/schedules";
+import { sql } from "drizzle-orm";
+import { db } from "../../db/index.js";
 import { RSSService } from "../../server/services/rss-service.js";
 import { metroService } from "../../server/services/metro-service.js";
-import { EventsService } from "../../server/services/events-service.js";
-import { translateArticlesList, translateEventsList } from "../../server/services/translation-service.js";
 import { storage } from "../../server/storage.js";
-import { ensureDiningPicks } from "../../server/services/dining-picks.js";
-import { preparePhotoMotion } from "../../server/services/photo-motion.js";
-import { fillMissingTranslations } from "../../server/services/article-versions.js";
-import { recategorizeRecentArticles } from "../../server/services/recategorization-service.js";
 import { runDeduplicationPass } from "../../server/services/news-dedupe.js";
 
+const SYNC_KEY = "rss_hourly_fetch";
+const CATCHUP_AFTER_MS = 50 * 60 * 1000; // if no successful hourly fetch in 50m, next 15m tick catches up
+
+async function ensureSyncStateTable(): Promise<void> {
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS sync_state (
+        key text PRIMARY KEY,
+        last_ok_at timestamptz,
+        last_err_at timestamptz,
+        last_err text
+      )
+    `);
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function needsCatchupFetch(): Promise<boolean> {
+  try {
+    const rows = await db.execute<{ last_ok_at: string | null }>(sql`
+      SELECT last_ok_at FROM sync_state WHERE key = ${SYNC_KEY} LIMIT 1
+    `);
+    const lastOk = rows[0]?.last_ok_at ? Date.parse(rows[0].last_ok_at) : NaN;
+    if (!Number.isFinite(lastOk)) return true;
+    return Date.now() - lastOk >= CATCHUP_AFTER_MS;
+  } catch {
+    return false;
+  }
+}
+
+async function markFetchSuccess(): Promise<void> {
+  try {
+    await db.execute(sql`
+      INSERT INTO sync_state (key, last_ok_at, last_err_at, last_err)
+      VALUES (${SYNC_KEY}, now(), NULL, NULL)
+      ON CONFLICT (key) DO UPDATE SET
+        last_ok_at = now(),
+        last_err_at = NULL,
+        last_err = NULL
+    `);
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function markFetchFailure(message: string): Promise<void> {
+  const safe = String(message || "erro").slice(0, 240);
+  try {
+    await db.execute(sql`
+      INSERT INTO sync_state (key, last_err_at, last_err)
+      VALUES (${SYNC_KEY}, now(), ${safe})
+      ON CONFLICT (key) DO UPDATE SET
+        last_err_at = now(),
+        last_err = ${safe}
+    `);
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Lean RSS sync schedule:
+ * - Top of hour (:00) OR catch-up when previous fetch failed: ONLY fetch -> save -> dedupe.
+ * - Intermediate 15m ticks (:15, :30, :45): pending dedupe queue (with automatic catch-up if :00 failed).
+ * - Translations, events, recategorization, cleanup, photo-motion & Riotur dining picks live in separate schedules.
+ */
 export const POST = handleSchedule(async (metadata) => {
   const startedAt = Date.now();
   const isTopOfHour = metadata.scheduledAt.getUTCMinutes() === 0;
-  console.log(`⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()} full=${isTopOfHour}`);
+  await ensureSyncStateTable();
 
-  const translations = storage.getOriginalArticles(5000)
-    .then(articles => fillMissingTranslations(
-      articles.filter(article => article.source === "Olá Carioca"),
-      metadata.scheduledAt.getTime()
-    ))
-    .then(result => console.log("[newsroom-translations]", JSON.stringify(result)))
-    .catch(() => console.warn("Falha ao completar traduções da redação"));
+  const isCatchup = !isTopOfHour && (await needsCatchupFetch());
+  const shouldFetch = isTopOfHour || isCatchup;
 
-  // Every 15-minute run ALSO checks held/pending duplicate candidates (released after max 15m if AI fails)
-  if (!isTopOfHour) {
-    const [, dedupe] = await Promise.all([
-      translations,
-      runDeduplicationPass({
-        onlyPending: true,
-        daysBack: 2,
-        maxPairs: 15,
-        maxHashBackfill: 16,
-        maxHoldMinutes: 15,
-        deadlineMs: Date.now() + 28_000,
-      }).catch((err) => {
-        console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação pendentes:", err?.message || err);
-        return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
-      }),
-    ]);
+  console.log(
+    `⏰ [Schedule:${metadata.name}] exec=${metadata.executionId} at=${metadata.scheduledAt.toISOString()} fetch=${shouldFetch} catchup=${isCatchup}`
+  );
+
+  // Intermediate 15-minute run without catch-up needed: pending dedupe only
+  if (!shouldFetch) {
+    const tDedupe = Date.now();
+    const dedupe = await runDeduplicationPass({
+      onlyPending: true,
+      daysBack: 2,
+      maxPairs: 15,
+      maxHashBackfill: 12,
+      maxHoldMinutes: 15,
+      deadlineMs: startedAt + 42_000,
+    }).catch((err) => {
+      console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação pendentes:", err?.message || err);
+      return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
+    });
+    const dedupeMs = Date.now() - tDedupe;
     console.log(
-      `✅ [Schedule:rss-sync:dedupe-15m] checked=${dedupe.aiChecks} hidden=${dedupe.hidden.length} deferred=${dedupe.deferred} released=${dedupe.released} durationMs=${Date.now() - startedAt}`
+      `✅ [Schedule:rss-sync:dedupe-15m] checked=${dedupe.aiChecks} hidden=${dedupe.hidden.length} deferred=${dedupe.deferred} released=${dedupe.released} dedupeMs=${dedupeMs} totalMs=${Date.now() - startedAt}`
     );
     return;
   }
 
+  // Full lean fetch cycle: fetch (with independent per-feed timeouts) -> save -> dedupe
   const rssService = new RSSService();
-  const eventsService = new EventsService();
+  const fetchDeadlineMs = startedAt + 24_000;
+  let fetchRssMs = 0;
+  let fetchMetroMs = 0;
 
+  const tFetch = Date.now();
   const [articles, metroArticles] = await Promise.all([
-    rssService.fetchAllRSSFeeds(),
-    metroService.fetchAllMetroNews().catch((err) => {
-      console.warn("⚠️  [Schedule:rss-sync] Falha Região Metropolitana:", err?.message || err);
-      return [];
-    }),
-    ensureDiningPicks().catch(() => console.warn("Falha ao preparar destaques da Riotur")),
-    preparePhotoMotion().catch(() => console.warn("Falha ao preparar movimentos de fotos")),
-    translations,
+    (async () => {
+      const t0 = Date.now();
+      try {
+        return await rssService.fetchAllRSSFeeds({
+          perFeedTimeoutMs: 10_000,
+          overallDeadlineMs: fetchDeadlineMs,
+        });
+      } catch (err: any) {
+        console.warn("⚠️  [Schedule:rss-sync] Falha RSS:", err?.message || err);
+        return [];
+      } finally {
+        fetchRssMs = Date.now() - t0;
+      }
+    })(),
+    (async () => {
+      const t0 = Date.now();
+      try {
+        return await metroService.fetchAllMetroNews({
+          perSourceTimeoutMs: 10_000,
+          overallDeadlineMs: fetchDeadlineMs,
+        });
+      } catch (err: any) {
+        console.warn("⚠️  [Schedule:rss-sync] Falha Grande Rio:", err?.message || err);
+        return [];
+      } finally {
+        fetchMetroMs = Date.now() - t0;
+      }
+    })(),
   ]);
-  const saved = await storage.saveNews([...articles, ...metroArticles]);
-  // Check held suspicious articles right away inside the 60s function budget
-  const dedupe = await runDeduplicationPass({
-    daysBack: 2,
-    maxPairs: 15,
-    maxHashBackfill: 24,
-    maxHoldMinutes: 15,
-    deadlineMs: Math.min(Date.now() + 20_000, startedAt + 48_000),
-  }).catch((err) => {
-    console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação:", err?.message || err);
-    return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
-  });
-  const recat = await recategorizeRecentArticles(20).catch((err) => {
-    console.warn("⚠️  [Schedule:rss-sync] Falha recategorização:", err?.message || err);
-    return { scanned: 0, changed: 0, moves: [] };
-  });
-  await eventsService.syncExternalEvents().catch((err) =>
-    console.warn("⚠️  [Schedule:rss-sync] Falha eventos:", err?.message || err)
-  );
-  const deletedNews = await storage.cleanupOldNews(20);
-  const deletedEvents = await storage.cleanupOldEvents(30);
-  await storage.clearCache();
+  const fetchTotalMs = Date.now() - tFetch;
 
-  // Incrementally pre-warm ES & EN translations for the top 16 newest articles + top 12 events
-  try {
-    const latest = await storage.getNews(undefined, 16, 0);
-    await translateArticlesList(latest, "es");
-    await translateArticlesList(latest, "en");
-    const events = (await storage.getEvents()).slice(0, 12);
-    await translateEventsList(events, "es");
-    await translateEventsList(events, "en");
-  } catch (err: any) {
-    console.warn("⚠️  [Schedule:rss-sync] Pre-warm i18n falhou:", err?.message || err);
+  let saved = 0;
+  let saveMs = 0;
+  const totalFetched = articles.length + metroArticles.length;
+  if (totalFetched > 0) {
+    const tSave = Date.now();
+    try {
+      saved = await storage.saveNews([...articles, ...metroArticles]);
+      await markFetchSuccess();
+    } catch (err: any) {
+      await markFetchFailure(err?.message || "saveNews failed");
+      throw err;
+    } finally {
+      saveMs = Date.now() - tSave;
+    }
+  } else {
+    await markFetchFailure("Nenhum artigo obtido dos feeds");
   }
 
+  // Run deduplication inside the remaining budget of the 60s function
+  const tDedupe = Date.now();
+  const remainingForDedupe = startedAt + 52_000 - Date.now();
+  const dedupe = remainingForDedupe >= 6_000
+    ? await runDeduplicationPass({
+        daysBack: 2,
+        maxPairs: 15,
+        maxHashBackfill: 12,
+        maxHoldMinutes: 15,
+        deadlineMs: startedAt + 52_000,
+      }).catch((err) => {
+        console.warn("⚠️  [Schedule:rss-sync] Falha deduplicação:", err?.message || err);
+        return { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
+      })
+    : { scanned: 0, hashed: 0, candidates: 0, cachedHits: 0, aiChecks: 0, aiFailures: 0, deferred: 0, released: 0, durationMs: 0, hidden: [] };
+  const dedupeMs = Date.now() - tDedupe;
+
   console.log(
-    `✅ [Schedule:rss-sync] fetched=${articles.length} metro=${metroArticles.length} saved=${saved} checked=${dedupe.aiChecks} hidden=${dedupe.hidden.length} deferred=${dedupe.deferred} released=${dedupe.released} hashed=${dedupe.hashed} recategorized=${recat.changed}/${recat.scanned} deletedNews=${deletedNews} deletedEvents=${deletedEvents} durationMs=${Date.now() - startedAt}`
+    `✅ [Schedule:rss-sync] catchup=${isCatchup} fetched=${articles.length} metro=${metroArticles.length} saved=${saved} checked=${dedupe.aiChecks} hidden=${dedupe.hidden.length} deferred=${dedupe.deferred} released=${dedupe.released} hashed=${dedupe.hashed} fetchRssMs=${fetchRssMs} fetchMetroMs=${fetchMetroMs} fetchTotalMs=${fetchTotalMs} saveMs=${saveMs} dedupeMs=${dedupeMs} totalMs=${Date.now() - startedAt}`
   );
 });

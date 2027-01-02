@@ -163,7 +163,7 @@ export class RSSService {
 
   constructor() {
     this.parser = new Parser({
-      timeout: 20000, // 20 seconds
+      timeout: 9000, // 9 seconds per feed parse
       customFields: {
         item: [
           ['media:content', 'media:content'],
@@ -296,7 +296,7 @@ export class RSSService {
   private async fetchPageOgImage(url: string): Promise<string | undefined> {
     try {
       const response = await axios.get(url, {
-        timeout: 7000,
+        timeout: 4500,
         responseType: "text",
         maxContentLength: 1_500_000,
         headers: {
@@ -326,12 +326,13 @@ export class RSSService {
     feedUrl: string,
     feedName: string,
     feedCategory?: NewsCategory,
-    sharedUsedImageUrls?: Set<string>
+    sharedUsedImageUrls?: Set<string>,
+    timeoutMs = 10_000
   ): Promise<NewsArticle[]> {
     try {
       const fetchXml = () =>
         axios.get(feedUrl, {
-          timeout: 25000,
+          timeout: Math.max(3000, Math.min(timeoutMs, 10_000)),
           responseType: "text",
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -491,7 +492,12 @@ export class RSSService {
     }
   }
 
-  async fetchAllRSSFeeds(): Promise<NewsArticle[]> {
+  async fetchAllRSSFeeds(options?: {
+    perFeedTimeoutMs?: number;
+    overallDeadlineMs?: number;
+  }): Promise<NewsArticle[]> {
+    const perFeedTimeoutMs = options?.perFeedTimeoutMs ?? 10_000;
+    const overallDeadlineMs = options?.overallDeadlineMs ?? Date.now() + 26_000;
     const byTitle = new Map<string, NewsArticle>();
     const seenIds = new Set<string>();
 
@@ -512,17 +518,37 @@ export class RSSService {
       console.warn("⚠️  [RSS] Não foi possível pré-carregar imagens existentes:", e?.message || e);
     }
 
+    const withFeedTimeout = (p: Promise<NewsArticle[]>, name: string, ms: number) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race<NewsArticle[]>([
+        p.finally(() => { if (timer) clearTimeout(timer); }),
+        new Promise<NewsArticle[]>((resolve) => {
+          timer = setTimeout(() => {
+            console.warn(`⏱️  [RSS] Timeout (${ms}ms) em ${name} — seguindo com os demais feeds`);
+            resolve([]);
+          }, ms);
+        }),
+      ]);
+    };
+
     // Limita a concorrência e mantém a ordem de prioridade mesmo com respostas fora de ordem.
-    const results: NewsArticle[][] = [];
+    const results: NewsArticle[][] = Array.from({ length: RSS_FEEDS.length }, () => []);
     let next = 0;
     const worker = async () => {
       while (next < RSS_FEEDS.length) {
+        const remaining = overallDeadlineMs - Date.now();
+        if (remaining < 3_000) break;
         const index = next++;
         const feed = RSS_FEEDS[index];
-        results[index] = await this.fetchRSSFeed(feed.url, feed.name, feed.category, sharedUsedImageUrls);
+        const feedBudget = Math.min(perFeedTimeoutMs, remaining);
+        results[index] = await withFeedTimeout(
+          this.fetchRSSFeed(feed.url, feed.name, feed.category, sharedUsedImageUrls, feedBudget),
+          feed.name,
+          feedBudget + 1500
+        );
       }
     };
-    await Promise.all(Array.from({ length: 4 }, worker));
+    await Promise.all(Array.from({ length: 6 }, worker));
     for (const articles of results) {
       for (const article of articles) {
         const titleKey = newsKey(article);

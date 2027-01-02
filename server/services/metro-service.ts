@@ -133,7 +133,7 @@ async function isImageReachable(url: string): Promise<boolean> {
   try {
     const head = await fetch(url, {
       method: "HEAD",
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(3_500),
       headers: {
         "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)",
         Accept: "image/*",
@@ -146,7 +146,7 @@ async function isImageReachable(url: string): Promise<boolean> {
 
     const range = await fetch(url, {
       method: "GET",
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(3_500),
       headers: {
         "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)",
         Accept: "image/*",
@@ -197,12 +197,12 @@ function isOfficialGazetteMedia(
   return false;
 }
 
-async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
+async function fetchCityPosts(source: MetroSource, timeoutMs = 9_000): Promise<NewsArticle[]> {
   const catQuery = source.categoriesParam ? `&categories=${source.categoriesParam}` : "";
   const perPage = source.categoriesParam ? 30 : 10;
   const endpoint = `${source.baseUrl}/wp-json/wp/v2/posts?per_page=${perPage}&_embed=1${catQuery}`;
   const resp = await fetch(endpoint, {
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(Math.max(3_000, Math.min(timeoutMs, 10_000))),
     headers: {
       "User-Agent": "OlaCarioca/1.0 (https://olacarioca.com.br)",
       Accept: "application/json",
@@ -295,7 +295,7 @@ async function fetchCityPosts(source: MetroSource): Promise<NewsArticle[]> {
 async function fetchPageOgImage(url: string): Promise<string | undefined> {
   try {
     const resp = await fetch(url, {
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(4_500),
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml",
@@ -315,10 +315,10 @@ async function fetchPageOgImage(url: string): Promise<string | undefined> {
   }
 }
 
-async function fetchOSaoGoncaloPosts(): Promise<NewsArticle[]> {
-  const parser = new Parser({ timeout: 15_000 });
+async function fetchOSaoGoncaloPosts(timeoutMs = 9_000): Promise<NewsArticle[]> {
+  const parser = new Parser({ timeout: 7_000 });
   const resp = await fetch("https://www.osaogoncalo.com.br/feed/", {
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(Math.max(3_000, Math.min(timeoutMs, 10_000))),
     headers: {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
       Accept: "application/rss+xml, application/xml, text/xml, */*",
@@ -357,7 +357,7 @@ async function fetchOSaoGoncaloPosts(): Promise<NewsArticle[]> {
       if (Number.isNaN(ms)) return false;
       return nowMs - ms <= maxAgeMs && ms - nowMs <= maxFutureMs;
     })
-    .slice(0, 14);
+    .slice(0, 10);
 
   const built = await Promise.all(
     eligible.map(async ({ item, cityTag }): Promise<NewsArticle | null> => {
@@ -401,10 +401,30 @@ async function fetchOSaoGoncaloPosts(): Promise<NewsArticle[]> {
 }
 
 export class MetroService {
-  async fetchAllMetroNews(): Promise<NewsArticle[]> {
+  async fetchAllMetroNews(options?: {
+    perSourceTimeoutMs?: number;
+    overallDeadlineMs?: number;
+  }): Promise<NewsArticle[]> {
+    const perSourceTimeoutMs = options?.perSourceTimeoutMs ?? 9_000;
+    const overallDeadlineMs = options?.overallDeadlineMs ?? Date.now() + 20_000;
+    const budget = () => Math.max(3_000, Math.min(perSourceTimeoutMs, overallDeadlineMs - Date.now()));
+    const withSourceTimeout = (p: Promise<NewsArticle[]>, name: string, ms: number) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race<NewsArticle[]>([
+        p.finally(() => { if (timer) clearTimeout(timer); }),
+        new Promise<NewsArticle[]>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Timeout (${ms}ms) em ${name}`)), ms);
+        }),
+      ]);
+    };
+
     const [wpResults, osgRes] = await Promise.all([
-      Promise.allSettled(METRO_SOURCES.map((s) => fetchCityPosts(s))),
-      fetchOSaoGoncaloPosts().then(
+      Promise.allSettled(
+        METRO_SOURCES.map((s) =>
+          withSourceTimeout(fetchCityPosts(s, budget()), s.sourceName, budget() + 2_500)
+        )
+      ),
+      withSourceTimeout(fetchOSaoGoncaloPosts(budget()), "O São Gonçalo", budget() + 2_500).then(
         (value) => ({ status: "fulfilled" as const, value }),
         (reason) => ({ status: "rejected" as const, reason })
       ),

@@ -3,10 +3,13 @@ import sharp from "sharp";
 import {
   areDedupeCandidates,
   computeDHashFromBuffer,
+  confirmSameFactBatchWithAI,
   confirmSameFactWithAI,
+  DEDUPE_BATCH_SIZE,
   hammingDistanceHex,
   isSamePhotoHash,
   isStandardDefaultImage,
+  parseBatchVerdictJson,
   pickCanonicalArticle,
   separateSamePhotoCards,
   shouldHoldForDedupe,
@@ -217,6 +220,39 @@ async function main() {
     assert.equal(page1.filter((id) => id.startsWith("c")).length, 1);
     assert.equal(page2.filter((id) => id.startsWith("c")).length, 1);
     assert.equal(separated.length, 5);
+  });
+
+  await test("batch dedupe sends up to 5 pairs in one call and handles partial JSON cleanly", async () => {
+    assert.equal(DEDUPE_BATCH_SIZE, 5);
+    const parsed = parseBatchVerdictJson(
+      '```json\n{"results":[{"i":1,"sameFact":true,"reason":"mesmo fato"},{"i":2,"sameFact":false,"reason":"fato novo"},{"i":4,"sameFact":"sim","reason":"mesma decisao"},{"i":99,"sameFact":true,"reason":"fora"}]}\n```',
+      5
+    );
+    assert.equal(parsed.size, 3);
+    assert.equal(parsed.get(1)?.sameFact, true);
+    assert.equal(parsed.get(2)?.sameFact, false);
+    assert.equal(parsed.get(3), undefined); // missing pair stays fail-open
+    assert.equal(parsed.get(4)?.sameFact, true);
+
+    const calledProviders: string[] = [];
+    const batchPairs = [1, 2, 3, 4, 5].map((n) => ({
+      a: { id: `a${n}`, title: `Título A${n}`, source: "S1", publishedAt: "2027-01-02T10:00:00Z" },
+      b: { id: `b${n}`, title: `Título B${n}`, source: "S2", publishedAt: "2027-01-02T10:10:00Z" },
+    }));
+    const res = await confirmSameFactBatchWithAI(batchPairs, {
+      customCaller: async (provider, pairs) => {
+        calledProviders.push(provider);
+        assert.equal(pairs.length, 5);
+        return JSON.stringify({
+          results: pairs.map((_, idx) => ({ i: idx + 1, sameFact: idx % 2 === 0, reason: "teste" })),
+        });
+      },
+    });
+    assert.deepEqual(calledProviders, ["groq"]); // stops at first provider that answers!
+    assert.equal(res.size, 5);
+    assert.equal(res.get(1)?.sameFact, true);
+    assert.equal(res.get(2)?.sameFact, false);
+    assert.equal(res.get(1)?.provider, "Groq");
   });
 
   console.log(`\nALL ${passed} NEWS DEDUPE TESTS PASSED.`);

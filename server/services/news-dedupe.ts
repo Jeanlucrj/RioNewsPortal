@@ -5,7 +5,6 @@ import { isGenericShareImage } from "./ge-image.js";
 import { geminiJson } from "./gemini.js";
 import {
   callCloudflareText,
-  computeProviderTimeoutMs,
   extractJsonString,
   getCloudflareConfig,
   isCloudflareBudgetAvailable,
@@ -331,101 +330,160 @@ export interface DedupeVerdictResult {
   provider: "Groq" | "Cloudflare" | "Gemini";
 }
 
-function parseVerdictJson(raw: string): { sameFact: boolean; reason: string } | null {
-  const cleaned = extractJsonString(raw);
-  if (!cleaned) return null;
+export const DEDUPE_BATCH_SIZE = 5;
+
+export interface DedupePairInput {
+  a: DedupeCandidateArticle;
+  b: DedupeCandidateArticle;
+}
+
+function parseBoolValue(raw: unknown): boolean | null {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const s = raw.toLowerCase().trim();
+    if (/^(sim|yes|true)$/.test(s)) return true;
+    if (/^(n[aã]o|no|false)$/.test(s)) return false;
+  }
+  return null;
+}
+
+export function parseBatchVerdictJson(
+  raw: string,
+  expectedCount: number
+): Map<number, { sameFact: boolean; reason: string }> {
+  const out = new Map<number, { sameFact: boolean; reason: string }>();
   try {
-    const obj = JSON.parse(cleaned) as { sameFact?: unknown; resposta?: unknown; reason?: unknown };
-    let val: boolean | null = null;
-    if (typeof obj.sameFact === "boolean") val = obj.sameFact;
-    else if (typeof obj.sameFact === "string") {
-      const s = obj.sameFact.toLowerCase().trim();
-      if (/^(sim|yes|true)$/.test(s)) val = true;
-      if (/^(n[aã]o|no|false)$/.test(s)) val = false;
-    } else if (typeof obj.resposta === "string") {
-      const s = obj.resposta.toLowerCase().trim();
-      if (/^(sim|yes|true)$/.test(s)) val = true;
-      if (/^(n[aã]o|no|false)$/.test(s)) val = false;
+    const cleaned = extractJsonString(raw);
+    if (!cleaned) return out;
+    const obj = JSON.parse(cleaned) as {
+      results?: Array<{ i?: number; index?: number; sameFact?: unknown; same_fact?: unknown; resposta?: unknown; reason?: unknown }>;
+      sameFact?: unknown;
+      same_fact?: unknown;
+      resposta?: unknown;
+      reason?: unknown;
+    };
+
+    if (Array.isArray(obj.results)) {
+      for (const item of obj.results) {
+        const idx = Number(item?.i ?? item?.index);
+        if (!Number.isInteger(idx) || idx < 1 || idx > expectedCount) continue;
+        const val = parseBoolValue(item?.sameFact ?? item?.same_fact ?? item?.resposta);
+        if (val === null) continue;
+        out.set(idx, { sameFact: val, reason: String(item?.reason || "").trim().slice(0, 240) });
+      }
+      return out;
     }
-    if (val === null) return null;
-    return { sameFact: val, reason: String(obj.reason || "").trim().slice(0, 240) };
+
+    // Back-compat: accept single-object verdict when only 1 pair was requested
+    if (expectedCount === 1) {
+      const val = parseBoolValue(obj.sameFact ?? obj.same_fact ?? obj.resposta);
+      if (val !== null) {
+        out.set(1, { sameFact: val, reason: String(obj.reason || "").trim().slice(0, 240) });
+      }
+    }
+    return out;
   } catch {
-    return null;
+    return out;
   }
 }
 
-/**
- * Confirms with text AI in centralized order (Groq -> Cloudflare -> Gemini):
- *   "É o mesmo fato, sem novidade relevante? sim/não"
- * Fail-open: returns null if ALL available AIs fail (caller MUST NOT hide anything).
- */
-export async function confirmSameFactWithAI(
-  a: DedupeCandidateArticle,
-  b: DedupeCandidateArticle,
-  options?: { deadlineMs?: number; customCaller?: (provider: "groq" | "cloudflare" | "gemini") => Promise<string | null> }
-): Promise<DedupeVerdictResult | null> {
-  const deadlineMs = options?.deadlineMs ?? Date.now() + 26_000;
-  const geminiReserveMs = process.env.GEMINI_API_KEY ? 9_000 : 0;
-
+function buildDedupeBatchPrompt(pairs: DedupePairInput[]): { system: string; prompt: string } {
   const system =
-    'Você é editor-chefe de jornalismo comparando duas notícias. Responda APENAS JSON válido: {"sameFact":true,"reason":"motivo curto em PT-BR"}.';
-  const prompt = `Compare as duas notícias abaixo e responda RIGOROSAMENTE:
+    'Você é editor-chefe de jornalismo comparando pares de notícias. Responda APENAS JSON válido no formato {"results":[{"i":1,"sameFact":true,"reason":"motivo curto em PT-BR"}]}.';
+  const blocks = pairs
+    .map(
+      (p, idx) => `### Par ${idx + 1}
+Notícia A (${p.a.source}):
+Título: ${p.a.title}
+Resumo: ${(p.a.description || "").slice(0, 220)}
+Notícia B (${p.b.source}):
+Título: ${p.b.title}
+Resumo: ${(p.b.description || "").slice(0, 220)}`
+    )
+    .join("\n\n");
+
+  const prompt = `Para cada par abaixo, responda RIGORAMENTE:
 "É o mesmo fato, sem novidade relevante? sim/não"
 
-Regras:
-- Marque sameFact=true quando as duas relatam o MESMO fato/decisão/declaração/episódio histórico principal, mesmo com títulos, ângulos ou fontes diferentes. ATENÇÃO:
-  * Omissão de número em um título ("novos professores" vs "55 professores" na mesma cidade) NÃO é fato novo → sameFact=true!
-  * Duas manchetes sobre a mesma fala/declaração oficial do mesmo dia (ex.: Irã ameaçando região vs Irã pronto para guerra diante de ataques dos EUA) → sameFact=true!
-  * Duas matérias/retrospectivas sobre o mesmo episódio histórico (ex.: visita de Bento XVI aos EUA e crise da Igreja) → sameFact=true!
-  * Duas manchetes reescritas sobre o fechamento do Brent a US$ 90,33 ou a mesma dispensa da missa pelos bispos da Califórnia → sameFact=true!
+Regras gerais:
+- Marque sameFact=true quando ambas relatam o MESMO fato, decisão, anúncio, declaração oficial ou episódio histórico principal — mesmo com títulos diferentes, ângulos distintos, fontes diferentes ou quando uma manchete omite um número ou detalhe secundário presente na outra.
 - Marque sameFact=false SOMENTE quando houver DESDOBRAMENTO REAL com fato novo e verificável:
-  * Morte confirmada que não existia antes (ex.: "feridos" vs "idosa morre")
-  * Decreto / estado de emergência oficial novo
-  * Data/local de velório ou serviço novo (ex.: "lamenta morte" vs "velório será na sexta")
-  * Novo relato de testemunha/acusação (ex.: "clube se manifesta" vs "condutor fugiu, diz testemunha")
-  * Primeira declaração direta de alguém recém-nomeado (ex.: "Lula convida" vs "indicado diz que...")
-  * Assuntos totalmente diferentes sobre o mesmo clube/entidade (ex.: retrospectiva do ano vs eleição de clássico pela torcida).
+  * Morte confirmada que não existia na notícia anterior
+  * Decreto, medida oficial ou estado de emergência novo
+  * Informação nova de serviço, agenda, data ou local
+  * Novo relato de testemunha, acusação ou investigação formal
+  * Primeira declaração direta de pessoa recém-nomeada ou citada
+  * Declarações, reações, apoio diplomático ou ações de autoridades, países ou órgãos diferentes sobre um mesmo conflito ou crise
+  * Assuntos claramente distintos sobre a mesma entidade, órgão ou equipe
+  * Sempre avalie cada par de forma independente (não misture o assunto de um par com o de outro)
 
-Notícia A (${a.source}):
-Título: ${a.title}
-Resumo: ${(a.description || "").slice(0, 240)}
+Devolva EXATAMENTE ${pairs.length} item(ns) em "results", com "i" de 1 a ${pairs.length}:
+{"results":[{"i":1,"sameFact":true,"reason":"motivo curto em PT-BR"}]}
 
-Notícia B (${b.source}):
-Título: ${b.title}
-Resumo: ${(b.description || "").slice(0, 240)}`;
+${blocks}`;
 
-  const cfOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("video-text"));
+  return { system, prompt };
+}
+
+/**
+ * Confirms up to 5 candidate pairs in ONE AI request following centralized order:
+ *   Groq -> Cloudflare -> Gemini
+ * - Each provider attempt uses its OWN per-call timeout (never skips Groq/Cloudflare to reserve time for Gemini).
+ * - If the loop deadline is too short (< 5s), returns an empty map so remaining pairs stay for the next cycle.
+ * - Logs every provider under the dedicated purpose "dedupe".
+ * - Fail-open: missing pairs are omitted from the returned map (caller must NOT hide them).
+ */
+export async function confirmSameFactBatchWithAI(
+  pairs: DedupePairInput[],
+  options?: {
+    deadlineMs?: number;
+    perCallTimeoutMs?: number;
+    customCaller?: (provider: "groq" | "cloudflare" | "gemini", pairs: DedupePairInput[]) => Promise<string | null>;
+  }
+): Promise<Map<number, DedupeVerdictResult>> {
+  const results = new Map<number, DedupeVerdictResult>();
+  if (pairs.length === 0) return results;
+
+  const deadlineMs = options?.deadlineMs ?? Date.now() + 30_000;
+  const perCallTimeoutMs = options?.perCallTimeoutMs ?? 11_000;
+
+  // Never jump straight to Gemini when time runs low — leave remaining pairs for the next cycle.
+  if (!options?.customCaller && deadlineMs - Date.now() < 5_000) {
+    return results;
+  }
+
+  const { system, prompt } = buildDedupeBatchPrompt(pairs);
+  const cfOk = Boolean(getCloudflareConfig()) && (await isCloudflareBudgetAvailable("dedupe"));
   const order = selectProviderOrder({
     hasGroq: Boolean(process.env.GROQ_API_KEY) || Boolean(options?.customCaller),
     hasCloudflare: options?.customCaller ? true : cfOk,
     hasGemini: Boolean(process.env.GEMINI_API_KEY) || Boolean(options?.customCaller),
     cloudflareNeuronsToday: cfOk || options?.customCaller ? 0 : 9500,
-    purpose: "video-text",
+    purpose: "dedupe",
   });
 
   for (const provider of order) {
     if (options?.customCaller) {
-      const raw = await options.customCaller(provider);
-      const parsed = raw ? parseVerdictJson(raw) : null;
-      if (parsed) {
-        return {
-          ...parsed,
-          provider: provider === "groq" ? "Groq" : provider === "cloudflare" ? "Cloudflare" : "Gemini",
-        };
+      const raw = await options.customCaller(provider, pairs);
+      const parsed = raw ? parseBatchVerdictJson(raw, pairs.length) : new Map();
+      if (parsed.size > 0) {
+        const label = provider === "groq" ? "Groq" : provider === "cloudflare" ? "Cloudflare" : "Gemini";
+        parsed.forEach((v, idx) => results.set(idx, { ...v, provider: label }));
+        return results;
       }
       continue;
     }
+
+    const remaining = deadlineMs - Date.now();
+    if (remaining < 4_000) break;
 
     if (provider === "groq") {
       const models = Array.from(new Set([process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b", "openai/gpt-oss-120b"]));
       for (const model of models) {
         if (await isGroqModelCoolingDown(model)) continue;
-        const timeout = computeProviderTimeoutMs({
-          deadlineMs,
-          reserveForNextMs: geminiReserveMs,
-          maxAttemptMs: 7_500,
-        });
-        if (timeout <= 0) break;
+        const left = deadlineMs - Date.now();
+        if (left < 4_000) break;
+        const timeout = Math.min(perCallTimeoutMs, left);
         try {
           const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
             method: "POST",
@@ -437,7 +495,7 @@ Resumo: ${(b.description || "").slice(0, 240)}`;
             body: JSON.stringify({
               model,
               temperature: 0,
-              max_tokens: 220,
+              max_tokens: Math.min(1200, 180 * pairs.length + 120),
               reasoning_effort: "low",
               response_format: { type: "json_object" },
               messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
@@ -445,60 +503,78 @@ Resumo: ${(b.description || "").slice(0, 240)}`;
           });
           if (r.ok) {
             const j: any = await r.json();
-            const parsed = parseVerdictJson(j?.choices?.[0]?.message?.content || "");
-            if (parsed) {
-              await recordAICall("groq", model, "video-text", true);
-              return { ...parsed, provider: "Groq" };
+            const parsed = parseBatchVerdictJson(j?.choices?.[0]?.message?.content || "", pairs.length);
+            if (parsed.size > 0) {
+              await recordAICall("groq", model, "dedupe", true);
+              parsed.forEach((v, idx) => results.set(idx, { ...v, provider: "Groq" }));
+              return results;
             }
-            await recordAICall("groq", model, "video-text", false);
+            await recordAICall("groq", model, "dedupe", false);
           } else {
             const eb = await r.text().catch(() => "");
-            await recordAICall("groq", model, "video-text", false);
+            await recordAICall("groq", model, "dedupe", false);
             if (r.status === 429) {
               await recordGroqModelCooldown(model, r.headers.get("retry-after"), 429, eb);
             }
           }
         } catch {
-          await recordAICall("groq", model, "video-text", false);
+          await recordAICall("groq", model, "dedupe", false);
         }
       }
       continue;
     }
 
     if (provider === "cloudflare") {
-      // Use Mistral Small 3.1 first for nuanced Portuguese fact comparison, fallback Llama 8B
+      const left = deadlineMs - Date.now();
+      if (left < 4_000) break;
       const cfOut = await callCloudflareText({
-        purpose: "translation", // uses Mistral Small 3.1 (stronger semantic nuance than Llama 8B) and respects 3,500 text cap
+        purpose: "dedupe",
         temperature: 0,
-        maxTokens: 200,
-        timeoutMs: 9_000,
-        deadlineMs,
-        reserveForGeminiMs: geminiReserveMs,
+        maxTokens: Math.min(1200, 180 * pairs.length + 120),
+        timeoutMs: Math.min(perCallTimeoutMs, left),
         messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
       });
-      const parsed = cfOut ? parseVerdictJson(cfOut.content) : null;
-      if (parsed) {
-        return { ...parsed, provider: "Cloudflare" };
+      const parsed = cfOut ? parseBatchVerdictJson(cfOut.content, pairs.length) : new Map();
+      if (parsed.size > 0) {
+        parsed.forEach((v, idx) => results.set(idx, { ...v, provider: "Cloudflare" }));
+        return results;
       }
       continue;
     }
 
     if (provider === "gemini") {
-      if (deadlineMs - Date.now() < 2000) break;
+      const left = deadlineMs - Date.now();
+      if (left < 4_000) break;
       try {
         const raw = await geminiJson(prompt, system);
-        const parsed = parseVerdictJson(raw);
-        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "video-text", Boolean(parsed));
-        if (parsed) {
-          return { ...parsed, provider: "Gemini" };
+        const parsed = parseBatchVerdictJson(raw, pairs.length);
+        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "dedupe", parsed.size > 0);
+        if (parsed.size > 0) {
+          parsed.forEach((v, idx) => results.set(idx, { ...v, provider: "Gemini" }));
+          return results;
         }
       } catch {
-        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "video-text", false);
+        await recordAICall("gemini", process.env.GEMINI_MODEL || "gemini-3.5-flash-lite", "dedupe", false);
       }
     }
   }
 
-  return null; // Fail-open: never hide when AI is unavailable
+  return results; // Fail-open: never hide when AI is unavailable
+}
+
+/**
+ * Single-pair convenience wrapper around confirmSameFactBatchWithAI.
+ */
+export async function confirmSameFactWithAI(
+  a: DedupeCandidateArticle,
+  b: DedupeCandidateArticle,
+  options?: { deadlineMs?: number; customCaller?: (provider: "groq" | "cloudflare" | "gemini") => Promise<string | null> }
+): Promise<DedupeVerdictResult | null> {
+  const map = await confirmSameFactBatchWithAI([{ a, b }], {
+    deadlineMs: options?.deadlineMs,
+    customCaller: options?.customCaller ? (p) => options.customCaller!(p) : undefined,
+  });
+  return map.get(1) ?? null;
 }
 
 function orderedPair(a: string, b: string): [string, string] {
@@ -705,33 +781,82 @@ export async function runDeduplicationPass(options?: {
 
   const hiddenIds = new Set<string>();
   const deferredPendingIds = new Set<string>();
-  let aiCallsDone = 0;
+  const toCheck: typeof pairs = [];
+
+  const applyVerdict = async (
+    pair: typeof pairs[number],
+    verdict: { sameFact: boolean; reason: string; provider: string }
+  ) => {
+    if (!verdict.sameFact) return;
+    if (hiddenIds.has(pair.a.id) || hiddenIds.has(pair.b.id)) return;
+    const { canonical, duplicate } = pickCanonicalArticle(pair.a, pair.b);
+    hiddenIds.add(duplicate.id);
+    if (!dryRun) {
+      await db
+        .update(newsArticlesTable)
+        .set({ duplicateOfId: canonical.id, dedupePendingSince: null })
+        .where(and(eq(newsArticlesTable.id, duplicate.id), isNull(newsArticlesTable.duplicateOfId)));
+    }
+    summary.hidden.push({
+      canonicalId: canonical.id,
+      canonicalTitle: canonical.title,
+      canonicalSource: canonical.source,
+      duplicateId: duplicate.id,
+      duplicateTitle: duplicate.title,
+      duplicateSource: duplicate.source,
+      samePhoto: pair.samePhoto,
+      titleSim: Math.round(pair.titleSim * 100) / 100,
+      provider: verdict.provider,
+      reason: verdict.reason,
+    });
+  };
 
   for (const pair of pairs) {
     if (hiddenIds.has(pair.a.id) || hiddenIds.has(pair.b.id)) continue;
     const [idA, idB] = orderedPair(pair.a.id, pair.b.id);
     const cacheKey = `${idA}|${idB}`;
-
-    let verdict = cachedMap.get(cacheKey);
+    const verdict = cachedMap.get(cacheKey);
     if (verdict) {
       summary.cachedHits++;
+      await applyVerdict(pair, verdict);
+    } else if (toCheck.length < maxPairs) {
+      toCheck.push(pair);
     } else {
-      if (aiCallsDone >= maxPairs || deadlineMs - Date.now() < 4000) {
-        if (pair.a.dedupePendingSince) deferredPendingIds.add(pair.a.id);
-        if (pair.b.dedupePendingSince) deferredPendingIds.add(pair.b.id);
-        continue;
+      if (pair.a.dedupePendingSince) deferredPendingIds.add(pair.a.id);
+      if (pair.b.dedupePendingSince) deferredPendingIds.add(pair.b.id);
+    }
+  }
+
+  // Batch up to DEDUPE_BATCH_SIZE (5) uncached pairs per AI request
+  for (let start = 0; start < toCheck.length; start += DEDUPE_BATCH_SIZE) {
+    const chunk = toCheck.slice(start, start + DEDUPE_BATCH_SIZE).filter(
+      (p) => !hiddenIds.has(p.a.id) && !hiddenIds.has(p.b.id)
+    );
+    if (chunk.length === 0) continue;
+
+    if (deadlineMs - Date.now() < 5_000) {
+      for (const rest of toCheck.slice(start)) {
+        if (rest.a.dedupePendingSince) deferredPendingIds.add(rest.a.id);
+        if (rest.b.dedupePendingSince) deferredPendingIds.add(rest.b.id);
       }
-      aiCallsDone++;
-      summary.aiChecks++;
-      const aiRes = await confirmSameFactWithAI(pair.a, pair.b, { deadlineMs });
+      break;
+    }
+
+    summary.aiChecks += chunk.length;
+    const batchRes = await confirmSameFactBatchWithAI(chunk, { deadlineMs });
+
+    for (let i = 0; i < chunk.length; i++) {
+      const pair = chunk[i];
+      const aiRes = batchRes.get(i + 1);
       if (!aiRes) {
         summary.aiFailures++;
         if (pair.a.dedupePendingSince) deferredPendingIds.add(pair.a.id);
         if (pair.b.dedupePendingSince) deferredPendingIds.add(pair.b.id);
         continue; // Fail-open: do NOT hide and do NOT cache
       }
-      verdict = { sameFact: aiRes.sameFact, reason: aiRes.reason, provider: aiRes.provider };
-      cachedMap.set(cacheKey, verdict);
+      const [idA, idB] = orderedPair(pair.a.id, pair.b.id);
+      const verdict = { sameFact: aiRes.sameFact, reason: aiRes.reason, provider: aiRes.provider };
+      cachedMap.set(`${idA}|${idB}`, verdict);
       if (!dryRun) {
         await db.execute(sql`
           INSERT INTO news_dedupe_verdicts (article_a, article_b, same_fact, same_photo, title_sim, provider, reason)
@@ -739,29 +864,7 @@ export async function runDeduplicationPass(options?: {
           ON CONFLICT (article_a, article_b) DO NOTHING
         `);
       }
-    }
-
-    if (verdict.sameFact) {
-      const { canonical, duplicate } = pickCanonicalArticle(pair.a, pair.b);
-      hiddenIds.add(duplicate.id);
-      if (!dryRun) {
-        await db
-          .update(newsArticlesTable)
-          .set({ duplicateOfId: canonical.id, dedupePendingSince: null })
-          .where(and(eq(newsArticlesTable.id, duplicate.id), isNull(newsArticlesTable.duplicateOfId)));
-      }
-      summary.hidden.push({
-        canonicalId: canonical.id,
-        canonicalTitle: canonical.title,
-        canonicalSource: canonical.source,
-        duplicateId: duplicate.id,
-        duplicateTitle: duplicate.title,
-        duplicateSource: duplicate.source,
-        samePhoto: pair.samePhoto,
-        titleSim: Math.round(pair.titleSim * 100) / 100,
-        provider: verdict.provider,
-        reason: verdict.reason,
-      });
+      await applyVerdict(pair, verdict);
     }
   }
 
